@@ -102,6 +102,18 @@ object SpotMelAudioBridge {
     external fun nativeOnOAuthCode(code: String)
 
     @JvmStatic
+    external fun nativeOnOAuthError(error: String)
+
+    @JvmStatic
+    fun openExternalUrl(url: String) {
+        val ctx = appContext ?: return
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        ctx.startActivity(intent)
+    }
+
+    @JvmStatic
     fun initialize(context: Context) {
         appContext = context.applicationContext
         ensureNewPipeInitialized()

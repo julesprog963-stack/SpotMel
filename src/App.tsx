@@ -2,8 +2,6 @@ import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   CloudOff,
-  Download,
-  FileMusic,
   Home,
   Library,
   ListMusic,
@@ -76,10 +74,18 @@ export default function App() {
             .completeSpotifyCallback(e.payload)
             .then(async (profile) => {
               useSpotMelStore.setState({ settings: await api.getSettings() });
-              await refreshLibrary();
+              await Promise.all([
+                useSpotMelStore.getState().refreshHome(),
+                refreshLibrary(),
+              ]);
               showToast(`Spotify conectado: ${profile.displayName}`);
             })
-            .catch((err) => showToast(String(err)));
+            .catch((err) => showToast(`OAuth Spotify: ${String(err)}`));
+        }
+      }),
+      listen<string>("spotify-oauth-error", (e) => {
+        if (e.payload) {
+          showToast(`Spotify OAuth rechazado: ${e.payload}`);
         }
       }),
     ]).then((fns) => {
@@ -131,7 +137,7 @@ export default function App() {
 
       <PlayerBar />
 
-      {/* Mobile Spotify-style 5-tab Bottom Navigation */}
+      {/* Mobile Spotify-style 4-tab Bottom Navigation */}
       <nav className="mobile-bottom-nav" aria-label="Navegación móvil">
         <button
           type="button"
@@ -164,7 +170,10 @@ export default function App() {
         <button
           type="button"
           className="mobile-nav-item"
-          data-active={!mobileCreateOpen && currentView?.page === "library"}
+          data-active={
+            !mobileCreateOpen &&
+            (currentView?.page === "library" || currentView?.page === "liked")
+          }
           onClick={() => {
             setMobileCreateOpen(false);
             setRightPanel(null);
@@ -173,20 +182,6 @@ export default function App() {
         >
           <Library size={21} />
           <span>Tu biblioteca</span>
-        </button>
-
-        <button
-          type="button"
-          className="mobile-nav-item"
-          data-active={!mobileCreateOpen && currentView?.page === "downloads"}
-          onClick={() => {
-            setMobileCreateOpen(false);
-            setRightPanel(null);
-            navigate({ page: "downloads" });
-          }}
-        >
-          <Download size={21} />
-          <span>Descargas</span>
         </button>
 
         <button
@@ -209,7 +204,7 @@ export default function App() {
         </button>
       </nav>
 
-      {/* Mobile Left Profile & Settings Drawer (matches Spotify #3) */}
+      {/* Mobile Left Profile & Quick Settings Drawer */}
       {mobileDrawerOpen && (
         <div
           className="mobile-drawer-backdrop"
@@ -225,7 +220,11 @@ export default function App() {
               <span className="mobile-avatar-btn lg">{userInitial}</span>
               <div>
                 <strong>{settings?.spotifyUserName || "SpotMel"}</strong>
-                <span>{settings?.metadataProvider === "spotify" ? "Spotify + YTM" : "YouTube Music"}</span>
+                <span>
+                  {settings?.spotifyLoggedIn
+                    ? "Spotify OAuth activo"
+                    : "YouTube Music · Conecta Spotify en Config."}
+                </span>
               </div>
             </div>
 
@@ -272,24 +271,6 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setMobileDrawerOpen(false);
-                  navigate({ page: "downloads" });
-                }}
-              >
-                <Download size={20} /> Descargas offline
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileDrawerOpen(false);
-                  navigate({ page: "localFiles" });
-                }}
-              >
-                <FileMusic size={20} /> Archivos locales
-              </button>
-              <button
-                type="button"
                 onClick={async () => {
                   if (!settings) return;
                   const next = !settings.offlineMode;
@@ -307,14 +288,14 @@ export default function App() {
                   navigate({ page: "settings" });
                 }}
               >
-                <Settings size={20} /> Configuración y privacidad
+                <Settings size={20} /> Configuración y Spotify OAuth
               </button>
             </nav>
           </aside>
         </div>
       )}
 
-      {/* Mobile "+ Crear" Action Sheet (matches Spotify #8) */}
+      {/* Mobile "+ Crear" Action Sheet */}
       {mobileCreateOpen && (
         <div
           className="mobile-create-backdrop"
@@ -358,23 +339,6 @@ export default function App() {
               <div>
                 <strong>Jam en red local</strong>
                 <span>Escucha música sincronizada con otros dispositivos</span>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="create-sheet-row"
-              onClick={() => {
-                setMobileCreateOpen(false);
-                navigate({ page: "localFiles" });
-              }}
-            >
-              <span className="create-sheet-icon">
-                <FileMusic size={20} />
-              </span>
-              <div>
-                <strong>Música local</strong>
-                <span>Escanea y reproduce MP3, FLAC u OPUS de tu teléfono</span>
               </div>
             </button>
 

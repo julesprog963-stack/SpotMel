@@ -151,7 +151,15 @@ impl Database {
             .get_setting("metadata_provider")
             .map(|s| MetadataProviderId::from_str(&s))
             .unwrap_or(MetadataProviderId::Ytmusic);
-        let spotify_client_id = self.get_setting("spotify_client_id").unwrap_or_default();
+        let spotify_client_id = self
+            .get_setting("spotify_client_id")
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                option_env!("SPOTMEL_SPOTIFY_CLIENT_ID")
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_default();
         let spotify_logged_in = self
             .get_setting("spotify_refresh_token")
             .map(|t| !t.is_empty())

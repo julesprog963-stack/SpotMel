@@ -57,7 +57,7 @@ export function TopBar() {
         : "Modo en línea restaurado",
     );
     if (next) {
-      navigate({ page: "downloads" });
+      navigate({ page: "liked" });
     } else {
       void useSpotMelStore.getState().refreshHome();
     }

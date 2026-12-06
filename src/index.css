@@ -1157,6 +1157,69 @@
     text-overflow: ellipsis;
   }
 
+  .track-subline {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .downloaded-badge-circle {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .downloaded-badge-circle.xs {
+    width: 14px;
+    height: 14px;
+  }
+
+  .download-circle-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1.5px solid var(--text-secondary);
+    color: var(--text-secondary);
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    transition:
+      border-color 120ms ease,
+      color 120ms ease,
+      background-color 120ms ease;
+  }
+
+  .download-circle-btn[data-active="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .liked-filter-row {
+    margin-top: -6px;
+  }
+
+  .oauth-setup-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .redirect-uri-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .track-artists,
   .track-album {
     font-size: 0.81rem;
@@ -2308,7 +2371,7 @@
     /* Spotify-style translucent bottom bar */
     .mobile-bottom-nav {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       height: var(--mobile-nav-height);
       background: linear-gradient(180deg, rgba(6, 6, 10, 0.88), rgba(6, 6, 10, 0.98));
       backdrop-filter: blur(12px);

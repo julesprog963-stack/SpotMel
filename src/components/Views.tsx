@@ -1,19 +1,16 @@
 import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import {
+  ArrowDown,
   CheckCircle2,
   ChevronLeft,
   CloudOff,
   Disc3,
-  Download,
-  FileMusic,
-  FolderPlus,
   Heart,
   LayoutGrid,
   List,
   ListMusic,
   Mic2,
   Palette,
-  Pause,
   Pin,
   Play,
   Plus,
@@ -23,7 +20,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, formatBytes, formatDuration, trackKey } from "../api";
+import { api, trackKey } from "../api";
 import { useSpotMelStore, type LibraryFilter } from "../store/useSpotMelStore";
 import type { AlbumSummary, PlaylistSummary, Track } from "../types";
 import { TrackList } from "./TrackList";
@@ -72,7 +69,6 @@ export function MainView() {
     likedTracks,
     downloads,
     syncedCollections,
-    localTracks,
     activePlaylist,
     activeAlbum,
     activeArtist,
@@ -101,10 +97,10 @@ export function MainView() {
   const [homeChip, setHomeChip] = useState<"all" | "music">("all");
   const [searchTab, setSearchTab] = useState<"all" | "tracks" | "albums" | "artists" | "playlists">("all");
   const [searchInput, setSearchInput] = useState(searchQuery);
+  const [likedScope, setLikedScope] = useState<"all" | "downloaded">("all");
   const [filterText, setFilterText] = useState("");
   const [libSearchOpen, setLibSearchOpen] = useState(false);
   const [lyrics, setLyrics] = useState<{ synced: boolean; lines: { timeMs: number | null; text: string }[]; plain: string | null } | null>(null);
-  const [scanningLocal, setScanningLocal] = useState(false);
 
   const currentTrack = player?.currentTrack ?? null;
   const provider = settings?.metadataProvider ?? "ytmusic";
@@ -181,7 +177,6 @@ export function MainView() {
 
     return (
       <div className="view-stack home-view">
-        {/* Mobile Spotify-style header: Avatar + Pills */}
         <header className="mobile-home-header">
           <MobileAvatarButton />
           <div className="chip-scroll-row" role="tablist" aria-label="Filtros de inicio">
@@ -208,7 +203,7 @@ export function MainView() {
               className="chip"
               onClick={() => {
                 if (provider === "ytmusic" && !settings?.spotifyLoggedIn) {
-                  showToast("Conecta Spotify en Configuración");
+                  showToast("Inicia sesión con Spotify OAuth en Configuración");
                   navigate({ page: "settings" });
                 } else {
                   void switchProvider(provider === "ytmusic" ? "spotify" : "ytmusic");
@@ -228,12 +223,11 @@ export function MainView() {
           </div>
         </header>
 
-        {/* Desktop greeting header */}
         <section className="hero-banner hide-mobile">
           <div>
             <h1>Buenas tardes</h1>
             <p className="muted-text">
-              Catálogo {provider === "spotify" ? "Spotify Web API" : "YouTube Music"} · Audio YouTube
+              Catálogo {provider === "spotify" ? "Spotify OAuth" : "YouTube Music"} · Audio YouTube
             </p>
           </div>
           <button
@@ -246,7 +240,6 @@ export function MainView() {
           </button>
         </section>
 
-        {/* 2-Column Quick Access Grid (Spotify mobile style) */}
         <section className="quick-grid" aria-label="Accesos rápidos">
           <button type="button" className="quick-tile" onClick={() => navigate({ page: "liked" })}>
             <span className="quick-art liked-badge">
@@ -254,13 +247,7 @@ export function MainView() {
             </span>
             <strong>Tus me gusta</strong>
           </button>
-          <button type="button" className="quick-tile" onClick={() => navigate({ page: "downloads" })}>
-            <span className="quick-art offline-badge">
-              <Download size={19} />
-            </span>
-            <strong>Descargas offline</strong>
-          </button>
-          {playlists.slice(0, 6).map((pl) => (
+          {playlists.slice(0, 7).map((pl) => (
             <button
               key={`${pl.provider}:${pl.id}`}
               type="button"
@@ -284,14 +271,14 @@ export function MainView() {
             <CloudOff size={18} />
             <div>
               <strong>Modo sin conexión activo</strong>
-              <p>Escuchando solo música guardada en el dispositivo.</p>
+              <p>Consulta tus canciones descargadas desde Tus Me Gusta.</p>
             </div>
             <button
               type="button"
               className="secondary-btn"
-              onClick={() => navigate({ page: "downloads" })}
+              onClick={() => navigate({ page: "liked" })}
             >
-              Abrir descargas
+              Ir a Tus Me Gusta
             </button>
           </div>
         )}
@@ -426,7 +413,7 @@ export function MainView() {
   }
 
   /* ===========================================================
-     2. BUSCAR (Spotify white search box + Explore genre tiles)
+     2. BUSCAR
      =========================================================== */
   if (view.page === "search") {
     const onSearchSubmit = (e: FormEvent) => {
@@ -450,7 +437,6 @@ export function MainView() {
           </button>
         </header>
 
-        {/* Crisp white search pill matching Spotify Android */}
         <form className="search-white-form" onSubmit={onSearchSubmit} role="search">
           <Search size={19} className="search-white-icon" aria-hidden="true" />
           <input
@@ -686,13 +672,11 @@ export function MainView() {
   }
 
   /* ===========================================================
-     3. TU BIBLIOTECA (Spotify flat list + grid view toggle)
+     3. TU BIBLIOTECA (Spotify clean: solo Tus Me Gusta + Playlists)
      =========================================================== */
   if (view.page === "library") {
-    const completedDownloads = downloads.filter((d) => d.status === "completed").length;
+    const completedCount = downloads.filter((d) => d.status === "completed").length;
     const filteredPlaylists = playlists.filter((pl) => {
-      if (libraryFilter === "local" && !pl.isLocal) return false;
-      if (libraryFilter === "offline") return false;
       if (librarySearch.trim()) {
         return pl.name.toLowerCase().includes(librarySearch.trim().toLowerCase());
       }
@@ -701,8 +685,6 @@ export function MainView() {
     const filters: { id: LibraryFilter; label: string }[] = [
       { id: "all", label: "Todo" },
       { id: "playlists", label: "Playlists" },
-      { id: "offline", label: "Offline" },
-      { id: "local", label: "Locales" },
     ];
 
     return (
@@ -782,38 +764,15 @@ export function MainView() {
             <span className="spotify-lib-meta">
               <strong>Tus Me Gusta</strong>
               <span>
-                <Pin size={12} className="pin-accent" /> Playlist · {likedTracks.length} canciones
+                <Pin size={12} className="pin-accent" />
+                {completedCount > 0 && (
+                  <span className="downloaded-badge-circle xs" aria-hidden="true">
+                    <ArrowDown size={9} strokeWidth={3} />
+                  </span>
+                )}
+                Playlist · {likedTracks.length} canciones
+                {completedCount > 0 ? ` · ${completedCount} descargadas` : ""}
               </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="spotify-lib-item"
-            onClick={() => navigate({ page: "downloads" })}
-          >
-            <span className="spotify-lib-art offline-badge">
-              <Download size={22} />
-            </span>
-            <span className="spotify-lib-meta">
-              <strong>Descargas offline</strong>
-              <span>
-                <Pin size={12} className="pin-accent" /> {completedDownloads} listas sin conexión
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            className="spotify-lib-item"
-            onClick={() => navigate({ page: "localFiles" })}
-          >
-            <span className="spotify-lib-art local-badge">
-              <FileMusic size={22} />
-            </span>
-            <span className="spotify-lib-meta">
-              <strong>Archivos locales</strong>
-              <span>{localTracks.length} pistas en tu teléfono</span>
             </span>
           </button>
 
@@ -846,13 +805,41 @@ export function MainView() {
   }
 
   /* ===========================================================
-     4. TUS ME GUSTA (Matches Spotify #6)
+     4. TUS ME GUSTA (Descargas consultables aquí con indicador)
      =========================================================== */
-  if (view.page === "liked") {
+  if (view.page === "liked" || view.page === "downloads") {
     const isSynced = syncedCollections.includes("liked");
-    const filtered = likedTracks.filter((t) =>
-      `${t.title} ${t.artists.map((a) => a.name).join(" ")}`.toLowerCase().includes(filterText.toLowerCase()),
+    const completedDownloads = downloads.filter((d) => d.status === "completed");
+    const downloadedKeys = new Set(completedDownloads.map((d) => d.trackKey));
+
+    // Construir lista de canciones descargadas combinando likedTracks + descargas de playlists/álbumes
+    const downloadedTracks: Track[] = [...completedDownloads].map((d) => {
+      const existing = likedTracks.find((t) => trackKey(t) === d.trackKey);
+      if (existing) return existing;
+      return {
+        id: d.trackId,
+        provider: d.provider,
+        title: d.title,
+        artists: [{ id: "", name: d.artist }],
+        album: d.album ? { id: "", name: d.album, coverUrl: d.coverUrl } : null,
+        durationMs: d.durationMs,
+        coverUrl: d.coverUrl,
+        isrc: null,
+        explicit: false,
+        externalUri: null,
+        localPath: d.filePath,
+        ytVideoId: null,
+      };
+    });
+
+    const sourceList = likedScope === "downloaded" ? downloadedTracks : likedTracks;
+    const filtered = sourceList.filter((t) =>
+      `${t.title} ${t.artists.map((a) => a.name).join(" ")}`
+        .toLowerCase()
+        .includes(filterText.toLowerCase()),
     );
+    const likedDownloadedCount = likedTracks.filter((t) => downloadedKeys.has(trackKey(t))).length;
+
     return (
       <div className="view-stack">
         <div className="mobile-subpage-bar">
@@ -868,8 +855,12 @@ export function MainView() {
           <div className="collection-meta">
             <h1>Tus Me Gusta</h1>
             <p>
-              {likedTracks.length} canciones ·{" "}
-              {settings?.autoDownloadLiked ? "Auto-descarga activa" : "Sin auto-descarga"}
+              {likedTracks.length} canciones
+              {completedDownloads.length > 0
+                ? ` · ${completedDownloads.length} descargadas`
+                : settings?.autoDownloadLiked
+                  ? " · Auto-descarga activa"
+                  : ""}
             </p>
           </div>
         </header>
@@ -878,21 +869,22 @@ export function MainView() {
           <div className="collection-action-left">
             <button
               type="button"
-              className="icon-btn"
+              className="download-circle-btn"
+              data-active={isSynced}
               aria-pressed={isSynced}
-              title={isSynced ? "Sincronizada offline" : "Descargar para offline"}
+              title={isSynced ? "Sincronizada offline" : "Descargar Tus Me Gusta"}
               onClick={() =>
                 void api.toggleCollectionSync("liked", !isSynced, likedTracks).then(async () => {
                   await refreshDownloads();
                   showToast(
                     !isSynced
-                      ? "Tus me gusta se están descargando offline"
-                      : "Sincronización offline desactivada",
+                      ? "Descargando Tus Me Gusta para uso offline"
+                      : "Descarga automática de la colección desactivada",
                   );
                 })
               }
             >
-              {isSynced ? <CheckCircle2 size={20} className="accent-text" /> : <Download size={20} />}
+              {isSynced ? <CheckCircle2 size={21} /> : <ArrowDown size={20} />}
             </button>
 
             <button
@@ -929,6 +921,30 @@ export function MainView() {
             }
           >
             <Play size={24} fill="currentColor" />
+          </button>
+        </div>
+
+        <div className="chip-scroll-row liked-filter-row" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            className="chip"
+            aria-selected={likedScope === "all"}
+            onClick={() => setLikedScope("all")}
+          >
+            Todas ({likedTracks.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="chip"
+            aria-selected={likedScope === "downloaded"}
+            onClick={() => setLikedScope("downloaded")}
+          >
+            <span className="downloaded-badge-circle xs" aria-hidden="true">
+              <ArrowDown size={9} strokeWidth={3} />
+            </span>
+            Descargadas ({Math.max(completedDownloads.length, likedDownloadedCount)})
           </button>
         </div>
 
@@ -983,16 +999,17 @@ export function MainView() {
           <div className="collection-action-left">
             <button
               type="button"
-              className="icon-btn"
-              title={isSynced ? "Offline activo" : "Descargar playlist"}
+              className="download-circle-btn"
+              data-active={isSynced}
+              title={isSynced ? "Descarga offline activa" : "Descargar playlist"}
               onClick={() =>
                 void api.toggleCollectionSync(colKey, !isSynced, tracks).then(async () => {
                   await refreshDownloads();
-                  showToast(!isSynced ? "Playlist en descarga offline" : "Descarga desactivada");
+                  showToast(!isSynced ? "Descargando playlist" : "Descarga desactivada");
                 })
               }
             >
-              {isSynced ? <CheckCircle2 size={20} className="accent-text" /> : <Download size={20} />}
+              {isSynced ? <CheckCircle2 size={21} /> : <ArrowDown size={20} />}
             </button>
 
             <button
@@ -1091,12 +1108,14 @@ export function MainView() {
           <div className="collection-action-left">
             <button
               type="button"
-              className="pill-btn"
+              className="download-circle-btn"
+              title="Descargar álbum"
+              aria-label="Descargar álbum"
               onClick={() =>
-                void api.downloadTracks(tracks).then(() => showToast("Descargando álbum completo"))
+                void api.downloadTracks(tracks).then(() => showToast("Descargando álbum"))
               }
             >
-              <Download size={15} /> Descargar todo
+              <ArrowDown size={20} />
             </button>
           </div>
           <button
@@ -1195,240 +1214,54 @@ export function MainView() {
   }
 
   /* ===========================================================
-     7. LETRAS, DESCARGAS & LOCALES
+     7. LETRAS
      =========================================================== */
-  if (view.page === "lyrics") {
-    const posMs = player?.positionMs ?? 0;
-    let activeIdx = -1;
-    if (lyrics?.synced && lyrics.lines.length) {
-      for (let i = 0; i < lyrics.lines.length; i++) {
-        const tm = lyrics.lines[i].timeMs;
-        if (tm !== null && tm <= posMs + 150) activeIdx = i;
-      }
+  const posMs = player?.positionMs ?? 0;
+  let activeIdx = -1;
+  if (lyrics?.synced && lyrics.lines.length) {
+    for (let i = 0; i < lyrics.lines.length; i++) {
+      const tm = lyrics.lines[i].timeMs;
+      if (tm !== null && tm <= posMs + 150) activeIdx = i;
     }
-    return (
-      <div className="lyrics-cinema">
-        <div className="mobile-subpage-bar">
-          <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
-            <ChevronLeft size={22} />
-          </button>
-          <h1>Letra</h1>
-        </div>
-        <div className="lyrics-cinema-header">
-          <Mic2 size={20} />
-          <div>
-            <h2>{currentTrack?.title ?? "Sin canción activa"}</h2>
-            <p>{currentTrack?.artists.map((a) => a.name).join(", ") ?? "Reproduce música para ver la letra"}</p>
-          </div>
-        </div>
-        {!currentTrack ? (
-          <p className="muted-text">Reproduce una canción para cargar letras sincronizadas.</p>
-        ) : lyrics?.lines?.length ? (
-          <div className="lyrics-lines">
-            {lyrics.lines.map((line, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className="lyric-line"
-                data-active={idx === activeIdx}
-                onClick={() => {
-                  if (line.timeMs !== null) {
-                    void api.seekTrack(line.timeMs).then(setPlayerState);
-                  }
-                }}
-              >
-                {line.text || "♪"}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <pre className="lyrics-plain">{lyrics?.plain ?? "No se encontró letra para esta canción."}</pre>
-        )}
-      </div>
-    );
   }
-
-  if (view.page === "downloads") {
-    const readyEntries = downloads.filter((d) => d.status === "completed");
-    const offlineTracks: Track[] = readyEntries.map((d) => ({
-      id: d.trackId,
-      provider: d.provider,
-      title: d.title,
-      artists: [{ id: "", name: d.artist }],
-      album: d.album ? { id: "", name: d.album, coverUrl: d.coverUrl } : null,
-      durationMs: d.durationMs,
-      coverUrl: d.coverUrl,
-      isrc: null,
-      explicit: false,
-      externalUri: null,
-      localPath: d.filePath,
-      ytVideoId: null,
-    }));
-
-    return (
-      <div className="view-stack">
-        <div className="mobile-section-header">
-          <div className="mobile-header-left">
-            <MobileAvatarButton />
-            <h1>Descargas ({readyEntries.length})</h1>
-          </div>
-          <button
-            type="button"
-            className="spotify-play-circle sm"
-            disabled={offlineTracks.length === 0}
-            aria-label="Reproducir descargas offline"
-            onClick={() =>
-              void api.playContext(offlineTracks, 0, "Descargas offline", "downloads").then(setPlayerState)
-            }
-          >
-            <Play size={19} fill="currentColor" />
-          </button>
-        </div>
-
-        <div className="view-header-row hide-mobile">
-          <h1>Descargas ({readyEntries.length} listas)</h1>
-          <button
-            type="button"
-            className="primary-btn"
-            disabled={offlineTracks.length === 0}
-            onClick={() =>
-              void api.playContext(offlineTracks, 0, "Descargas offline", "downloads").then(setPlayerState)
-            }
-          >
-            <Play size={16} fill="currentColor" /> Reproducir offline
-          </button>
-        </div>
-
-        {downloads.length === 0 ? (
-          <div className="empty-state">
-            <p>Todavía no has descargado canciones. Pulsa Descargar en cualquier pista o activa Auto-descarga de Me gusta.</p>
-          </div>
-        ) : (
-          <div className="download-table">
-            {downloads.map((d) => (
-              <div key={d.trackKey} className="download-row">
-                {d.coverUrl ? (
-                  <img src={d.coverUrl} alt="" className="queue-thumb" />
-                ) : (
-                  <span className="queue-thumb fallback">
-                    <Disc3 size={16} />
-                  </span>
-                )}
-                <div className="download-meta">
-                  <strong>{d.title}</strong>
-                  <span>
-                    {d.artist} · {formatDuration(d.durationMs)}
-                    {d.fileSize > 0 ? ` · ${formatBytes(d.fileSize)}` : ""}
-                  </span>
-                </div>
-                <span className={`status-pill ${d.status}`}>
-                  {d.status === "completed"
-                    ? "Lista offline"
-                    : d.status === "downloading"
-                      ? `${Math.round(d.progress * 100)}%`
-                      : d.status === "waiting"
-                        ? "En cola"
-                        : "Error"}
-                </span>
-                {d.status === "completed" && (
-                  <button
-                    type="button"
-                    className="icon-btn-sm"
-                    title="Reproducir archivo local"
-                    onClick={() => {
-                      const matched = offlineTracks.find((t) => trackKey(t) === d.trackKey);
-                      if (matched) {
-                        void api.playContext([matched], 0, "Descargas offline").then(setPlayerState);
-                      }
-                    }}
-                  >
-                    {currentTrack && trackKey(currentTrack) === d.trackKey && player?.status === "playing" ? (
-                      <Pause size={15} />
-                    ) : (
-                      <Play size={15} />
-                    )}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="icon-btn-sm"
-                  aria-label={`Eliminar descarga ${d.title}`}
-                  onClick={() =>
-                    void api.deleteDownload(d.trackKey).then(() => {
-                      void refreshDownloads();
-                      showToast("Archivo eliminado");
-                    })
-                  }
-                >
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // localFiles
-  const handleAddLocalFolder = async () => {
-    try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const picked = await open({ directory: true, multiple: false, title: "Selecciona carpeta de música" });
-      if (typeof picked === "string" && picked) {
-        const currentDirs = settings?.localMusicDirs ?? [];
-        if (!currentDirs.includes(picked)) {
-          const updated = await api.updateSettings({ localMusicDirs: [...currentDirs, picked] });
-          useSpotMelStore.setState({ settings: updated });
-        }
-        setScanningLocal(true);
-        const found = await api.scanLocalFiles();
-        useSpotMelStore.setState({ localTracks: found });
-        setScanningLocal(false);
-        showToast(`Escaneo completo: ${found.length} canciones locales`);
-      }
-    } catch (e) {
-      setScanningLocal(false);
-      showToast(`Añade rutas en Configuración: ${String(e)}`);
-    }
-  };
-
   return (
-    <div className="view-stack">
+    <div className="lyrics-cinema">
       <div className="mobile-subpage-bar">
         <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
           <ChevronLeft size={22} />
         </button>
-        <h1>Archivos locales ({localTracks.length})</h1>
+        <h1>Letra</h1>
       </div>
-
-      <div className="view-header-row hide-mobile">
-        <h1>Archivos locales ({localTracks.length})</h1>
+      <div className="lyrics-cinema-header">
+        <Mic2 size={20} />
+        <div>
+          <h2>{currentTrack?.title ?? "Sin canción activa"}</h2>
+          <p>{currentTrack?.artists.map((a) => a.name).join(", ") ?? "Reproduce música para ver la letra"}</p>
+        </div>
       </div>
-
-      <div className="collection-toolbar">
-        <button type="button" className="secondary-btn" onClick={() => void handleAddLocalFolder()}>
-          <FolderPlus size={16} /> Añadir carpeta
-        </button>
-        <button
-          type="button"
-          className="primary-btn"
-          disabled={scanningLocal}
-          onClick={async () => {
-            setScanningLocal(true);
-            try {
-              const tracks = await api.scanLocalFiles();
-              useSpotMelStore.setState({ localTracks: tracks });
-              showToast(`${tracks.length} pistas locales detectadas`);
-            } finally {
-              setScanningLocal(false);
-            }
-          }}
-        >
-          <RefreshCw size={15} className={scanningLocal ? "spin" : ""} /> Re-escanear
-        </button>
-      </div>
-      <TrackList tracks={localTracks} contextLabel="Archivos locales" contextUri="local" />
+      {!currentTrack ? (
+        <p className="muted-text">Reproduce una canción para cargar letras sincronizadas.</p>
+      ) : lyrics?.lines?.length ? (
+        <div className="lyrics-lines">
+          {lyrics.lines.map((line, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className="lyric-line"
+              data-active={idx === activeIdx}
+              onClick={() => {
+                if (line.timeMs !== null) {
+                  void api.seekTrack(line.timeMs).then(setPlayerState);
+                }
+              }}
+            >
+              {line.text || "♪"}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <pre className="lyrics-plain">{lyrics?.plain ?? "No se encontró letra para esta canción."}</pre>
+      )}
     </div>
   );
 }

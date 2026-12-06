@@ -15,6 +15,7 @@ static BRIDGE: OnceLock<AndroidBridgeRefs> = OnceLock::new();
 static EVENT_TX: StdMutex<Option<mpsc::UnboundedSender<AudioEvent>>> = StdMutex::new(None);
 static APP_HANDLE: StdMutex<Option<AppHandle>> = StdMutex::new(None);
 static PENDING_OAUTH_CODE: StdMutex<Option<String>> = StdMutex::new(None);
+static PENDING_OAUTH_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
 
 pub fn register_event_sender(tx: mpsc::UnboundedSender<AudioEvent>) {
     if let Ok(mut guard) = EVENT_TX.lock() {
@@ -29,6 +30,11 @@ pub fn set_app_handle(app: &AppHandle) {
     if let Ok(mut pending) = PENDING_OAUTH_CODE.lock() {
         if let Some(code) = pending.take() {
             let _ = app.emit("spotify-oauth-code", code);
+        }
+    }
+    if let Ok(mut pending_err) = PENDING_OAUTH_ERROR.lock() {
+        if let Some(err) = pending_err.take() {
+            let _ = app.emit("spotify-oauth-error", err);
         }
     }
 }
@@ -146,6 +152,41 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnOAuthCode
     if let Ok(mut pending) = PENDING_OAUTH_CODE.lock() {
         *pending = Some(code_str);
     }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnOAuthError(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    error: JString<'_>,
+) {
+    let err_str = get_jstring(&mut env, &error);
+    if err_str.is_empty() {
+        return;
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("spotify-oauth-error", err_str);
+            return;
+        }
+    }
+    if let Ok(mut pending) = PENDING_OAUTH_ERROR.lock() {
+        *pending = Some(err_str);
+    }
+}
+
+pub fn open_external_url(url: &str) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
+        env.call_static_method(
+            cls,
+            "openExternalUrl",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(&j_url)],
+        )
+        .map_err(|e| format!("JNI openExternalUrl: {e}"))?;
+        Ok(())
+    })
 }
 
 pub fn extract_audio_url(video_id: &str, quality: &str) -> Result<String, String> {

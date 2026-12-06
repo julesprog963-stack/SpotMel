@@ -25,7 +25,7 @@ export const api = {
   updateSettings: (patch: Partial<AppSettings>) =>
     invoke<AppSettings>("update_settings", patch),
 
-  startSpotifyLogin: () => invoke<SpotifyUserProfile>("start_spotify_login"),
+  startSpotifyLogin: () => invoke<SpotifyUserProfile | null>("start_spotify_login"),
   completeSpotifyCallback: (code: string) =>
     invoke<SpotifyUserProfile>("complete_spotify_callback", { code }),
   logoutSpotify: () => invoke<void>("logout_spotify"),

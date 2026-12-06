@@ -1,10 +1,9 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   CheckCircle2,
   ChevronLeft,
+  Copy,
   Cpu,
-  Download,
-  HardDrive,
   KeyRound,
   LogOut,
   Palette,
@@ -25,16 +24,21 @@ export function SettingsView() {
     refreshHome,
     refreshLibrary,
     goBack,
-    navigate,
     themeStyle,
     setThemeStyle,
     showToast,
   } = useSpotMelStore();
   const [clientIdDraft, setClientIdDraft] = useState(settings?.spotifyClientId ?? "");
+  const [showClientSetup, setShowClientSetup] = useState(!(settings?.spotifyClientId ?? "").trim());
   const [manualCode, setManualCode] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
-  const [localDirDraft, setLocalDirDraft] = useState("");
+
+  useEffect(() => {
+    if (settings?.spotifyClientId) {
+      setClientIdDraft(settings.spotifyClientId);
+    }
+  }, [settings?.spotifyClientId]);
 
   if (!settings) return null;
 
@@ -54,18 +58,32 @@ export function SettingsView() {
   };
 
   const handleSaveClientId = async () => {
-    await patchSetting({ spotifyClientId: clientIdDraft.trim() }, "Client ID de Spotify guardado");
+    const trimmed = clientIdDraft.trim();
+    await patchSetting({ spotifyClientId: trimmed }, "Client ID OAuth guardado");
+    if (trimmed) setShowClientSetup(false);
   };
 
-  const handleSpotifyLogin = async () => {
+  const handleSpotifyOAuth = async () => {
+    const effectiveId = clientIdDraft.trim() || settings.spotifyClientId.trim();
+    if (!effectiveId) {
+      setShowClientSetup(true);
+      showToast("Pega primero tu Spotify OAuth Client ID abajo");
+      return;
+    }
     setLoginBusy(true);
     try {
-      await patchSetting({ spotifyClientId: clientIdDraft.trim() });
+      if (clientIdDraft.trim() && clientIdDraft.trim() !== settings.spotifyClientId) {
+        await patchSetting({ spotifyClientId: clientIdDraft.trim() });
+      }
       const profile = await api.startSpotifyLogin();
-      const updated = await api.getSettings();
-      useSpotMelStore.setState({ settings: updated });
-      showToast(`Conectado a Spotify como ${profile.displayName}`);
-      await Promise.all([refreshHome(), refreshLibrary()]);
+      if (profile) {
+        const updated = await api.getSettings();
+        useSpotMelStore.setState({ settings: updated });
+        showToast(`Conectado a Spotify OAuth como ${profile.displayName}`);
+        await Promise.all([refreshHome(), refreshLibrary()]);
+      } else {
+        showToast("Autoriza en el navegador y regresarás automáticamente a SpotMel");
+      }
     } catch (e) {
       showToast(String(e));
     } finally {
@@ -116,7 +134,7 @@ export function SettingsView() {
           <Palette size={18} />
           <div>
             <h2>Estilo visual (Azul / Rosa)</h2>
-            <p>Cambia instantáneamente toda la paleta de SpotMel entre Azul eléctrico y Rosa vibrante.</p>
+            <p>Intercambia al instante entre Azul eléctrico y Rosa vibrante.</p>
           </div>
         </div>
 
@@ -143,21 +161,21 @@ export function SettingsView() {
             <span className="theme-swatch pink" aria-hidden="true" />
             <div>
               <strong>Estilo Rosa</strong>
-              <span>Rosa magenta vibrante sobre noche oscura</span>
+              <span>Rosa vibrante sobre noche oscura</span>
             </div>
           </button>
         </div>
       </section>
 
-      {/* Metadata Dual: Spotify PKCE + YouTube Music */}
+      {/* Spotify OAuth 2.0 + Metadata Dual */}
       <section className="settings-card">
         <div className="settings-card-head">
           <KeyRound size={18} />
           <div>
-            <h2>Metadata dual</h2>
+            <h2>Cuenta de Spotify (OAuth 2.0) y Catálogo</h2>
             <p>
-              El audio proviene de YouTube Music (o archivos locales). El catálogo y tus playlists
-              pueden cargarse desde YouTube Music o desde tu cuenta Spotify.
+              Inicia sesión mediante Spotify OAuth oficial para cargar tus playlists y «Tus Me
+              Gusta», mientras YouTube Music reproduce el audio.
             </p>
           </div>
         </div>
@@ -170,7 +188,7 @@ export function SettingsView() {
             onClick={() => void useSpotMelStore.getState().switchProvider("ytmusic")}
           >
             <strong>YouTube Music</strong>
-            <span>Catálogo inmediato sin cuenta ni claves externas.</span>
+            <span>Catálogo inmediato sin cuenta externa.</span>
           </button>
 
           <button
@@ -179,43 +197,23 @@ export function SettingsView() {
             data-selected={settings.metadataProvider === "spotify"}
             onClick={() => {
               if (!settings.spotifyLoggedIn) {
-                showToast("Conecta tu cuenta de Spotify abajo primero");
+                void handleSpotifyOAuth();
                 return;
               }
               void useSpotMelStore.getState().switchProvider("spotify");
             }}
           >
-            <strong>Spotify Web API (PKCE)</strong>
-            <span>Tus playlists, álbumes y «Tus me gusta» con audio YouTube.</span>
+            <strong>Spotify OAuth</strong>
+            <span>Tu cuenta Spotify con audio YouTube y descargas en Tus Me Gusta.</span>
           </button>
         </div>
 
         <div className="spotify-auth-box">
-          <div className="field-inline">
-            <label className="field" style={{ flex: 1 }}>
-              <span>Spotify Developer Client ID (OAuth PKCE)</span>
-              <input
-                type="text"
-                value={clientIdDraft}
-                onChange={(e) => setClientIdDraft(e.target.value)}
-                placeholder="Pega tu Client ID de developer.spotify.com"
-              />
-            </label>
-            <button type="button" className="secondary-btn" onClick={() => void handleSaveClientId()}>
-              Guardar ID
-            </button>
-          </div>
-
-          <p className="muted-text">
-            Redirect URIs en Spotify Developer: <code>http://127.0.0.1:43891/callback</code> y{" "}
-            <code>spotmel://callback</code>.
-          </p>
-
           <div className="auth-actions">
             {settings.spotifyLoggedIn ? (
               <>
                 <span className="connected-badge">
-                  <CheckCircle2 size={15} /> Conectado como{" "}
+                  <CheckCircle2 size={15} /> OAuth conectado:{" "}
                   <strong>{settings.spotifyUserName ?? "Usuario Spotify"}</strong>
                 </span>
                 <button
@@ -235,30 +233,84 @@ export function SettingsView() {
               <button
                 type="button"
                 className="primary-btn"
-                disabled={loginBusy || !clientIdDraft.trim()}
-                onClick={() => void handleSpotifyLogin()}
+                disabled={loginBusy}
+                onClick={() => void handleSpotifyOAuth()}
               >
-                {loginBusy ? "Esperando navegador..." : "Conectar cuenta Spotify (PKCE)"}
+                {loginBusy ? "Abriendo Spotify OAuth..." : "Iniciar sesión con Spotify (OAuth)"}
               </button>
             )}
+
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setShowClientSetup((v) => !v)}
+            >
+              {showClientSetup ? "Ocultar config OAuth" : "Configurar Client ID"}
+            </button>
           </div>
 
-          {!settings.spotifyLoggedIn && (
-            <div className="field-inline">
-              <input
-                type="text"
-                value={manualCode}
-                onChange={(e) => setManualCode(e.target.value)}
-                placeholder="Pega aquí la URL o código callback si es necesario..."
-              />
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={!manualCode.trim()}
-                onClick={() => void handleManualCallback()}
-              >
-                Completar
-              </button>
+          {showClientSetup && (
+            <div className="oauth-setup-panel">
+              <div className="field-inline">
+                <label className="field" style={{ flex: 1 }}>
+                  <span>Spotify OAuth Client ID (developer.spotify.com)</span>
+                  <input
+                    type="text"
+                    value={clientIdDraft}
+                    onChange={(e) => setClientIdDraft(e.target.value)}
+                    placeholder="Pega tu Client ID OAuth"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => void handleSaveClientId()}
+                >
+                  Guardar
+                </button>
+              </div>
+
+              <div className="redirect-uri-row">
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    void navigator.clipboard.writeText("spotmel://callback");
+                    showToast("Copiado: spotmel://callback");
+                  }}
+                >
+                  <Copy size={12} /> spotmel://callback
+                </button>
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => {
+                    void navigator.clipboard.writeText("http://127.0.0.1:43891/callback");
+                    showToast("Copiado: http://127.0.0.1:43891/callback");
+                  }}
+                >
+                  <Copy size={12} /> http://127.0.0.1:43891/callback
+                </button>
+              </div>
+
+              {!settings.spotifyLoggedIn && (
+                <div className="field-inline">
+                  <input
+                    type="text"
+                    value={manualCode}
+                    onChange={(e) => setManualCode(e.target.value)}
+                    placeholder="O pega aquí la URL callback si autorizaste en otro navegador..."
+                  />
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={!manualCode.trim()}
+                    onClick={() => void handleManualCallback()}
+                  >
+                    Completar
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -270,7 +322,7 @@ export function SettingsView() {
           <Volume2 size={18} />
           <div>
             <h2>Reproducción, Aleatorio y Offline</h2>
-            <p>Comportamiento para cola, descargas automáticas y transiciones.</p>
+            <p>Las descargas se administran igual que Spotify desde «Tus Me Gusta» y tus playlists.</p>
           </div>
         </div>
 
@@ -305,7 +357,7 @@ export function SettingsView() {
         <label className="toggle-row">
           <div>
             <strong>Descargar automáticamente al dar «Me gusta»</strong>
-            <span>Guarda una copia offline en segundo plano al marcar una canción.</span>
+            <span>Guarda offline en segundo plano cada canción marcada en Tus Me Gusta.</span>
           </div>
           <input
             type="checkbox"
@@ -324,7 +376,7 @@ export function SettingsView() {
         <label className="toggle-row">
           <div>
             <strong>Modo sin conexión (Offline)</strong>
-            <span>Reproduce solo tus descargas y archivos locales sin usar datos.</span>
+            <span>Usa solo canciones descargadas sin consumir datos.</span>
           </div>
           <input
             type="checkbox"
@@ -457,69 +509,12 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* Storage & Diagnostics */}
-      <section className="settings-card">
-        <div className="settings-card-head">
-          <HardDrive size={18} />
-          <div>
-            <h2>Almacenamiento y carpetas locales</h2>
-            <p>
-              Carpeta de descargas: <code>{settings.downloadDir}</code>
-            </p>
-          </div>
-        </div>
-
-        <div className="field-inline">
-          <input
-            type="text"
-            value={localDirDraft}
-            onChange={(e) => setLocalDirDraft(e.target.value)}
-            placeholder="Añadir ruta (ej. /sdcard/Music o /home/usuario/Música)"
-          />
-          <button
-            type="button"
-            className="secondary-btn"
-            disabled={!localDirDraft.trim()}
-            onClick={() => {
-              const p = localDirDraft.trim();
-              setLocalDirDraft("");
-              void patchSetting({
-                localMusicDirs: [...new Set([...settings.localMusicDirs, p])],
-              });
-            }}
-          >
-            Añadir ruta
-          </button>
-        </div>
-
-        {settings.localMusicDirs.length > 0 && (
-          <div className="dir-list">
-            {settings.localMusicDirs.map((dir) => (
-              <div key={dir} className="dir-row">
-                <code>{dir}</code>
-                <button
-                  type="button"
-                  className="link-btn"
-                  onClick={() =>
-                    void patchSetting({
-                      localMusicDirs: settings.localMusicDirs.filter((d) => d !== dir),
-                    })
-                  }
-                >
-                  Quitar
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
       <section className="settings-card">
         <div className="settings-card-head">
           <Cpu size={18} />
           <div>
-            <h2>Motor nativo y diagnóstico</h2>
-            <p>Estado en {diagnostics?.platform ?? "..."}</p>
+            <h2>Motor nativo</h2>
+            <p>Plataforma: {diagnostics?.platform ?? "..."}</p>
           </div>
         </div>
 
@@ -544,8 +539,8 @@ export function SettingsView() {
           </div>
         </div>
 
-        <div className="auth-actions">
-          {diagnostics?.platform !== "android" && (
+        {diagnostics?.platform !== "android" && (
+          <div className="auth-actions">
             <button
               type="button"
               className="secondary-btn"
@@ -565,15 +560,8 @@ export function SettingsView() {
               <RefreshCw size={15} className={updatingYtDlp ? "spin" : ""} />
               {updatingYtDlp ? "Actualizando yt-dlp..." : "Actualizar yt-dlp"}
             </button>
-          )}
-          <button
-            type="button"
-            className="secondary-btn"
-            onClick={() => navigate({ page: "downloads" })}
-          >
-            <Download size={14} /> Ver descargas
-          </button>
-        </div>
+          </div>
+        )}
       </section>
     </div>
   );

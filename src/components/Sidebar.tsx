@@ -1,7 +1,5 @@
 import { useState, type DragEvent } from "react";
 import {
-  Download,
-  FileMusic,
   Heart,
   Library,
   ListMusic,
@@ -28,7 +26,6 @@ export function Sidebar() {
     playlists,
     likedTracks,
     downloads,
-    localTracks,
     openCreatePlaylist,
     dragPayload,
     setDragPayload,
@@ -87,8 +84,6 @@ export function Sidebar() {
 
   const completedDownloads = downloads.filter((d) => d.status === "completed").length;
   const filteredPlaylists = playlists.filter((pl) => {
-    if (libraryFilter === "local" && !pl.isLocal) return false;
-    if (libraryFilter === "offline") return false;
     if (librarySearch.trim()) {
       return pl.name.toLowerCase().includes(librarySearch.trim().toLowerCase());
     }
@@ -98,8 +93,6 @@ export function Sidebar() {
   const filters: { id: LibraryFilter; label: string }[] = [
     { id: "all", label: "Todo" },
     { id: "playlists", label: "Playlists" },
-    { id: "offline", label: "Offline" },
-    { id: "local", label: "Locales" },
   ];
 
   return (
@@ -186,7 +179,7 @@ export function Sidebar() {
           }}
           onDragLeave={() => setDropTargetId(null)}
           onDrop={(e) => void handleDropOnLiked(e)}
-          title="Canciones que te gustan (suelta canciones aquí para dar Me gusta)"
+          title="Canciones que te gustan y descargas"
         >
           <span className="cover-badge liked-badge">
             <Heart size={16} fill="currentColor" />
@@ -194,43 +187,10 @@ export function Sidebar() {
           {!sidebarCompact && (
             <span className="library-row-meta">
               <strong>Tus me gusta</strong>
-              <span>Playlist · {likedTracks.length} canciones</span>
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="library-row"
-          aria-current={current?.page === "downloads" ? "page" : undefined}
-          onClick={() => navigate({ page: "downloads" })}
-          title="Descargas offline"
-        >
-          <span className="cover-badge offline-badge">
-            <Download size={16} />
-          </span>
-          {!sidebarCompact && (
-            <span className="library-row-meta">
-              <strong>Descargas offline</strong>
-              <span>{completedDownloads} listas sin conexión</span>
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="library-row"
-          aria-current={current?.page === "localFiles" ? "page" : undefined}
-          onClick={() => navigate({ page: "localFiles" })}
-          title="Archivos locales"
-        >
-          <span className="cover-badge local-badge">
-            <FileMusic size={16} />
-          </span>
-          {!sidebarCompact && (
-            <span className="library-row-meta">
-              <strong>Archivos locales</strong>
-              <span>{localTracks.length} pistas en disco</span>
+              <span>
+                Playlist · {likedTracks.length} canciones
+                {completedDownloads > 0 ? ` · ${completedDownloads} offline` : ""}
+              </span>
             </span>
           )}
         </button>

@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent, type TouchEvent } from "react";
 import {
-  CheckCircle2,
+  ArrowDown,
   Disc3,
   Download,
   Heart,
@@ -11,6 +11,7 @@ import {
   Play,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   User,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../api";
@@ -42,6 +43,7 @@ export function TrackList({
     setAddToPlaylistTrack,
     setDragPayload,
     setPlayerState,
+    refreshDownloads,
     showToast,
   } = useSpotMelStore();
 
@@ -131,6 +133,8 @@ export function TrackList({
         const active = currentKey === tKey;
         const liked = likedKeys.has(tKey);
         const dl = downloadMap.get(tKey);
+        const isDownloaded = dl?.status === "completed";
+        const isDownloading = dl?.status === "downloading" || dl?.status === "waiting";
         const swipeX = swipeOffsets[key] ?? 0;
 
         return (
@@ -183,36 +187,48 @@ export function TrackList({
                 <div className="track-title-col">
                   <div className="track-title-line">
                     <span className="track-title">{track.title}</span>
-                    {track.explicit && <span className="explicit-tag">E</span>}
-                    {dl?.status === "completed" && (
-                      <CheckCircle2 size={13} className="dl-done-inline" aria-label="Descargada" />
-                    )}
-                    {track.localPath && <span className="local-tag">Local</span>}
                   </div>
-                  <div className="track-artists">
-                    {track.artists.map((artist, aIdx) => (
-                      <span key={`${artist.id || artist.name}-${aIdx}`}>
-                        {aIdx > 0 && ", "}
-                        {artist.id ? (
-                          <button
-                            type="button"
-                            className="inline-link"
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              navigate({
-                                page: "artist",
-                                provider: track.provider,
-                                id: artist.id,
-                              });
-                            }}
-                          >
-                            {artist.name}
-                          </button>
-                        ) : (
-                          <span>{artist.name}</span>
-                        )}
+                  <div className="track-subline">
+                    {isDownloaded && (
+                      <span
+                        className="downloaded-badge-circle"
+                        title="Descargada para uso offline"
+                        aria-label="Descargada"
+                      >
+                        <ArrowDown size={10} strokeWidth={3} />
                       </span>
-                    ))}
+                    )}
+                    {isDownloading && (
+                      <span className="dl-progress-badge" title="Descargando...">
+                        {Math.round((dl?.progress ?? 0) * 100)}%
+                      </span>
+                    )}
+                    {track.explicit && <span className="explicit-tag">E</span>}
+                    <div className="track-artists">
+                      {track.artists.map((artist, aIdx) => (
+                        <span key={`${artist.id || artist.name}-${aIdx}`}>
+                          {aIdx > 0 && ", "}
+                          {artist.id ? (
+                            <button
+                              type="button"
+                              className="inline-link"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                navigate({
+                                  page: "artist",
+                                  provider: track.provider,
+                                  id: artist.id,
+                                });
+                              }}
+                            >
+                              {artist.name}
+                            </button>
+                          ) : (
+                            <span>{artist.name}</span>
+                          )}
+                        </span>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -250,26 +266,6 @@ export function TrackList({
                 >
                   <Heart size={16} fill={liked ? "currentColor" : "none"} />
                 </button>
-
-                {dl?.status === "downloading" || dl?.status === "waiting" ? (
-                  <span className="dl-progress-badge" title="Descargando...">
-                    {Math.round(dl.progress * 100)}%
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="icon-btn-sm hide-mobile"
-                    aria-label="Descargar para offline"
-                    title="Descargar offline"
-                    onClick={() => {
-                      void api.downloadTracks([track]).then(() =>
-                        showToast(`Descarga en cola: ${track.title}`),
-                      );
-                    }}
-                  >
-                    <Download size={15} />
-                  </button>
-                )}
 
                 <div className="menu-anchor">
                   <button
@@ -334,18 +330,34 @@ export function TrackList({
                       >
                         <SlidersHorizontal size={15} /> Cambiar fuente YouTube
                       </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuTrackKey(null);
-                          void api.downloadTracks([track]).then(() =>
-                            showToast(`Descargando: ${track.title}`),
-                          );
-                        }}
-                      >
-                        <Download size={15} /> Descargar offline
-                      </button>
+                      {isDownloaded ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuTrackKey(null);
+                            void api.deleteDownload(tKey).then(() => {
+                              void refreshDownloads();
+                              showToast(`Descarga eliminada: ${track.title}`);
+                            });
+                          }}
+                        >
+                          <Trash2 size={15} /> Quitar descarga
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuTrackKey(null);
+                            void api.downloadTracks([track]).then(() =>
+                              showToast(`Descargando: ${track.title}`),
+                            );
+                          }}
+                        >
+                          <Download size={15} /> Descargar offline
+                        </button>
+                      )}
                       {track.album?.id && (
                         <button
                           type="button"

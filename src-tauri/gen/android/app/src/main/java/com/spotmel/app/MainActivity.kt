@@ -21,12 +21,13 @@ class MainActivity : TauriActivity() {
   private fun handleSpotifyIntent(intent: Intent?) {
     val uri = intent?.data ?: return
     if (uri.scheme == "spotmel" && uri.host == "callback") {
-      val code = uri.getQueryParameter("code") ?: return
-      try {
-        SpotMelAudioBridge.nativeOnOAuthCode(code)
-      } catch (_: Throwable) {
-        // Ignorar si la WebView aún está cargando
+      val err = uri.getQueryParameter("error")
+      if (!err.isNullOrBlank()) {
+        runCatching { SpotMelAudioBridge.nativeOnOAuthError(err) }
+        return
       }
+      val code = uri.getQueryParameter("code") ?: return
+      runCatching { SpotMelAudioBridge.nativeOnOAuthCode(code) }
     }
   }
 }

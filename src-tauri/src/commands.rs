@@ -126,13 +126,29 @@ pub async fn update_settings(
 pub async fn start_spotify_login(
     app: AppHandle,
     svc: State<'_, AppServices>,
-) -> Result<SpotifyUserProfile, String> {
+) -> Result<Option<SpotifyUserProfile>, String> {
     let (auth_url, _verifier, state) = svc.spotify.build_pkce_session()?;
-    app.opener()
-        .open_url(&auth_url, None::<&str>)
-        .map_err(|e| format!("No se pudo abrir el navegador para Spotify: {e}"))?;
-    let code = svc.spotify.wait_for_desktop_callback(&state).await?;
-    svc.spotify.exchange_code(&code).await
+
+    #[cfg(target_os = "android")]
+    {
+        let _ = state;
+        if crate::audio::android::open_external_url(&auth_url).is_err() {
+            app.opener()
+                .open_url(&auth_url, None::<&str>)
+                .map_err(|e| format!("No se pudo abrir el navegador para Spotify: {e}"))?;
+        }
+        Ok(None)
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        app.opener()
+            .open_url(&auth_url, None::<&str>)
+            .map_err(|e| format!("No se pudo abrir el navegador para Spotify: {e}"))?;
+        let code = svc.spotify.wait_for_desktop_callback(&state).await?;
+        let profile = svc.spotify.exchange_code(&code).await?;
+        Ok(Some(profile))
+    }
 }
 
 #[tauri::command]
@@ -291,12 +307,26 @@ pub async fn get_liked_songs(
 ) -> Result<Vec<Track>, String> {
     let settings = svc.db.load_app_settings();
     let mut local = svc.db.list_local_likes();
-    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode
-    {
-        if let Ok(sp) = svc.spotify.get_liked_tracks(50, 0).await {
-            for t in sp {
-                if !local.iter().any(|l| l.key() == t.key()) {
-                    local.push(t);
+    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in {
+        if !settings.offline_mode {
+            if let Ok(sp) = svc.spotify.get_all_liked_tracks().await {
+                if let Ok(raw) = serde_json::to_string(&sp) {
+                    let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+                }
+                for t in sp {
+                    if !local.iter().any(|l| l.key() == t.key()) {
+                        local.push(t);
+                    }
+                }
+                return Ok(local);
+            }
+        }
+        if let Some(cached_raw) = svc.db.get_setting("spotify_liked_cache") {
+            if let Ok(cached) = serde_json::from_str::<Vec<Track>>(&cached_raw) {
+                for t in cached {
+                    if !local.iter().any(|l| l.key() == t.key()) {
+                        local.push(t);
+                    }
                 }
             }
         }

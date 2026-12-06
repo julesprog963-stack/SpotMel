@@ -8,8 +8,11 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::collections::HashMap;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tokio::net::TcpListener;
 use url::Url;
 
@@ -41,16 +44,27 @@ impl SpotifyClient {
         }
     }
 
-    pub fn build_pkce_session(&self) -> Result<(String, String, String), String> {
-        let client_id = self
+    pub fn resolve_client_id(&self) -> Result<String, String> {
+        let from_db = self
             .db
             .get_setting("spotify_client_id")
             .unwrap_or_default()
             .trim()
             .to_string();
-        if client_id.is_empty() {
-            return Err("Configura tu Spotify Client ID en Ajustes primero.".to_string());
+        if !from_db.is_empty() {
+            return Ok(from_db);
         }
+        if let Some(env_id) = option_env!("SPOTMEL_SPOTIFY_CLIENT_ID") {
+            let trimmed = env_id.trim();
+            if !trimmed.is_empty() {
+                return Ok(trimmed.to_string());
+            }
+        }
+        Err("Configura tu Spotify Client ID en Configuración -> Spotify OAuth.".to_string())
+    }
+
+    pub fn build_pkce_session(&self) -> Result<(String, String, String), String> {
+        let client_id = self.resolve_client_id()?;
 
         let mut raw_verifier = [0u8; 48];
         getrandom::getrandom(&mut raw_verifier).map_err(|e| e.to_string())?;
@@ -81,6 +95,7 @@ impl SpotifyClient {
         Ok((url.to_string(), verifier, state))
     }
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub async fn wait_for_desktop_callback(&self, expected_state: &str) -> Result<String, String> {
         let listener = TcpListener::bind("127.0.0.1:43891")
             .await
@@ -143,10 +158,7 @@ impl SpotifyClient {
     }
 
     pub async fn exchange_code(&self, code: &str) -> Result<SpotifyUserProfile, String> {
-        let client_id = self
-            .db
-            .get_setting("spotify_client_id")
-            .ok_or_else(|| "Falta Spotify Client ID.".to_string())?;
+        let client_id = self.resolve_client_id()?;
         let verifier = self
             .db
             .get_setting("spotify_pkce_verifier")
@@ -224,11 +236,7 @@ impl SpotifyClient {
     }
 
     async fn refresh_access_token(&self) -> Result<String, String> {
-        let client_id = self
-            .db
-            .get_setting("spotify_client_id")
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| "Spotify Client ID no configurado.".to_string())?;
+        let client_id = self.resolve_client_id()?;
         let refresh = self
             .db
             .get_setting("spotify_refresh_token")
@@ -393,6 +401,21 @@ impl SpotifyClient {
             .flatten()
             .filter_map(|it| parse_track(&it["track"]))
             .collect())
+    }
+
+    pub async fn get_all_liked_tracks(&self) -> Result<Vec<Track>, String> {
+        let mut all = Vec::new();
+        let mut offset = 0u32;
+        loop {
+            let page = self.get_liked_tracks(50, offset).await?;
+            let count = page.len() as u32;
+            all.extend(page);
+            if count < 50 || offset >= 2000 {
+                break;
+            }
+            offset += 50;
+        }
+        Ok(all)
     }
 
     pub async fn set_track_liked(&self, track_id: &str, liked: bool) -> Result<(), String> {
