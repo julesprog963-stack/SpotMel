@@ -90,6 +90,7 @@ export function MainView() {
     openCreatePlaylist,
     themeStyle,
     toggleThemeStyle,
+    networkOffline,
     showToast,
   } = useSpotMelStore();
 
@@ -266,22 +267,52 @@ export function MainView() {
           ))}
         </section>
 
-        {settings?.offlineMode && (
+        {(networkOffline || settings?.offlineMode) && (
           <div className="offline-notice">
             <CloudOff size={18} />
             <div>
-              <strong>Modo sin conexión activo</strong>
-              <p>Consulta tus canciones descargadas desde Tus Me Gusta.</p>
+              <strong>
+                {networkOffline ? "Sin conexión (offline automático)" : "Modo sin conexión activo"}
+              </strong>
+              <p>Tus canciones descargadas en Tus Me Gusta se reproducen al instante sin internet.</p>
             </div>
             <button
               type="button"
               className="secondary-btn"
               onClick={() => navigate({ page: "liked" })}
             >
-              Ir a Tus Me Gusta
+              Tus Me Gusta
             </button>
           </div>
         )}
+
+        {(networkOffline || settings?.offlineMode) &&
+          downloads.some((d) => d.status === "completed") && (
+            <section className="shelf-section">
+              <h2>Listas para escuchar sin internet</h2>
+              <TrackList
+                tracks={downloads
+                  .filter((d) => d.status === "completed")
+                  .map((d) => ({
+                    id: d.trackId,
+                    provider: d.provider,
+                    title: d.title,
+                    artists: [{ id: "", name: d.artist }],
+                    album: d.album ? { id: "", name: d.album, coverUrl: d.coverUrl } : null,
+                    durationMs: d.durationMs,
+                    coverUrl: d.coverUrl,
+                    isrc: null,
+                    explicit: false,
+                    externalUri: null,
+                    localPath: d.filePath,
+                    ytVideoId: null,
+                  }))}
+                contextLabel="Descargas offline"
+                contextUri="liked"
+                hideHeader
+              />
+            </section>
+          )}
 
         {visibleSections.map((sec) => (
           <section key={sec.title} className="shelf-section">

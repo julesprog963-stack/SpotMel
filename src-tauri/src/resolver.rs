@@ -145,10 +145,15 @@ impl AudioResolver {
     ) -> Result<(String, String), String> {
         let vid = video_id.to_string();
         let qual = quality.to_string();
-        let url = tokio::task::spawn_blocking(move || crate::audio::android::extract_audio_url(&vid, &qual))
+        let raw = tokio::task::spawn_blocking(move || crate::audio::android::extract_audio_url(&vid, &qual))
             .await
             .map_err(|e| e.to_string())??;
-        Ok((url, "opus".to_string()))
+        if let Some((ext, url)) = raw.split_once('|') {
+            if url.starts_with("http") {
+                return Ok((url.to_string(), ext.to_string()));
+            }
+        }
+        Ok((raw, "m4a".to_string()))
     }
 
     #[cfg(target_os = "ios")]

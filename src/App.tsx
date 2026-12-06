@@ -30,6 +30,8 @@ export default function App() {
     setPositionMs,
     setDownloads,
     refreshLibrary,
+    refreshHome,
+    setNetworkOffline,
     toast,
     history,
     historyIndex,
@@ -58,12 +60,20 @@ export default function App() {
     void Promise.all([
       listen<PlayerStateSnapshot>("player-state", (e) => {
         setPlayerState(e.payload);
+        if (e.payload.status === "error" && e.payload.error) {
+          showToast(e.payload.error);
+        }
       }),
       listen<number>("player-position", (e) => {
         setPositionMs(e.payload);
       }),
       listen<DownloadEntry[]>("downloads-updated", (e) => {
         setDownloads(e.payload);
+      }),
+      listen<string>("download-error", (e) => {
+        if (e.payload) {
+          showToast(`Error descargando · ${e.payload}`);
+        }
       }),
       listen("likes-updated", () => {
         void refreshLibrary();
@@ -95,6 +105,25 @@ export default function App() {
       for (const unlisten of unlisteners) unlisten();
     };
   }, [setPlayerState, setPositionMs, setDownloads, refreshLibrary, showToast]);
+
+  useEffect(() => {
+    const handleOffline = () => {
+      setNetworkOffline(true);
+      showToast("Sin conexión · Modo offline automático activo");
+    };
+    const handleOnline = () => {
+      setNetworkOffline(false);
+      void refreshHome();
+      void refreshLibrary();
+      showToast("Conexión restaurada");
+    };
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [setNetworkOffline, refreshHome, refreshLibrary, showToast]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

@@ -57,6 +57,7 @@ interface SpotMelStore {
   mobileDrawerOpen: boolean;
   mobileCreateOpen: boolean;
   themeStyle: ThemeStyle;
+  networkOffline: boolean;
 
   homeSections: BrowseSection[];
   homeLoading: boolean;
@@ -108,6 +109,7 @@ interface SpotMelStore {
   setMobileCreateOpen: (open: boolean) => void;
   setThemeStyle: (style: ThemeStyle) => Promise<void>;
   toggleThemeStyle: () => Promise<void>;
+  setNetworkOffline: (offline: boolean) => void;
 
   switchProvider: (provider: MetadataProviderId) => Promise<void>;
   runSearch: (query: string) => Promise<void>;
@@ -159,6 +161,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   mobileDrawerOpen: false,
   mobileCreateOpen: false,
   themeStyle: initialTheme,
+  networkOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
 
   homeSections: [],
   homeLoading: false,
@@ -223,13 +226,28 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   refreshHome: async () => {
     const settings = get().settings;
     if (!settings) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      set({ networkOffline: true, homeLoading: false });
+      return;
+    }
     set({ homeLoading: true });
     try {
       const sections = await api.getHomeFeed(settings.metadataProvider);
-      set({ homeSections: sections, homeLoading: false });
+      set({ homeSections: sections, homeLoading: false, networkOffline: false });
     } catch (e) {
-      set({ homeLoading: false });
-      get().showToast(`Inicio: ${String(e)}`);
+      const msg = String(e).toLowerCase();
+      if (
+        msg.includes("dns") ||
+        msg.includes("resolve") ||
+        msg.includes("network") ||
+        msg.includes("connect") ||
+        msg.includes("error sending request")
+      ) {
+        set({ homeLoading: false, networkOffline: true });
+      } else {
+        set({ homeLoading: false });
+        get().showToast(`Inicio: ${String(e)}`);
+      }
     }
   },
 
@@ -340,6 +358,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     await get().setThemeStyle(next);
     get().showToast(next === "blue" ? "Estilo Azul activado" : "Estilo Rosa activado");
   },
+  setNetworkOffline: (networkOffline) => set({ networkOffline }),
 
   switchProvider: async (metadataProvider) => {
     const settings = await api.updateSettings({ metadataProvider });

@@ -2,29 +2,37 @@ use crate::db::{unix_now, Database};
 use crate::models::{ArtistRef, DownloadEntry, MetadataProviderId, Track};
 use crate::resolver::AudioResolver;
 use futures_util::StreamExt;
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Semaphore};
+
+const CHUNK_SIZE: u64 = 1024 * 1024; // 1 MB HTTP Range chunks (evita throttling de YouTube)
 
 #[derive(Clone)]
 pub struct DownloadManager {
     db: Database,
     resolver: AudioResolver,
-    http: Client,
+    dl_http: Client,
     semaphore: Arc<Semaphore>,
     active_keys: Arc<Mutex<HashSet<String>>>,
 }
 
 impl DownloadManager {
-    pub fn new(db: Database, resolver: AudioResolver, http: Client) -> Self {
+    pub fn new(db: Database, resolver: AudioResolver, fallback_http: Client) -> Self {
+        let dl_http = Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .read_timeout(Duration::from_secs(30))
+            .build()
+            .unwrap_or(fallback_http);
         Self {
             db,
             resolver,
-            http,
+            dl_http,
             semaphore: Arc::new(Semaphore::new(3)),
             active_keys: Arc::new(Mutex::new(HashSet::new())),
         }
@@ -44,7 +52,8 @@ impl DownloadManager {
 
         let settings = self.db.load_app_settings();
         let download_dir = PathBuf::from(&settings.download_dir);
-        let _ = std::fs::create_dir_all(&download_dir);
+        std::fs::create_dir_all(&download_dir)
+            .map_err(|e| format!("No se pudo crear carpeta de descargas: {e}"))?;
         let safe_name = sanitize_filename(&format!(
             "{} - {} [{}]",
             track.primary_artist(),
@@ -79,6 +88,7 @@ impl DownloadManager {
                 entry.status = format!("failed: {err}");
                 let _ = mgr.db.upsert_download(&entry);
                 let _ = app.emit("downloads-updated", mgr.db.list_downloads());
+                let _ = app.emit("download-error", format!("{}: {err}", track.title));
             }
             let mut active = mgr.active_keys.lock().await;
             active.remove(&track_key);
@@ -113,6 +123,7 @@ impl DownloadManager {
         }
 
         entry.status = "downloading".to_string();
+        entry.progress = 0.02;
         self.db.upsert_download(entry)?;
         let _ = app.emit("downloads-updated", self.db.list_downloads());
 
@@ -124,7 +135,7 @@ impl DownloadManager {
             .await?;
 
         if !stream_url.starts_with("http") {
-            return Err("Descarga directa pendiente en extractor nativo móvil.".to_string());
+            return Err("No se obtuvo una URL HTTP descargable.".to_string());
         }
 
         let final_path = download_dir.join(format!("{safe_name}.{ext}"));
@@ -132,40 +143,23 @@ impl DownloadManager {
         entry.format = ext;
         entry.file_path = final_path.to_string_lossy().to_string();
 
-        let resp = self
-            .http
-            .get(&stream_url)
-            .header("User-Agent", "Mozilla/5.0")
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-        if !resp.status().is_success() {
-            return Err(format!("HTTP {} al descargar audio", resp.status()));
-        }
-
-        let total_len = resp.content_length().unwrap_or(0);
         let mut file = tokio::fs::File::create(&part_path)
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("No se pudo escribir archivo local: {e}"))?;
 
-        let mut downloaded = 0u64;
-        let mut last_emitted = 0.0f32;
-        let mut stream = resp.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            let bytes = chunk.map_err(|e| e.to_string())?;
-            file.write_all(&bytes).await.map_err(|e| e.to_string())?;
-            downloaded += bytes.len() as u64;
-            if total_len > 0 {
-                let p = (downloaded as f32 / total_len as f32).clamp(0.0, 0.99);
-                if p - last_emitted >= 0.05 {
-                    last_emitted = p;
-                    entry.progress = p;
-                    entry.file_size = downloaded;
-                    let _ = self.db.upsert_download(entry);
-                    let _ = app.emit("downloads-updated", self.db.list_downloads());
-                }
+        let downloaded = self
+            .download_with_ranges(app, entry, &stream_url, &mut file)
+            .await;
+
+        let downloaded = match downloaded {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                drop(file);
+                let _ = tokio::fs::remove_file(&part_path).await;
+                return Err(err);
             }
-        }
+        };
+
         file.flush().await.map_err(|e| e.to_string())?;
         drop(file);
 
@@ -184,6 +178,127 @@ impl DownloadManager {
         self.db.upsert_download(entry)?;
         let _ = app.emit("downloads-updated", self.db.list_downloads());
         Ok(())
+    }
+
+    async fn download_with_ranges(
+        &self,
+        app: &AppHandle,
+        entry: &mut DownloadEntry,
+        stream_url: &str,
+        file: &mut tokio::fs::File,
+    ) -> Result<u64, String> {
+        let mut downloaded = 0u64;
+        let mut total_size: Option<u64> = None;
+        let mut last_emitted = 0.0f32;
+
+        loop {
+            let range_end = match total_size {
+                Some(total) => (downloaded + CHUNK_SIZE - 1).min(total.saturating_sub(1)),
+                None => downloaded + CHUNK_SIZE - 1,
+            };
+            let range_header = format!("bytes={downloaded}-{range_end}");
+
+            let mut attempt = 0u8;
+            let resp = loop {
+                attempt += 1;
+                let res = self
+                    .dl_http
+                    .get(stream_url)
+                    .header(
+                        "User-Agent",
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                    )
+                    .header("Range", &range_header)
+                    .send()
+                    .await;
+                match res {
+                    Ok(r) if r.status().is_success() || r.status() == StatusCode::PARTIAL_CONTENT => {
+                        break r;
+                    }
+                    Ok(r) if attempt < 3 && r.status().is_server_error() => {
+                        tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
+                    }
+                    Ok(r) => {
+                        return Err(format!("HTTP {} al descargar audio", r.status()));
+                    }
+                    Err(e) if attempt < 3 => {
+                        tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
+                        if attempt == 2 {
+                            let _ = e;
+                        }
+                    }
+                    Err(e) => {
+                        return Err(format!("Error de red descargando: {e}"));
+                    }
+                }
+            };
+
+            let status = resp.status();
+            if status == StatusCode::PARTIAL_CONTENT {
+                if total_size.is_none() {
+                    if let Some(cr) = resp
+                        .headers()
+                        .get(reqwest::header::CONTENT_RANGE)
+                        .and_then(|v| v.to_str().ok())
+                    {
+                        if let Some((_, total_str)) = cr.rsplit_once('/') {
+                            if let Ok(parsed) = total_str.parse::<u64>() {
+                                total_size = Some(parsed);
+                            }
+                        }
+                    }
+                }
+                let bytes = resp
+                    .bytes()
+                    .await
+                    .map_err(|e| format!("Error leyendo bloque de audio: {e}"))?;
+                if bytes.is_empty() {
+                    break;
+                }
+                file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+                downloaded += bytes.len() as u64;
+
+                if let Some(total) = total_size {
+                    if total > 0 {
+                        let p = (downloaded as f32 / total as f32).clamp(0.0, 0.99);
+                        if p - last_emitted >= 0.05 {
+                            last_emitted = p;
+                            entry.progress = p;
+                            entry.file_size = downloaded;
+                            let _ = self.db.upsert_download(entry);
+                            let _ = app.emit("downloads-updated", self.db.list_downloads());
+                        }
+                    }
+                    if downloaded >= total {
+                        break;
+                    }
+                } else if (bytes.len() as u64) < CHUNK_SIZE {
+                    break;
+                }
+            } else {
+                // Servidor devolvió 200 OK completo (sin Range)
+                let total_len = resp.content_length().unwrap_or(0);
+                let mut stream = resp.bytes_stream();
+                while let Some(chunk) = stream.next().await {
+                    let bytes = chunk.map_err(|e| format!("Error leyendo flujo: {e}"))?;
+                    file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+                    downloaded += bytes.len() as u64;
+                    if total_len > 0 {
+                        let p = (downloaded as f32 / total_len as f32).clamp(0.0, 0.99);
+                        if p - last_emitted >= 0.05 {
+                            last_emitted = p;
+                            entry.progress = p;
+                            entry.file_size = downloaded;
+                            let _ = self.db.upsert_download(entry);
+                            let _ = app.emit("downloads-updated", self.db.list_downloads());
+                        }
+                    }
+                }
+                break;
+            }
+        }
+
+        Ok(downloaded)
     }
 }
 

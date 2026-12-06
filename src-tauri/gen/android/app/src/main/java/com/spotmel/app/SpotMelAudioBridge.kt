@@ -275,10 +275,16 @@ object SpotMelAudioBridge {
             }
 
             if (picked != null) {
-                picked.content
+                val ext = picked.format?.suffix?.lowercase()?.takeIf { it.isNotBlank() } ?: "m4a"
+                "$ext|${picked.content}"
             } else {
                 val prog = extractor.videoStreams.firstOrNull { it.isUrl && !it.content.isNullOrBlank() }
-                prog?.content ?: "ERR:No hay streams disponibles para $videoId"
+                if (prog != null) {
+                    val ext = prog.format?.suffix?.lowercase()?.takeIf { it.isNotBlank() } ?: "mp4"
+                    "$ext|${prog.content}"
+                } else {
+                    "ERR:No hay streams disponibles para $videoId"
+                }
             }
         } catch (t: Throwable) {
             Log.e(TAG, "extractAudioUrl failed for $videoId", t)

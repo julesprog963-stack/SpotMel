@@ -1156,11 +1156,39 @@ impl PlayerCoordinator {
             ));
         }
 
-        let cand = self.resolver.resolve_match(track).await?;
+        let cand = self.resolver.resolve_match(track).await.map_err(|e| {
+            let lower = e.to_lowercase();
+            if lower.contains("dns")
+                || lower.contains("resolve host")
+                || lower.contains("network")
+                || lower.contains("connect")
+            {
+                format!(
+                    "Sin conexión a internet. '{}' no está descargada para uso offline.",
+                    track.title
+                )
+            } else {
+                e
+            }
+        })?;
         let (stream_url, _) = self
             .resolver
             .extract_stream_url(&cand.video_id, &settings.audio_quality)
-            .await?;
+            .await
+            .map_err(|e| {
+                let lower = e.to_lowercase();
+                if lower.contains("unable to resolve host")
+                    || lower.contains("no address associated")
+                    || lower.contains("network")
+                {
+                    format!(
+                        "Sin conexión a internet. '{}' no está descargada para uso offline.",
+                        track.title
+                    )
+                } else {
+                    e
+                }
+            })?;
         Ok((stream_url, Some(cand)))
     }
 
