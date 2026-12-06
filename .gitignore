@@ -1,0 +1,29 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Android build artifacts
+**/.gradle/
+**/.kotlin/
+**/build/
+*.apk
+*.aab
+*.so
+*.jks
+*.keystore
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite / audio caches
+*.db
+*.sqlite
+*.part

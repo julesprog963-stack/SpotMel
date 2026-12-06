@@ -1,0 +1,189 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AlbumDetail,
+  AppSettings,
+  ArtistDetail,
+  AudioMatchCandidate,
+  BrowseSection,
+  DownloadEntry,
+  EnvDiagnostics,
+  JamState,
+  LyricsData,
+  MetadataProviderId,
+  PlayerStateSnapshot,
+  PlaylistDetail,
+  PlaylistSummary,
+  SearchResult,
+  ShuffleMode,
+  SpotifyUserProfile,
+  Track,
+} from "./types";
+
+export const api = {
+  checkEnvironment: () => invoke<EnvDiagnostics>("check_environment"),
+  getSettings: () => invoke<AppSettings>("get_settings"),
+  updateSettings: (patch: Partial<AppSettings>) =>
+    invoke<AppSettings>("update_settings", patch),
+
+  startSpotifyLogin: () => invoke<SpotifyUserProfile>("start_spotify_login"),
+  completeSpotifyCallback: (code: string) =>
+    invoke<SpotifyUserProfile>("complete_spotify_callback", { code }),
+  logoutSpotify: () => invoke<void>("logout_spotify"),
+
+  getHomeFeed: (provider: MetadataProviderId) =>
+    invoke<BrowseSection[]>("get_home_feed", { provider }),
+  searchMusic: (provider: MetadataProviderId, query: string) =>
+    invoke<SearchResult>("search_music", { provider, query }),
+  listRecentSearches: () => invoke<string[]>("list_recent_searches"),
+  clearRecentSearches: () => invoke<void>("clear_recent_searches"),
+
+  getLibraryPlaylists: (provider: MetadataProviderId) =>
+    invoke<PlaylistSummary[]>("get_library_playlists", { provider }),
+  getPlaylistDetail: (provider: MetadataProviderId, id: string) =>
+    invoke<PlaylistDetail>("get_playlist_detail", { provider, id }),
+  createPlaylist: (name: string, tracks: Track[], useSpotify: boolean) =>
+    invoke<PlaylistDetail>("create_playlist", { name, tracks, useSpotify }),
+  addTracksToPlaylist: (
+    provider: MetadataProviderId,
+    playlistId: string,
+    tracks: Track[],
+  ) =>
+    invoke<void>("add_tracks_to_playlist", { provider, playlistId, tracks }),
+  deleteLocalPlaylist: (id: string) =>
+    invoke<void>("delete_local_playlist", { id }),
+
+  getLikedSongs: (provider: MetadataProviderId) =>
+    invoke<Track[]>("get_liked_songs", { provider }),
+  toggleLikeTrack: (track: Track) =>
+    invoke<boolean>("toggle_like_track", { track }),
+  checkLocalLikes: (trackKeys: string[]) =>
+    invoke<boolean[]>("check_local_likes", { trackKeys }),
+
+  getAlbumDetail: (provider: MetadataProviderId, id: string) =>
+    invoke<AlbumDetail>("get_album_detail", { provider, id }),
+  getArtistDetail: (provider: MetadataProviderId, id: string) =>
+    invoke<ArtistDetail>("get_artist_detail", { provider, id }),
+
+  getPlayerState: () => invoke<PlayerStateSnapshot>("get_player_state"),
+  playContext: (
+    tracks: Track[],
+    startIndex: number,
+    contextLabel?: string,
+    contextUri?: string,
+    forceShuffle?: ShuffleMode,
+  ) =>
+    invoke<PlayerStateSnapshot>("play_context", {
+      tracks,
+      startIndex,
+      contextLabel: contextLabel ?? null,
+      contextUri: contextUri ?? null,
+      forceShuffle: forceShuffle ?? null,
+    }),
+  addToQueue: (tracks: Track[]) =>
+    invoke<PlayerStateSnapshot>("add_to_queue", { tracks }),
+  playNext: (tracks: Track[]) =>
+    invoke<PlayerStateSnapshot>("play_next", { tracks }),
+  insertIntoQueue: (
+    tracks: Track[],
+    targetUid: string | null,
+    after: boolean,
+  ) =>
+    invoke<PlayerStateSnapshot>("insert_into_queue", {
+      tracks,
+      targetUid,
+      after,
+    }),
+  reorderQueue: (fromUid: string, targetUid: string, after: boolean) =>
+    invoke<PlayerStateSnapshot>("reorder_queue", {
+      fromUid,
+      targetUid,
+      after,
+    }),
+  removeFromQueue: (uid: string) =>
+    invoke<PlayerStateSnapshot>("remove_from_queue", { uid }),
+  undoRemoveRecommendation: () =>
+    invoke<PlayerStateSnapshot>("undo_remove_recommendation"),
+  clearNextInQueue: () =>
+    invoke<PlayerStateSnapshot>("clear_next_in_queue"),
+  jumpToQueueItem: (uid: string) =>
+    invoke<PlayerStateSnapshot>("jump_to_queue_item", { uid }),
+  togglePlayPause: () => invoke<PlayerStateSnapshot>("toggle_play_pause"),
+  nextTrack: () => invoke<PlayerStateSnapshot>("next_track"),
+  previousTrack: () => invoke<PlayerStateSnapshot>("previous_track"),
+  seekTrack: (positionMs: number) =>
+    invoke<PlayerStateSnapshot>("seek_track", { positionMs }),
+  setVolume: (volume: number) =>
+    invoke<PlayerStateSnapshot>("set_volume", { volume }),
+  toggleMute: () => invoke<PlayerStateSnapshot>("toggle_mute"),
+  cycleShuffle: () => invoke<PlayerStateSnapshot>("cycle_shuffle"),
+  setShuffleMode: (mode: ShuffleMode) =>
+    invoke<PlayerStateSnapshot>("set_shuffle_mode", { mode }),
+  cycleRepeat: () => invoke<PlayerStateSnapshot>("cycle_repeat"),
+  setSleepTimer: (minutes: number | null, afterCurrent: boolean) =>
+    invoke<void>("set_sleep_timer", { minutes, afterCurrent }),
+
+  searchAudioAlternatives: (track: Track) =>
+    invoke<AudioMatchCandidate[]>("search_audio_alternatives", { track }),
+  pinAudioSource: (track: Track, candidate: AudioMatchCandidate) =>
+    invoke<PlayerStateSnapshot>("pin_audio_source", { track, candidate }),
+
+  getLyrics: (track: Track) => invoke<LyricsData>("get_lyrics", { track }),
+  downloadTracks: (tracks: Track[]) =>
+    invoke<void>("download_tracks", { tracks }),
+  listDownloads: () => invoke<DownloadEntry[]>("list_downloads"),
+  deleteDownload: (trackKey: string) =>
+    invoke<void>("delete_download", { trackKey }),
+  toggleCollectionSync: (
+    collectionKey: string,
+    synced: boolean,
+    tracks: Track[],
+  ) =>
+    invoke<string[]>("toggle_collection_sync", {
+      collectionKey,
+      synced,
+      tracks,
+    }),
+  listSyncedCollections: () => invoke<string[]>("list_synced_collections"),
+  scanLocalFiles: () => invoke<Track[]>("scan_local_files"),
+  listLocalFiles: () => invoke<Track[]>("list_local_files"),
+  updateYtDlp: () => invoke<string>("update_yt_dlp"),
+
+  startJamHost: (displayName?: string) =>
+    invoke<JamState>("start_jam_host", { displayName: displayName ?? null }),
+  joinJamRoom: (serverUrl: string, roomCode: string, displayName?: string) =>
+    invoke<JamState>("join_jam_room", {
+      serverUrl,
+      roomCode,
+      displayName: displayName ?? null,
+    }),
+  kickJamParticipant: (participantId: string) =>
+    invoke<JamState>("kick_jam_participant", { participantId }),
+  leaveJam: () => invoke<JamState>("leave_jam"),
+};
+
+export function trackKey(t: Track): string {
+  return `${t.provider}:${t.id}`;
+}
+
+export function formatDuration(ms: number): string {
+  if (!ms || ms < 0) return "0:00";
+  const totalSec = Math.floor(ms / 1000);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const EQ_PRESETS: Record<string, number[]> = {
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "Bass Boost": [6, 5, 4, 2, 0, 0, 0, 0, 1, 2],
+  Vocal: [-2, -1, 0, 2, 4, 5, 4, 2, 0, -1],
+  Rock: [4, 3, 1, 0, -1, 0, 2, 4, 4, 3],
+  Electronic: [5, 4, 1, -1, -2, 0, 2, 3, 4, 5],
+  Acoustic: [3, 2, 1, 0, 1, 2, 3, 2, 2, 1],
+};

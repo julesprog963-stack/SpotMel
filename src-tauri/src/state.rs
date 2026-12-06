@@ -1,0 +1,1297 @@
+use crate::audio::{AudioEngine, AudioEvent};
+use crate::db::{unix_now_ms, Database};
+use crate::downloads::DownloadManager;
+use crate::jam::{JamActionRequest, JamCoordinator, JamSyncPayload};
+use crate::models::{
+    AudioMatchCandidate, PlaybackStatus, PlayerStateSnapshot, QueueItem, RepeatMode,
+    ShuffleMode, Track,
+};
+use crate::providers::ytmusic::YtMusicClient;
+use crate::resolver::AudioResolver;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter};
+use tokio::sync::{mpsc, Mutex};
+
+#[cfg(target_os = "linux")]
+use crate::desktop::mpris::{MprisCommand, MprisController};
+
+#[derive(Serialize, Deserialize)]
+struct PersistedQueue {
+    current_track: Option<Track>,
+    next_in_queue: Vec<QueueItem>,
+    context_queue: Vec<QueueItem>,
+    original_context: Vec<Track>,
+    history: Vec<QueueItem>,
+    context_label: Option<String>,
+    context_uri: Option<String>,
+    shuffle_mode: ShuffleMode,
+    repeat_mode: RepeatMode,
+    shuffle_seed: u64,
+    volume: u8,
+}
+
+struct InnerState {
+    current_track: Option<Track>,
+    status: PlaybackStatus,
+    position_ms: u64,
+    duration_ms: u64,
+    volume: u8,
+    muted: bool,
+    shuffle_mode: ShuffleMode,
+    repeat_mode: RepeatMode,
+    shuffle_seed: u64,
+    next_in_queue: Vec<QueueItem>,
+    context_queue: Vec<QueueItem>,
+    original_context: Vec<Track>,
+    history: Vec<QueueItem>,
+    context_label: Option<String>,
+    context_uri: Option<String>,
+    active_source: Option<AudioMatchCandidate>,
+    error: Option<String>,
+    prefetched: Option<(String, String)>,
+    prefetching_key: Option<String>,
+    last_removed_rec: Option<(usize, QueueItem)>,
+    sleep_until_ms: Option<u64>,
+    sleep_after_track: bool,
+}
+
+#[derive(Clone)]
+pub struct PlayerCoordinator {
+    app: AppHandle,
+    db: Database,
+    audio: AudioEngine,
+    resolver: AudioResolver,
+    ytmusic: YtMusicClient,
+    jam: JamCoordinator,
+    inner: Arc<Mutex<InnerState>>,
+    #[cfg(target_os = "linux")]
+    mpris: Arc<Mutex<Option<MprisController>>>,
+}
+
+impl PlayerCoordinator {
+    pub fn init(
+        app: AppHandle,
+        db: Database,
+        resolver: AudioResolver,
+        ytmusic: YtMusicClient,
+        jam: JamCoordinator,
+    ) -> Result<Self, String> {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let audio = AudioEngine::start(tx)?;
+        let settings = db.load_app_settings();
+
+        let mut initial = InnerState {
+            current_track: None,
+            status: PlaybackStatus::Stopped,
+            position_ms: 0,
+            duration_ms: 0,
+            volume: 85,
+            muted: false,
+            shuffle_mode: ShuffleMode::Off,
+            repeat_mode: RepeatMode::Off,
+            shuffle_seed: unix_now_ms().max(1),
+            next_in_queue: vec![],
+            context_queue: vec![],
+            original_context: vec![],
+            history: vec![],
+            context_label: None,
+            context_uri: None,
+            active_source: None,
+            error: None,
+            prefetched: None,
+            prefetching_key: None,
+            last_removed_rec: None,
+            sleep_until_ms: None,
+            sleep_after_track: false,
+        };
+
+        if let Some(raw) = db.load_queue_state() {
+            if let Ok(p) = serde_json::from_str::<PersistedQueue>(&raw) {
+                initial.current_track = p.current_track;
+                initial.next_in_queue = p.next_in_queue;
+                initial.context_queue = p.context_queue;
+                initial.original_context = p.original_context;
+                initial.history = p.history;
+                initial.context_label = p.context_label;
+                initial.context_uri = p.context_uri;
+                initial.shuffle_mode = p.shuffle_mode;
+                initial.repeat_mode = p.repeat_mode;
+                initial.shuffle_seed = p.shuffle_seed.max(1);
+                initial.volume = p.volume.min(100);
+                if let Some(ref ct) = initial.current_track {
+                    initial.duration_ms = ct.duration_ms;
+                    initial.status = PlaybackStatus::Paused;
+                }
+            }
+        }
+
+        let coord = Self {
+            app,
+            db,
+            audio,
+            resolver,
+            ytmusic,
+            jam,
+            inner: Arc::new(Mutex::new(initial)),
+            #[cfg(target_os = "linux")]
+            mpris: Arc::new(Mutex::new(None)),
+        };
+
+        let c_events = coord.clone();
+        tauri::async_runtime::spawn(async move {
+            let vol = c_events.inner.lock().await.volume;
+            let _ = c_events.audio.set_volume(vol).await;
+            let cfg = c_events.db.load_app_settings();
+            let _ = c_events
+                .audio
+                .apply_audio_filters(&cfg.eq_bands, cfg.normalize_volume)
+                .await;
+
+            while let Some(ev) = rx.recv().await {
+                c_events.handle_audio_event(ev).await;
+            }
+        });
+
+        let c_jam = coord.clone();
+        let (jam_tx, mut jam_rx) = mpsc::unbounded_channel::<JamActionRequest>();
+        tauri::async_runtime::spawn(async move {
+            c_jam.jam.set_action_sink(jam_tx).await;
+            while let Some(action) = jam_rx.recv().await {
+                c_jam.handle_jam_action(action).await;
+            }
+        });
+
+        #[cfg(target_os = "linux")]
+        {
+            let c_mpris = coord.clone();
+            tauri::async_runtime::spawn(async move {
+                let (m_tx, mut m_rx) = mpsc::unbounded_channel();
+                if let Ok(ctrl) = MprisController::start(m_tx).await {
+                    {
+                        let mut guard = c_mpris.mpris.lock().await;
+                        *guard = Some(ctrl);
+                    }
+                    c_mpris.emit_state().await;
+                    while let Some(cmd) = m_rx.recv().await {
+                        c_mpris.handle_mpris_cmd(cmd).await;
+                    }
+                }
+            });
+        }
+
+        let _ = settings;
+        Ok(coord)
+    }
+
+    pub async fn snapshot(&self) -> PlayerStateSnapshot {
+        let settings = self.db.load_app_settings();
+        let jam_state = self.jam.snapshot().await;
+        let st = self.inner.lock().await;
+        PlayerStateSnapshot {
+            current_track: st.current_track.clone(),
+            status: st.status,
+            position_ms: st.position_ms,
+            duration_ms: st.duration_ms,
+            volume: st.volume,
+            muted: st.muted,
+            shuffle_mode: st.shuffle_mode,
+            repeat_mode: st.repeat_mode,
+            offline_mode: settings.offline_mode,
+            autoplay: settings.autoplay,
+            gapless: settings.gapless,
+            crossfade_secs: settings.crossfade_secs,
+            normalize_volume: settings.normalize_volume,
+            eq_preset: settings.eq_preset,
+            eq_bands: settings.eq_bands,
+            next_in_queue: st.next_in_queue.clone(),
+            context_queue: st.context_queue.clone(),
+            history: st.history.clone(),
+            context_label: st.context_label.clone(),
+            context_uri: st.context_uri.clone(),
+            active_source: st.active_source.clone(),
+            jam: jam_state,
+            error: st.error.clone(),
+        }
+    }
+
+    async fn emit_state(&self) {
+        let snap = self.snapshot().await;
+        let _ = self.app.emit("player-state", &snap);
+
+        #[cfg(target_os = "linux")]
+        if let Some(ref mpris) = *self.mpris.lock().await {
+            mpris.sync(&snap).await;
+        }
+
+        if snap.jam.active && snap.jam.is_host {
+            if let Some(code) = snap.jam.room_code.clone() {
+                self.jam
+                    .broadcast_host_state(JamSyncPayload {
+                        room_code: code,
+                        participants: snap.jam.participants.clone(),
+                        current_track: snap.current_track.clone(),
+                        playing: matches!(snap.status, PlaybackStatus::Playing | PlaybackStatus::Loading),
+                        position_ms: snap.position_ms,
+                        server_time_ms: unix_now_ms(),
+                        next_in_queue: snap.next_in_queue.clone(),
+                    })
+                    .await;
+            }
+        }
+    }
+
+    fn persist_queue(&self, st: &InnerState) {
+        let persisted = PersistedQueue {
+            current_track: st.current_track.clone(),
+            next_in_queue: st.next_in_queue.clone(),
+            context_queue: st.context_queue.clone(),
+            original_context: st.original_context.clone(),
+            history: st.history.clone(),
+            context_label: st.context_label.clone(),
+            context_uri: st.context_uri.clone(),
+            shuffle_mode: st.shuffle_mode,
+            repeat_mode: st.repeat_mode,
+            shuffle_seed: st.shuffle_seed,
+            volume: st.volume,
+        };
+        if let Ok(json) = serde_json::to_string(&persisted) {
+            self.db.save_queue_state(&json);
+        }
+    }
+
+    pub async fn play_context(
+        &self,
+        tracks: Vec<Track>,
+        start_index: usize,
+        context_label: Option<String>,
+        context_uri: Option<String>,
+        force_shuffle: Option<ShuffleMode>,
+    ) -> Result<PlayerStateSnapshot, String> {
+        if tracks.is_empty() {
+            return Err("No hay canciones para reproducir.".to_string());
+        }
+        let idx = start_index.min(tracks.len() - 1);
+        let chosen = tracks[idx].clone();
+        let remaining: Vec<Track> = tracks
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != idx)
+            .map(|(_, t)| t.clone())
+            .collect();
+
+        {
+            let mut st = self.inner.lock().await;
+            if let Some(prev) = st.current_track.take() {
+                push_history(&mut st.history, prev);
+            }
+            if let Some(mode) = force_shuffle {
+                st.shuffle_mode = mode;
+                st.shuffle_seed = unix_now_ms().max(1);
+            }
+            st.original_context = tracks;
+            st.context_label = context_label;
+            st.context_uri = context_uri;
+            st.prefetched = None;
+            st.prefetching_key = None;
+            st.error = None;
+
+            let mode = st.shuffle_mode;
+            let seed = st.shuffle_seed;
+            st.context_queue = self.build_context_queue(remaining, mode, seed);
+            st.current_track = Some(chosen.clone());
+            self.persist_queue(&st);
+        }
+
+        if self.inner.lock().await.shuffle_mode == ShuffleMode::SmartShuffle {
+            self.inject_smart_recommendations(&chosen).await;
+        }
+
+        self.start_track_playback(chosen).await?;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn add_to_queue(&self, tracks: Vec<Track>, queued_by: Option<String>) -> PlayerStateSnapshot {
+        let jam = self.jam.snapshot().await;
+        if jam.active && !jam.is_host {
+            let _ = self
+                .jam
+                .send_guest_action(JamActionRequest::Suggest {
+                    tracks,
+                    added_by: jam.display_name,
+                })
+                .await;
+            return self.snapshot().await;
+        }
+
+        {
+            let mut st = self.inner.lock().await;
+            for t in tracks {
+                st.next_in_queue.push(make_queue_item(t, queued_by.clone(), false));
+            }
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn play_next(&self, tracks: Vec<Track>, queued_by: Option<String>) -> PlayerStateSnapshot {
+        {
+            let mut st = self.inner.lock().await;
+            for t in tracks.into_iter().rev() {
+                st.next_in_queue
+                    .insert(0, make_queue_item(t, queued_by.clone(), false));
+            }
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn insert_into_queue(
+        &self,
+        tracks: Vec<Track>,
+        target_uid: Option<String>,
+        after: bool,
+    ) -> PlayerStateSnapshot {
+        {
+            let mut st = self.inner.lock().await;
+            let items: Vec<QueueItem> = tracks
+                .into_iter()
+                .map(|t| make_queue_item(t, None, false))
+                .collect();
+
+            if let Some(ref uid) = target_uid {
+                if let Some(pos) = st.next_in_queue.iter().position(|x| x.uid == *uid) {
+                    let insert_idx = if after { pos + 1 } else { pos };
+                    for (offset, it) in items.into_iter().enumerate() {
+                        st.next_in_queue.insert(insert_idx + offset, it);
+                    }
+                    self.persist_queue(&st);
+                    drop(st);
+                    self.emit_state().await;
+                    return self.snapshot().await;
+                }
+            }
+            st.next_in_queue.extend(items);
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn reorder_queue(
+        &self,
+        from_uid: &str,
+        target_uid: &str,
+        after: bool,
+    ) -> PlayerStateSnapshot {
+        if from_uid == target_uid {
+            return self.snapshot().await;
+        }
+        {
+            let mut st = self.inner.lock().await;
+            if let Some(from_idx) = st.next_in_queue.iter().position(|x| x.uid == from_uid) {
+                let item = st.next_in_queue.remove(from_idx);
+                if let Some(target_idx) = st.next_in_queue.iter().position(|x| x.uid == target_uid) {
+                    let idx = if after { target_idx + 1 } else { target_idx };
+                    let clamped = idx.min(st.next_in_queue.len());
+                    st.next_in_queue.insert(clamped, item);
+                } else {
+                    st.next_in_queue.push(item);
+                }
+                self.persist_queue(&st);
+            } else if let Some(from_idx) = st.context_queue.iter().position(|x| x.uid == from_uid) {
+                let item = st.context_queue.remove(from_idx);
+                if let Some(target_idx) = st.context_queue.iter().position(|x| x.uid == target_uid) {
+                    let idx = if after { target_idx + 1 } else { target_idx };
+                    let clamped = idx.min(st.context_queue.len());
+                    st.context_queue.insert(clamped, item);
+                } else {
+                    st.context_queue.push(item);
+                }
+                self.persist_queue(&st);
+            }
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn remove_from_queue(&self, uid: &str) -> PlayerStateSnapshot {
+        {
+            let mut st = self.inner.lock().await;
+            st.next_in_queue.retain(|x| x.uid != uid);
+            if let Some(pos) = st.context_queue.iter().position(|x| x.uid == uid) {
+                let removed = st.context_queue.remove(pos);
+                if removed.is_smart_rec {
+                    st.last_removed_rec = Some((pos, removed));
+                }
+            }
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn undo_remove_recommendation(&self) -> PlayerStateSnapshot {
+        {
+            let mut st = self.inner.lock().await;
+            if let Some((pos, item)) = st.last_removed_rec.take() {
+                let idx = pos.min(st.context_queue.len());
+                st.context_queue.insert(idx, item);
+                self.persist_queue(&st);
+            }
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn clear_next_in_queue(&self) -> PlayerStateSnapshot {
+        {
+            let mut st = self.inner.lock().await;
+            st.next_in_queue.clear();
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn jump_to_queue_item(&self, uid: &str) -> Result<PlayerStateSnapshot, String> {
+        let chosen = {
+            let mut st = self.inner.lock().await;
+            if let Some(pos) = st.next_in_queue.iter().position(|x| x.uid == uid) {
+                if let Some(cur) = st.current_track.take() {
+                    push_history(&mut st.history, cur);
+                }
+                let item = st.next_in_queue.remove(pos);
+                st.next_in_queue.drain(0..pos);
+                st.current_track = Some(item.track.clone());
+                self.persist_queue(&st);
+                Some(item.track)
+            } else if let Some(pos) = st.context_queue.iter().position(|x| x.uid == uid) {
+                if let Some(cur) = st.current_track.take() {
+                    push_history(&mut st.history, cur);
+                }
+                let item = st.context_queue.remove(pos);
+                st.context_queue.drain(0..pos);
+                st.current_track = Some(item.track.clone());
+                self.persist_queue(&st);
+                Some(item.track)
+            } else {
+                None
+            }
+        };
+        if let Some(track) = chosen {
+            self.start_track_playback(track).await?;
+        }
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn toggle_play_pause(&self) -> Result<PlayerStateSnapshot, String> {
+        let jam = self.jam.snapshot().await;
+        let (status, cur) = {
+            let st = self.inner.lock().await;
+            (st.status, st.current_track.clone())
+        };
+        if jam.active && !jam.is_host {
+            let target_playing = !matches!(status, PlaybackStatus::Playing | PlaybackStatus::Loading);
+            let _ = self
+                .jam
+                .send_guest_action(JamActionRequest::SetPlaying {
+                    playing: target_playing,
+                })
+                .await;
+        }
+        match status {
+            PlaybackStatus::Playing => {
+                self.audio.set_paused(true).await?;
+                self.inner.lock().await.status = PlaybackStatus::Paused;
+            }
+            PlaybackStatus::Paused => {
+                if let Some(track) = cur {
+                    let pos = self.inner.lock().await.position_ms;
+                    if pos == 0 {
+                        self.start_track_playback(track).await?;
+                    } else {
+                        self.audio.set_paused(false).await?;
+                        self.inner.lock().await.status = PlaybackStatus::Playing;
+                    }
+                }
+            }
+            PlaybackStatus::Stopped | PlaybackStatus::Error => {
+                if let Some(track) = cur {
+                    self.start_track_playback(track).await?;
+                }
+            }
+            PlaybackStatus::Loading => {}
+        }
+        self.emit_state().await;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn next(&self) -> Result<PlayerStateSnapshot, String> {
+        let jam = self.jam.snapshot().await;
+        if jam.active && !jam.is_host {
+            let _ = self.jam.send_guest_action(JamActionRequest::SkipNext).await;
+            return Ok(self.snapshot().await);
+        }
+        self.advance_next(false).await?;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn previous(&self) -> Result<PlayerStateSnapshot, String> {
+        let jam = self.jam.snapshot().await;
+        if jam.active && !jam.is_host {
+            let _ = self
+                .jam
+                .send_guest_action(JamActionRequest::SkipPrevious)
+                .await;
+            return Ok(self.snapshot().await);
+        }
+
+        let pos = self.inner.lock().await.position_ms;
+        if pos > 3500 {
+            self.seek(0).await?;
+            return Ok(self.snapshot().await);
+        }
+
+        let prev_track = {
+            let mut st = self.inner.lock().await;
+            let Some(prev) = st.history.pop() else {
+                drop(st);
+                let _ = self.seek(0).await;
+                return Ok(self.snapshot().await);
+            };
+            if let Some(cur) = st.current_track.take() {
+                st.context_queue.insert(0, make_queue_item(cur, None, false));
+            }
+            st.current_track = Some(prev.track.clone());
+            self.persist_queue(&st);
+            prev.track
+        };
+        self.start_track_playback(prev_track).await?;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn seek(&self, position_ms: u64) -> Result<PlayerStateSnapshot, String> {
+        self.audio.seek_ms(position_ms).await?;
+        self.inner.lock().await.position_ms = position_ms;
+        self.emit_state().await;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn set_volume(&self, volume: u8) -> Result<PlayerStateSnapshot, String> {
+        let clamped = volume.min(100);
+        self.audio.set_volume(clamped).await?;
+        {
+            let mut st = self.inner.lock().await;
+            st.volume = clamped;
+            if clamped > 0 {
+                st.muted = false;
+            }
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn toggle_mute(&self) -> Result<PlayerStateSnapshot, String> {
+        let new_muted = {
+            let mut st = self.inner.lock().await;
+            st.muted = !st.muted;
+            st.muted
+        };
+        self.audio.set_muted(new_muted).await?;
+        self.emit_state().await;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn cycle_shuffle(&self) -> PlayerStateSnapshot {
+        let pref = self.db.load_app_settings().shuffle_preference;
+        let current_track_opt = {
+            let mut st = self.inner.lock().await;
+            let next_mode = match st.shuffle_mode {
+                ShuffleMode::Off => {
+                    if pref == ShuffleMode::Off {
+                        ShuffleMode::Classic
+                    } else {
+                        pref
+                    }
+                }
+                ShuffleMode::Classic | ShuffleMode::FewerRepeats => ShuffleMode::SmartShuffle,
+                ShuffleMode::SmartShuffle => ShuffleMode::Off,
+            };
+            st.shuffle_mode = next_mode;
+            if next_mode != ShuffleMode::Off {
+                st.shuffle_seed = unix_now_ms().max(1);
+            }
+            let current_key = st.current_track.as_ref().map(|t| t.key());
+            let base: Vec<Track> = st
+                .original_context
+                .iter()
+                .filter(|t| Some(t.key()) != current_key)
+                .cloned()
+                .collect();
+            let seed = st.shuffle_seed;
+            st.context_queue = self.build_context_queue(base, next_mode, seed);
+            self.persist_queue(&st);
+            if next_mode == ShuffleMode::SmartShuffle {
+                st.current_track.clone()
+            } else {
+                None
+            }
+        };
+
+        if let Some(track) = current_track_opt {
+            self.inject_smart_recommendations(&track).await;
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn set_shuffle_mode(&self, mode: ShuffleMode) -> PlayerStateSnapshot {
+        let current_track_opt = {
+            let mut st = self.inner.lock().await;
+            st.shuffle_mode = mode;
+            if mode != ShuffleMode::Off {
+                st.shuffle_seed = unix_now_ms().max(1);
+            }
+            let current_key = st.current_track.as_ref().map(|t| t.key());
+            let base: Vec<Track> = st
+                .original_context
+                .iter()
+                .filter(|t| Some(t.key()) != current_key)
+                .cloned()
+                .collect();
+            let seed = st.shuffle_seed;
+            st.context_queue = self.build_context_queue(base, mode, seed);
+            self.persist_queue(&st);
+            if mode == ShuffleMode::SmartShuffle {
+                st.current_track.clone()
+            } else {
+                None
+            }
+        };
+        if let Some(track) = current_track_opt {
+            self.inject_smart_recommendations(&track).await;
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn cycle_repeat(&self) -> PlayerStateSnapshot {
+        {
+            let mut st = self.inner.lock().await;
+            st.repeat_mode = match st.repeat_mode {
+                RepeatMode::Off => RepeatMode::Context,
+                RepeatMode::Context => RepeatMode::Track,
+                RepeatMode::Track => RepeatMode::Off,
+            };
+            self.persist_queue(&st);
+        }
+        self.emit_state().await;
+        self.snapshot().await
+    }
+
+    pub async fn apply_audio_settings(&self) {
+        let cfg = self.db.load_app_settings();
+        let _ = self
+            .audio
+            .apply_audio_filters(&cfg.eq_bands, cfg.normalize_volume)
+            .await;
+        self.emit_state().await;
+    }
+
+    pub async fn set_sleep_timer(&self, minutes: Option<u64>, after_current: bool) {
+        let mut st = self.inner.lock().await;
+        st.sleep_after_track = after_current;
+        st.sleep_until_ms = minutes.map(|m| unix_now_ms() + m * 60_000);
+    }
+
+    pub async fn reload_current_with_pinned(&self, track: Track) -> Result<PlayerStateSnapshot, String> {
+        {
+            let mut st = self.inner.lock().await;
+            st.prefetched = None;
+            st.prefetching_key = None;
+        }
+        self.start_track_playback(track).await?;
+        Ok(self.snapshot().await)
+    }
+
+    pub async fn apply_guest_jam_sync(&self, payload: JamSyncPayload) {
+        let current_key = {
+            let st = self.inner.lock().await;
+            st.current_track.as_ref().map(|t| t.key())
+        };
+        if let Some(ref incoming) = payload.current_track {
+            if Some(incoming.key()) != current_key {
+                {
+                    let mut st = self.inner.lock().await;
+                    st.current_track = Some(incoming.clone());
+                    st.next_in_queue = payload.next_in_queue.clone();
+                }
+                let _ = self.start_track_playback(incoming.clone()).await;
+                if payload.position_ms > 1500 {
+                    let _ = self.audio.seek_ms(payload.position_ms).await;
+                }
+                if !payload.playing {
+                    let _ = self.audio.set_paused(true).await;
+                }
+            } else {
+                let (local_pos, local_status) = {
+                    let mut st = self.inner.lock().await;
+                    st.next_in_queue = payload.next_in_queue.clone();
+                    (st.position_ms, st.status)
+                };
+                if payload.playing && local_status == PlaybackStatus::Paused {
+                    let _ = self.audio.set_paused(false).await;
+                    self.inner.lock().await.status = PlaybackStatus::Playing;
+                } else if !payload.playing && local_status == PlaybackStatus::Playing {
+                    let _ = self.audio.set_paused(true).await;
+                    self.inner.lock().await.status = PlaybackStatus::Paused;
+                }
+                if local_pos.abs_diff(payload.position_ms) > 2500 {
+                    let _ = self.audio.seek_ms(payload.position_ms).await;
+                }
+            }
+        }
+        self.emit_state().await;
+    }
+
+    async fn handle_jam_action(&self, action: JamActionRequest) {
+        match action {
+            JamActionRequest::Suggest { tracks, added_by } => {
+                self.add_to_queue(tracks, Some(added_by)).await;
+            }
+            JamActionRequest::SetPlaying { playing } => {
+                let _ = self.audio.set_paused(!playing).await;
+                self.inner.lock().await.status = if playing {
+                    PlaybackStatus::Playing
+                } else {
+                    PlaybackStatus::Paused
+                };
+                self.emit_state().await;
+            }
+            JamActionRequest::SkipNext => {
+                let _ = self.advance_next(false).await;
+            }
+            JamActionRequest::SkipPrevious => {
+                let _ = self.previous().await;
+            }
+            JamActionRequest::SeekTo { position_ms } => {
+                let _ = self.seek(position_ms).await;
+            }
+            _ => {}
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn handle_mpris_cmd(&self, cmd: MprisCommand) {
+        match cmd {
+            MprisCommand::Play => {
+                let _ = self.audio.set_paused(false).await;
+                self.inner.lock().await.status = PlaybackStatus::Playing;
+                self.emit_state().await;
+            }
+            MprisCommand::Pause => {
+                let _ = self.audio.set_paused(true).await;
+                self.inner.lock().await.status = PlaybackStatus::Paused;
+                self.emit_state().await;
+            }
+            MprisCommand::PlayPause => {
+                let _ = self.toggle_play_pause().await;
+            }
+            MprisCommand::Stop => {
+                let _ = self.audio.stop().await;
+                self.inner.lock().await.status = PlaybackStatus::Stopped;
+                self.emit_state().await;
+            }
+            MprisCommand::Next => {
+                let _ = self.next().await;
+            }
+            MprisCommand::Previous => {
+                let _ = self.previous().await;
+            }
+            MprisCommand::SeekRelativeUs(us) => {
+                let pos = self.inner.lock().await.position_ms as i64;
+                let target = (pos + us / 1000).max(0) as u64;
+                let _ = self.seek(target).await;
+            }
+            MprisCommand::SetPositionMs(ms) => {
+                let _ = self.seek(ms).await;
+            }
+            MprisCommand::SetVolume(vol) => {
+                let _ = self.set_volume((vol * 100.0).round().clamp(0.0, 100.0) as u8).await;
+            }
+            MprisCommand::SetShuffle(on) => {
+                let pref = self.db.load_app_settings().shuffle_preference;
+                let target = if on {
+                    if pref == ShuffleMode::Off {
+                        ShuffleMode::Classic
+                    } else {
+                        pref
+                    }
+                } else {
+                    ShuffleMode::Off
+                };
+                self.set_shuffle_mode(target).await;
+            }
+            MprisCommand::SetLoop(ls) => {
+                let mode = match ls {
+                    mpris_server::LoopStatus::None => RepeatMode::Off,
+                    mpris_server::LoopStatus::Playlist => RepeatMode::Context,
+                    mpris_server::LoopStatus::Track => RepeatMode::Track,
+                };
+                {
+                    let mut st = self.inner.lock().await;
+                    st.repeat_mode = mode;
+                    self.persist_queue(&st);
+                }
+                self.emit_state().await;
+            }
+            MprisCommand::RaiseWindow => {
+                if let Some(w) = tauri::Manager::get_webview_window(&self.app, "main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+        }
+    }
+
+    async fn handle_audio_event(&self, ev: AudioEvent) {
+        match ev {
+            AudioEvent::PositionMs(pos) => {
+                let (should_prefetch, sleep_expired) = {
+                    let mut st = self.inner.lock().await;
+                    st.position_ms = pos;
+                    let expired = st
+                        .sleep_until_ms
+                        .map(|until| unix_now_ms() >= until)
+                        .unwrap_or(false);
+                    if expired {
+                        st.sleep_until_ms = None;
+                    }
+                    let remaining = st.duration_ms.saturating_sub(pos);
+                    let prefetch = st.duration_ms > 25_000
+                        && remaining <= 20_000
+                        && st.prefetched.is_none()
+                        && st.prefetching_key.is_none();
+                    (prefetch, expired)
+                };
+                if sleep_expired {
+                    let _ = self.audio.set_paused(true).await;
+                    self.inner.lock().await.status = PlaybackStatus::Paused;
+                    self.emit_state().await;
+                    return;
+                }
+                if should_prefetch {
+                    self.prefetch_upcoming().await;
+                }
+                let _ = self.app.emit("player-position", pos);
+            }
+            AudioEvent::DurationMs(dur) => {
+                let mut st = self.inner.lock().await;
+                if dur > 0 {
+                    st.duration_ms = dur;
+                }
+                drop(st);
+                self.emit_state().await;
+            }
+            AudioEvent::Paused(paused) => {
+                let mut st = self.inner.lock().await;
+                if st.status != PlaybackStatus::Loading {
+                    st.status = if paused {
+                        PlaybackStatus::Paused
+                    } else {
+                        PlaybackStatus::Playing
+                    };
+                }
+                drop(st);
+                self.emit_state().await;
+            }
+            AudioEvent::TrackEnded => {
+                let stop_after = {
+                    let mut st = self.inner.lock().await;
+                    let s = st.sleep_after_track;
+                    st.sleep_after_track = false;
+                    s
+                };
+                if stop_after {
+                    self.inner.lock().await.status = PlaybackStatus::Paused;
+                    self.emit_state().await;
+                    return;
+                }
+                let _ = self.advance_next(true).await;
+            }
+            #[cfg(target_os = "android")]
+            AudioEvent::RemoteNext => {
+                let _ = self.next().await;
+            }
+            #[cfg(target_os = "android")]
+            AudioEvent::RemotePrevious => {
+                let _ = self.previous().await;
+            }
+            AudioEvent::Error(err) => {
+                let mut st = self.inner.lock().await;
+                st.status = PlaybackStatus::Error;
+                st.error = Some(err);
+                drop(st);
+                self.emit_state().await;
+            }
+        }
+    }
+
+    async fn advance_next(&self, from_eof: bool) -> Result<(), String> {
+        let (repeat_mode, current_opt) = {
+            let st = self.inner.lock().await;
+            (st.repeat_mode, st.current_track.clone())
+        };
+        if from_eof && repeat_mode == RepeatMode::Track {
+            if let Some(cur) = current_opt {
+                return self.start_track_playback(cur).await;
+            }
+        }
+
+        let next_track = {
+            let mut st = self.inner.lock().await;
+            if let Some(item) = (!st.next_in_queue.is_empty()).then(|| st.next_in_queue.remove(0)) {
+                if let Some(cur) = st.current_track.take() {
+                    push_history(&mut st.history, cur);
+                }
+                st.current_track = Some(item.track.clone());
+                self.persist_queue(&st);
+                Some(item.track)
+            } else if let Some(item) =
+                (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0))
+            {
+                if let Some(cur) = st.current_track.take() {
+                    push_history(&mut st.history, cur);
+                }
+                st.current_track = Some(item.track.clone());
+                self.persist_queue(&st);
+                Some(item.track)
+            } else if repeat_mode == RepeatMode::Context && !st.original_context.is_empty() {
+                if let Some(cur) = st.current_track.take() {
+                    push_history(&mut st.history, cur);
+                }
+                let base = st.original_context.clone();
+                let mode = st.shuffle_mode;
+                let seed = unix_now_ms().max(1);
+                st.shuffle_seed = seed;
+                st.context_queue = self.build_context_queue(base, mode, seed);
+                if let Some(first) = (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0)) {
+                    st.current_track = Some(first.track.clone());
+                    self.persist_queue(&st);
+                    Some(first.track)
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        };
+
+        if let Some(track) = next_track {
+            return self.start_track_playback(track).await;
+        }
+
+        // Autoplay via YouTube Music Up Next Radio when queue ends
+        let settings = self.db.load_app_settings();
+        if settings.autoplay && !settings.offline_mode {
+            if let Some(last) = current_opt {
+                if let Ok(vid) = self.resolve_video_id_only(&last).await {
+                    if let Ok(radio) = self.ytmusic.get_up_next_radio(&vid).await {
+                        if !radio.is_empty() {
+                            let first = radio[0].clone();
+                            {
+                                let mut st = self.inner.lock().await;
+                                if let Some(cur) = st.current_track.take() {
+                                    push_history(&mut st.history, cur);
+                                }
+                                st.context_queue = radio
+                                    .into_iter()
+                                    .skip(1)
+                                    .take(15)
+                                    .map(|t| make_queue_item(t, None, true))
+                                    .collect();
+                                st.context_label = Some(format!("Autoplay · {}", last.title));
+                                st.current_track = Some(first.clone());
+                                self.persist_queue(&st);
+                            }
+                            return self.start_track_playback(first).await;
+                        }
+                    }
+                }
+            }
+        }
+
+        {
+            let mut st = self.inner.lock().await;
+            st.status = PlaybackStatus::Stopped;
+            st.position_ms = 0;
+        }
+        let _ = self.audio.stop().await;
+        self.emit_state().await;
+        Ok(())
+    }
+
+    async fn resolve_video_id_only(&self, track: &Track) -> Result<String, String> {
+        let matched = self.resolver.resolve_match(track).await?;
+        Ok(matched.video_id)
+    }
+
+    async fn prefetch_upcoming(&self) {
+        let upcoming = {
+            let mut st = self.inner.lock().await;
+            let next = st
+                .next_in_queue
+                .first()
+                .or_else(|| st.context_queue.first())
+                .map(|q| q.track.clone());
+            if let Some(ref t) = next {
+                st.prefetching_key = Some(t.key());
+            }
+            next
+        };
+        let Some(track) = upcoming else {
+            return;
+        };
+        let key = track.key();
+        let url_res = self.resolve_playable_target(&track).await.map(|(u, _)| u);
+        let mut st = self.inner.lock().await;
+        st.prefetching_key = None;
+        if let Ok(url) = url_res {
+            st.prefetched = Some((key, url));
+        }
+    }
+
+    async fn start_track_playback(&self, track: Track) -> Result<(), String> {
+        let key = track.key();
+        {
+            let mut st = self.inner.lock().await;
+            st.status = PlaybackStatus::Loading;
+            st.position_ms = 0;
+            st.duration_ms = track.duration_ms;
+            st.error = None;
+        }
+        self.emit_state().await;
+        self.db.record_play(&key);
+
+        let prefetched_url = {
+            let mut st = self.inner.lock().await;
+            match st.prefetched.take() {
+                Some((k, u)) if k == key => Some(u),
+                _ => None,
+            }
+        };
+
+        let resolved = if let Some(url) = prefetched_url {
+            Ok((url, self.db.get_track_match(track.provider, &track.id)))
+        } else {
+            self.resolve_playable_target(&track).await
+        };
+
+        match resolved {
+            Ok((target, match_cand)) => {
+                let settings = self.db.load_app_settings();
+                if settings.crossfade_secs > 0 {
+                    let cur_vol = self.inner.lock().await.volume;
+                    let _ = self.audio.set_volume((cur_vol / 3).max(5)).await;
+                }
+                self.audio.load_track(&target, &track).await?;
+                if settings.crossfade_secs > 0 {
+                    let cur_vol = self.inner.lock().await.volume;
+                    let audio = self.audio.clone();
+                    let fade_ms = (settings.crossfade_secs as u64).min(6) * 250;
+                    tauri::async_runtime::spawn(async move {
+                        let steps = 5;
+                        for i in 1..=steps {
+                            tokio::time::sleep(std::time::Duration::from_millis(fade_ms / steps)).await;
+                            let v = ((cur_vol as f32) * (0.35 + 0.65 * (i as f32 / steps as f32)))
+                                .round() as u8;
+                            let _ = audio.set_volume(v.min(100)).await;
+                        }
+                    });
+                }
+                {
+                    let mut st = self.inner.lock().await;
+                    st.active_source = match_cand;
+                    st.status = PlaybackStatus::Playing;
+                }
+                self.emit_state().await;
+                Ok(())
+            }
+            Err(err) => {
+                {
+                    let mut st = self.inner.lock().await;
+                    st.status = PlaybackStatus::Error;
+                    st.error = Some(err.clone());
+                }
+                self.emit_state().await;
+                Err(err)
+            }
+        }
+    }
+
+    async fn resolve_playable_target(
+        &self,
+        track: &Track,
+    ) -> Result<(String, Option<AudioMatchCandidate>), String> {
+        if let Some(ref local) = track.local_path {
+            if Path::new(local).exists() {
+                return Ok((local.clone(), None));
+            }
+        }
+        if let Some(offline_path) = self.db.get_completed_download_path(&track.key()) {
+            return Ok((offline_path, self.db.get_track_match(track.provider, &track.id)));
+        }
+
+        let settings = self.db.load_app_settings();
+        if settings.offline_mode {
+            return Err(format!(
+                "'{}' no está descargada para reproducción offline.",
+                track.title
+            ));
+        }
+
+        let cand = self.resolver.resolve_match(track).await?;
+        let (stream_url, _) = self
+            .resolver
+            .extract_stream_url(&cand.video_id, &settings.audio_quality)
+            .await?;
+        Ok((stream_url, Some(cand)))
+    }
+
+    fn build_context_queue(
+        &self,
+        mut tracks: Vec<Track>,
+        mode: ShuffleMode,
+        seed: u64,
+    ) -> Vec<QueueItem> {
+        match mode {
+            ShuffleMode::Off => tracks
+                .into_iter()
+                .map(|t| make_queue_item(t, None, false))
+                .collect(),
+            ShuffleMode::Classic | ShuffleMode::SmartShuffle => {
+                seeded_shuffle(&mut tracks, seed);
+                tracks
+                    .into_iter()
+                    .map(|t| make_queue_item(t, None, false))
+                    .collect()
+            }
+            ShuffleMode::FewerRepeats => {
+                let recency = self.db.get_play_recency_map();
+                seeded_shuffle(&mut tracks, seed);
+                tracks.sort_by_key(|t| recency.get(&t.key()).copied().unwrap_or(0));
+                tracks
+                    .into_iter()
+                    .map(|t| make_queue_item(t, None, false))
+                    .collect()
+            }
+        }
+    }
+
+    async fn inject_smart_recommendations(&self, seed_track: &Track) {
+        if self.db.load_app_settings().offline_mode {
+            return;
+        }
+        let Ok(vid) = self.resolve_video_id_only(seed_track).await else {
+            return;
+        };
+        let Ok(recs) = self.ytmusic.get_up_next_radio(&vid).await else {
+            return;
+        };
+        let mut st = self.inner.lock().await;
+        if st.shuffle_mode != ShuffleMode::SmartShuffle {
+            return;
+        }
+        st.context_queue.retain(|q| !q.is_smart_rec);
+        let existing_keys: HashSet<String> = st
+            .context_queue
+            .iter()
+            .map(|q| q.track.key())
+            .chain(st.current_track.iter().map(|t| t.key()))
+            .collect();
+        let fresh: Vec<Track> = recs
+            .into_iter()
+            .filter(|t| !existing_keys.contains(&t.key()))
+            .take(6)
+            .collect();
+
+        let mut merged = Vec::new();
+        let mut rec_iter = fresh.into_iter();
+        for (i, item) in st.context_queue.drain(..).enumerate() {
+            merged.push(item);
+            if (i + 1) % 3 == 0 {
+                if let Some(rec) = rec_iter.next() {
+                    merged.push(make_queue_item(rec, None, true));
+                }
+            }
+        }
+        for rec in rec_iter {
+            merged.push(make_queue_item(rec, None, true));
+        }
+        st.context_queue = merged;
+        self.persist_queue(&st);
+        drop(st);
+        self.emit_state().await;
+    }
+}
+
+pub fn auto_download_if_needed(
+    app: &AppHandle,
+    db: &Database,
+    downloads: &DownloadManager,
+    collection_key: Option<&str>,
+    track: Track,
+) {
+    let settings = db.load_app_settings();
+    let should = (collection_key == Some("liked") && settings.auto_download_liked)
+        || collection_key
+            .map(|k| db.is_collection_synced(k))
+            .unwrap_or(false);
+    if should {
+        let app_c = app.clone();
+        let dl_c = downloads.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = dl_c.enqueue_track(app_c, track).await;
+        });
+    }
+}
+
+fn make_queue_item(track: Track, queued_by: Option<String>, is_smart_rec: bool) -> QueueItem {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    QueueItem {
+        uid: format!("q_{}_{n}", unix_now_ms()),
+        track,
+        queued_by,
+        is_smart_rec,
+    }
+}
+
+fn push_history(history: &mut Vec<QueueItem>, track: Track) {
+    history.push(make_queue_item(track, None, false));
+    if history.len() > 80 {
+        let excess = history.len() - 80;
+        history.drain(0..excess);
+    }
+}
+
+fn seeded_shuffle<T>(items: &mut [T], mut seed: u64) {
+    if items.len() <= 1 {
+        return;
+    }
+    for i in (1..items.len()).rev() {
+        seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        let j = (z as usize) % (i + 1);
+        items.swap(i, j);
+    }
+}

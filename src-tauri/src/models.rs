@@ -1,0 +1,329 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MetadataProviderId {
+    Spotify,
+    Ytmusic,
+    Local,
+}
+
+impl MetadataProviderId {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Spotify => "spotify",
+            Self::Ytmusic => "ytmusic",
+            Self::Local => "local",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.to_lowercase().as_str() {
+            "spotify" => Self::Spotify,
+            "local" => Self::Local,
+            _ => Self::Ytmusic,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistRef {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumRef {
+    pub id: String,
+    pub name: String,
+    pub cover_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Track {
+    pub id: String,
+    pub provider: MetadataProviderId,
+    pub title: String,
+    pub artists: Vec<ArtistRef>,
+    pub album: Option<AlbumRef>,
+    pub duration_ms: u64,
+    pub cover_url: Option<String>,
+    pub isrc: Option<String>,
+    pub explicit: bool,
+    pub external_uri: Option<String>,
+    pub local_path: Option<String>,
+    pub yt_video_id: Option<String>,
+}
+
+impl Track {
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.provider.as_str(), self.id)
+    }
+
+    pub fn primary_artist(&self) -> &str {
+        self.artists
+            .first()
+            .map(|a| a.name.as_str())
+            .unwrap_or("Artista desconocido")
+    }
+
+    pub fn artists_display(&self) -> String {
+        if self.artists.is_empty() {
+            "Artista desconocido".to_string()
+        } else {
+            self.artists
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistSummary {
+    pub id: String,
+    pub provider: MetadataProviderId,
+    pub name: String,
+    pub description: Option<String>,
+    pub owner: Option<String>,
+    pub cover_url: Option<String>,
+    pub track_count: Option<u32>,
+    pub is_local: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaylistDetail {
+    pub summary: PlaylistSummary,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumSummary {
+    pub id: String,
+    pub provider: MetadataProviderId,
+    pub title: String,
+    pub artists: Vec<ArtistRef>,
+    pub cover_url: Option<String>,
+    pub release_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlbumDetail {
+    pub summary: AlbumSummary,
+    pub tracks: Vec<Track>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistSummary {
+    pub id: String,
+    pub provider: MetadataProviderId,
+    pub name: String,
+    pub cover_url: Option<String>,
+    pub subtitle: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistDetail {
+    pub summary: ArtistSummary,
+    pub top_tracks: Vec<Track>,
+    pub albums: Vec<AlbumSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[serde(tag = "kind", content = "item")]
+pub enum BrowseCard {
+    Playlist(PlaylistSummary),
+    Album(AlbumSummary),
+    Artist(ArtistSummary),
+    Track(Track),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowseSection {
+    pub title: String,
+    pub items: Vec<BrowseCard>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub provider: MetadataProviderId,
+    pub tracks: Vec<Track>,
+    pub albums: Vec<AlbumSummary>,
+    pub artists: Vec<ArtistSummary>,
+    pub playlists: Vec<PlaylistSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioMatchCandidate {
+    pub video_id: String,
+    pub title: String,
+    pub uploader: String,
+    pub duration_ms: u64,
+    pub thumbnail_url: Option<String>,
+    pub confidence: f32,
+    pub is_topic_channel: bool,
+    pub user_pinned: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricLine {
+    pub time_ms: Option<u64>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsData {
+    pub synced: bool,
+    pub lines: Vec<LyricLine>,
+    pub plain: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadEntry {
+    pub track_key: String,
+    pub provider: MetadataProviderId,
+    pub track_id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub cover_url: Option<String>,
+    pub duration_ms: u64,
+    pub file_path: String,
+    pub format: String,
+    pub file_size: u64,
+    pub status: String,
+    pub progress: f32,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShuffleMode {
+    Off,
+    Classic,
+    FewerRepeats,
+    SmartShuffle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatMode {
+    Off,
+    Context,
+    Track,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaybackStatus {
+    Stopped,
+    Loading,
+    Playing,
+    Paused,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueueItem {
+    pub uid: String,
+    pub track: Track,
+    pub queued_by: Option<String>,
+    pub is_smart_rec: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub metadata_provider: MetadataProviderId,
+    pub spotify_client_id: String,
+    pub spotify_logged_in: bool,
+    pub spotify_user_name: Option<String>,
+    pub audio_quality: String,
+    pub download_dir: String,
+    pub local_music_dirs: Vec<String>,
+    pub offline_mode: bool,
+    pub auto_download_liked: bool,
+    pub shuffle_preference: ShuffleMode,
+    pub autoplay: bool,
+    pub gapless: bool,
+    pub crossfade_secs: u8,
+    pub normalize_volume: bool,
+    pub minimize_to_tray: bool,
+    pub eq_preset: String,
+    pub eq_bands: Vec<f32>,
+    pub theme_style: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JamParticipant {
+    pub id: String,
+    pub name: String,
+    pub is_host: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JamState {
+    pub active: bool,
+    pub is_host: bool,
+    pub room_code: Option<String>,
+    pub connect_url: Option<String>,
+    pub display_name: String,
+    pub participants: Vec<JamParticipant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerStateSnapshot {
+    pub current_track: Option<Track>,
+    pub status: PlaybackStatus,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+    pub volume: u8,
+    pub muted: bool,
+    pub shuffle_mode: ShuffleMode,
+    pub repeat_mode: RepeatMode,
+    pub offline_mode: bool,
+    pub autoplay: bool,
+    pub gapless: bool,
+    pub crossfade_secs: u8,
+    pub normalize_volume: bool,
+    pub eq_preset: String,
+    pub eq_bands: Vec<f32>,
+    pub next_in_queue: Vec<QueueItem>,
+    pub context_queue: Vec<QueueItem>,
+    pub history: Vec<QueueItem>,
+    pub context_label: Option<String>,
+    pub context_uri: Option<String>,
+    pub active_source: Option<AudioMatchCandidate>,
+    pub jam: JamState,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotifyUserProfile {
+    pub id: String,
+    pub display_name: String,
+    pub image_url: Option<String>,
+}

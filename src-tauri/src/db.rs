@@ -1,0 +1,807 @@
+use crate::models::{
+    AppSettings, AudioMatchCandidate, DownloadEntry, MetadataProviderId, PlaylistDetail,
+    PlaylistSummary, ShuffleMode, Track, LyricsData,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone)]
+pub struct Database {
+    conn: Arc<Mutex<Connection>>,
+    pub default_download_dir: PathBuf,
+}
+
+impl Database {
+    pub fn open(app_data_dir: &Path, default_download_dir: PathBuf) -> Result<Self, String> {
+        std::fs::create_dir_all(app_data_dir).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&default_download_dir).map_err(|e| e.to_string())?;
+        let db_path = app_data_dir.join("spotmel.db");
+        let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS track_matches (
+                provider TEXT NOT NULL,
+                track_id TEXT NOT NULL,
+                youtube_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                uploader TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                thumbnail_url TEXT,
+                confidence REAL NOT NULL,
+                user_pinned INTEGER NOT NULL DEFAULT 0,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (provider, track_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS downloads (
+                track_key TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                track_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT,
+                cover_url TEXT,
+                duration_ms INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                format TEXT NOT NULL,
+                file_size INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                progress REAL NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS synced_collections (
+                collection_key TEXT PRIMARY KEY,
+                synced_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS lyrics_cache (
+                cache_key TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS queue_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                state_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS recent_searches (
+                query TEXT PRIMARY KEY,
+                searched_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS liked_local (
+                track_key TEXT PRIMARY KEY,
+                track_json TEXT NOT NULL,
+                liked_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS local_playlists (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT,
+                tracks_json TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS play_history (
+                track_key TEXT PRIMARY KEY,
+                play_count INTEGER NOT NULL DEFAULT 1,
+                last_played_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS local_tracks (
+                file_path TEXT PRIMARY KEY,
+                track_json TEXT NOT NULL,
+                modified_at INTEGER NOT NULL
+            );
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+
+        Ok(Self {
+            conn: Arc::new(Mutex::new(conn)),
+            default_download_dir,
+        })
+    }
+
+    pub fn get_setting(&self, key: &str) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn delete_setting(&self, key: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn load_app_settings(&self) -> AppSettings {
+        let provider = self
+            .get_setting("metadata_provider")
+            .map(|s| MetadataProviderId::from_str(&s))
+            .unwrap_or(MetadataProviderId::Ytmusic);
+        let spotify_client_id = self.get_setting("spotify_client_id").unwrap_or_default();
+        let spotify_logged_in = self
+            .get_setting("spotify_refresh_token")
+            .map(|t| !t.is_empty())
+            .unwrap_or(false)
+            || self
+                .get_setting("spotify_access_token")
+                .map(|t| !t.is_empty())
+                .unwrap_or(false);
+        let spotify_user_name = self.get_setting("spotify_user_name");
+        let audio_quality = self
+            .get_setting("audio_quality")
+            .unwrap_or_else(|| "high".to_string());
+        let download_dir = self
+            .get_setting("download_dir")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.default_download_dir.to_string_lossy().to_string());
+        let local_music_dirs: Vec<String> = self
+            .get_setting("local_music_dirs")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let offline_mode = self
+            .get_setting("offline_mode")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        let auto_download_liked = self
+            .get_setting("auto_download_liked")
+            .map(|v| v == "true")
+            .unwrap_or(true);
+        let shuffle_preference = match self.get_setting("shuffle_preference").as_deref() {
+            Some("fewer_repeats") => ShuffleMode::FewerRepeats,
+            Some("smart_shuffle") => ShuffleMode::SmartShuffle,
+            _ => ShuffleMode::Classic,
+        };
+        let autoplay = self
+            .get_setting("autoplay")
+            .map(|v| v == "true")
+            .unwrap_or(true);
+        let gapless = self
+            .get_setting("gapless")
+            .map(|v| v == "true")
+            .unwrap_or(true);
+        let crossfade_secs = self
+            .get_setting("crossfade_secs")
+            .and_then(|v| v.parse::<u8>().ok())
+            .unwrap_or(0);
+        let normalize_volume = self
+            .get_setting("normalize_volume")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        let minimize_to_tray = self
+            .get_setting("minimize_to_tray")
+            .map(|v| v == "true")
+            .unwrap_or(true);
+        let eq_preset = self
+            .get_setting("eq_preset")
+            .unwrap_or_else(|| "Flat".to_string());
+        let eq_bands: Vec<f32> = self
+            .get_setting("eq_bands")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .filter(|b: &Vec<f32>| b.len() == 10)
+            .unwrap_or_else(|| vec![0.0; 10]);
+        let theme_style = match self.get_setting("theme_style").as_deref() {
+            Some("pink") => "pink".to_string(),
+            _ => "blue".to_string(),
+        };
+
+        AppSettings {
+            metadata_provider: provider,
+            spotify_client_id,
+            spotify_logged_in,
+            spotify_user_name,
+            audio_quality,
+            download_dir,
+            local_music_dirs,
+            offline_mode,
+            auto_download_liked,
+            shuffle_preference,
+            autoplay,
+            gapless,
+            crossfade_secs,
+            normalize_volume,
+            minimize_to_tray,
+            eq_preset,
+            eq_bands,
+            theme_style,
+        }
+    }
+
+    pub fn get_track_match(&self, provider: MetadataProviderId, track_id: &str) -> Option<AudioMatchCandidate> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT youtube_id, title, uploader, duration_ms, thumbnail_url, confidence, user_pinned
+             FROM track_matches WHERE provider = ?1 AND track_id = ?2",
+            params![provider.as_str(), track_id],
+            |row| {
+                let uploader: String = row.get(2)?;
+                let is_topic = uploader.trim().to_ascii_lowercase().ends_with("- topic");
+                let duration_i64: i64 = row.get(3)?;
+                let pinned_i64: i64 = row.get(6)?;
+                Ok(AudioMatchCandidate {
+                    video_id: row.get(0)?,
+                    title: row.get(1)?,
+                    uploader,
+                    duration_ms: duration_i64.max(0) as u64,
+                    thumbnail_url: row.get(4)?,
+                    confidence: row.get(5)?,
+                    is_topic_channel: is_topic,
+                    user_pinned: pinned_i64 != 0,
+                })
+            },
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn save_track_match(
+        &self,
+        provider: MetadataProviderId,
+        track_id: &str,
+        candidate: &AudioMatchCandidate,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = unix_now();
+        conn.execute(
+            "INSERT INTO track_matches
+             (provider, track_id, youtube_id, title, uploader, duration_ms, thumbnail_url, confidence, user_pinned, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(provider, track_id) DO UPDATE SET
+               youtube_id = excluded.youtube_id,
+               title = excluded.title,
+               uploader = excluded.uploader,
+               duration_ms = excluded.duration_ms,
+               thumbnail_url = excluded.thumbnail_url,
+               confidence = excluded.confidence,
+               user_pinned = excluded.user_pinned,
+               updated_at = excluded.updated_at",
+            params![
+                provider.as_str(),
+                track_id,
+                candidate.video_id,
+                candidate.title,
+                candidate.uploader,
+                candidate.duration_ms as i64,
+                candidate.thumbnail_url,
+                candidate.confidence,
+                if candidate.user_pinned { 1 } else { 0 },
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn upsert_download(&self, entry: &DownloadEntry) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO downloads
+             (track_key, provider, track_id, title, artist, album, cover_url, duration_ms, file_path, format, file_size, status, progress, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT(track_key) DO UPDATE SET
+               file_path = excluded.file_path,
+               format = excluded.format,
+               file_size = excluded.file_size,
+               status = excluded.status,
+               progress = excluded.progress",
+            params![
+                entry.track_key,
+                entry.provider.as_str(),
+                entry.track_id,
+                entry.title,
+                entry.artist,
+                entry.album,
+                entry.cover_url,
+                entry.duration_ms as i64,
+                entry.file_path,
+                entry.format,
+                entry.file_size as i64,
+                entry.status,
+                entry.progress,
+                entry.created_at
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_downloads(&self) -> Vec<DownloadEntry> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_key, provider, track_id, title, artist, album, cover_url, duration_ms, file_path, format, file_size, status, progress, created_at
+             FROM downloads ORDER BY created_at DESC",
+        ) else {
+            return vec![];
+        };
+        let rows = stmt.query_map([], |row| {
+            let prov: String = row.get(1)?;
+            let dur: i64 = row.get(7)?;
+            let size: i64 = row.get(10)?;
+            Ok(DownloadEntry {
+                track_key: row.get(0)?,
+                provider: MetadataProviderId::from_str(&prov),
+                track_id: row.get(2)?,
+                title: row.get(3)?,
+                artist: row.get(4)?,
+                album: row.get(5)?,
+                cover_url: row.get(6)?,
+                duration_ms: dur.max(0) as u64,
+                file_path: row.get(8)?,
+                format: row.get(9)?,
+                file_size: size.max(0) as u64,
+                status: row.get(11)?,
+                progress: row.get(12)?,
+                created_at: row.get(13)?,
+            })
+        });
+        match rows {
+            Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+            Err(_) => vec![],
+        }
+    }
+
+    pub fn get_completed_download_path(&self, track_key: &str) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        let path: Option<String> = conn
+            .query_row(
+                "SELECT file_path FROM downloads WHERE track_key = ?1 AND status = 'completed'",
+                params![track_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        path.filter(|p| Path::new(p).exists())
+    }
+
+    pub fn delete_download(&self, track_key: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let path: Option<String> = conn
+            .query_row(
+                "SELECT file_path FROM downloads WHERE track_key = ?1",
+                params![track_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(p) = path {
+            let _ = std::fs::remove_file(&p);
+            let _ = std::fs::remove_file(format!("{p}.part"));
+        }
+        conn.execute("DELETE FROM downloads WHERE track_key = ?1", params![track_key])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn is_collection_synced(&self, collection_key: &str) -> bool {
+        let Ok(conn) = self.conn.lock() else {
+            return false;
+        };
+        conn.query_row(
+            "SELECT 1 FROM synced_collections WHERE collection_key = ?1",
+            params![collection_key],
+            |_| Ok(true),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+    }
+
+    pub fn set_collection_synced(&self, collection_key: &str, synced: bool) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        if synced {
+            conn.execute(
+                "INSERT INTO synced_collections (collection_key, synced_at) VALUES (?1, ?2)
+                 ON CONFLICT(collection_key) DO UPDATE SET synced_at = excluded.synced_at",
+                params![collection_key, unix_now()],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "DELETE FROM synced_collections WHERE collection_key = ?1",
+                params![collection_key],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn list_synced_collections(&self) -> Vec<String> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) = conn.prepare("SELECT collection_key FROM synced_collections") else {
+            return vec![];
+        };
+        let out = match stmt.query_map([], |row| row.get(0)) {
+            Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+            Err(_) => vec![],
+        };
+        out
+    }
+
+    pub fn record_play(&self, track_key: &str) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "INSERT INTO play_history (track_key, play_count, last_played_at)
+                 VALUES (?1, 1, ?2)
+                 ON CONFLICT(track_key) DO UPDATE SET
+                   play_count = play_history.play_count + 1,
+                   last_played_at = excluded.last_played_at",
+                params![track_key, unix_now()],
+            );
+        }
+    }
+
+    pub fn get_play_recency_map(&self) -> HashMap<String, i64> {
+        let mut map = HashMap::new();
+        let Ok(conn) = self.conn.lock() else {
+            return map;
+        };
+        let Ok(mut stmt) = conn.prepare("SELECT track_key, last_played_at FROM play_history") else {
+            return map;
+        };
+        if let Ok(rows) = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))) {
+            for row in rows.flatten() {
+                map.insert(row.0, row.1);
+            }
+        }
+        map
+    }
+
+    pub fn get_cached_lyrics(&self, cache_key: &str) -> Option<LyricsData> {
+        let conn = self.conn.lock().ok()?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT payload_json FROM lyrics_cache WHERE cache_key = ?1",
+                params![cache_key],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        raw.and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    pub fn save_cached_lyrics(&self, cache_key: &str, data: &LyricsData) {
+        if let Ok(json) = serde_json::to_string(data) {
+            if let Ok(conn) = self.conn.lock() {
+                let _ = conn.execute(
+                    "INSERT INTO lyrics_cache (cache_key, payload_json, updated_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(cache_key) DO UPDATE SET
+                       payload_json = excluded.payload_json,
+                       updated_at = excluded.updated_at",
+                    params![cache_key, json, unix_now()],
+                );
+            }
+        }
+    }
+
+    pub fn save_queue_state(&self, state_json: &str) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "INSERT INTO queue_state (id, state_json) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json",
+                params![state_json],
+            );
+        }
+    }
+
+    pub fn load_queue_state(&self) -> Option<String> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row("SELECT state_json FROM queue_state WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn add_recent_search(&self, query: &str) {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "INSERT INTO recent_searches (query, searched_at) VALUES (?1, ?2)
+                 ON CONFLICT(query) DO UPDATE SET searched_at = excluded.searched_at",
+                params![trimmed, unix_now()],
+            );
+        }
+    }
+
+    pub fn list_recent_searches(&self) -> Vec<String> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT query FROM recent_searches ORDER BY searched_at DESC LIMIT 12",
+        ) else {
+            return vec![];
+        };
+        let out = match stmt.query_map([], |row| row.get(0)) {
+            Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+            Err(_) => vec![],
+        };
+        out
+    }
+
+    pub fn clear_recent_searches(&self) {
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute("DELETE FROM recent_searches", []);
+        }
+    }
+
+    pub fn toggle_local_like(&self, track: &Track) -> Result<bool, String> {
+        let key = track.key();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM liked_local WHERE track_key = ?1",
+                params![key],
+                |_| Ok(true),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .unwrap_or(false);
+        if exists {
+            conn.execute("DELETE FROM liked_local WHERE track_key = ?1", params![key])
+                .map_err(|e| e.to_string())?;
+            Ok(false)
+        } else {
+            let json = serde_json::to_string(track).map_err(|e| e.to_string())?;
+            conn.execute(
+                "INSERT INTO liked_local (track_key, track_json, liked_at) VALUES (?1, ?2, ?3)",
+                params![key, json, unix_now()],
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+    }
+
+    pub fn list_local_likes(&self) -> Vec<Track> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) =
+            conn.prepare("SELECT track_json FROM liked_local ORDER BY liked_at DESC")
+        else {
+            return vec![];
+        };
+        let out = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+            Ok(iter) => iter
+                .filter_map(|r| r.ok())
+                .filter_map(|raw| serde_json::from_str::<Track>(&raw).ok())
+                .collect(),
+            Err(_) => vec![],
+        };
+        out
+    }
+
+    pub fn is_local_liked(&self, track_key: &str) -> bool {
+        let Ok(conn) = self.conn.lock() else {
+            return false;
+        };
+        conn.query_row(
+            "SELECT 1 FROM liked_local WHERE track_key = ?1",
+            params![track_key],
+            |_| Ok(true),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+    }
+
+    pub fn create_local_playlist(
+        &self,
+        name: &str,
+        initial_tracks: Vec<Track>,
+    ) -> Result<PlaylistDetail, String> {
+        let id = format!("local_{}", unix_now_ms());
+        let cover_url = initial_tracks.first().and_then(|t| t.cover_url.clone());
+        let tracks_json = serde_json::to_string(&initial_tracks).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO local_playlists (id, name, description, tracks_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, name, "Playlist local de SpotMel", tracks_json, unix_now()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(PlaylistDetail {
+            summary: PlaylistSummary {
+                id,
+                provider: MetadataProviderId::Local,
+                name: name.to_string(),
+                description: Some("Playlist local de SpotMel".to_string()),
+                owner: Some("Tú".to_string()),
+                cover_url,
+                track_count: Some(initial_tracks.len() as u32),
+                is_local: true,
+            },
+            tracks: initial_tracks,
+        })
+    }
+
+    pub fn list_local_playlists(&self) -> Vec<PlaylistSummary> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, name, description, tracks_json FROM local_playlists ORDER BY updated_at DESC",
+        ) else {
+            return vec![];
+        };
+        let rows = stmt.query_map([], |row| {
+            let id: String = row.get(0)?;
+            let name: String = row.get(1)?;
+            let description: Option<String> = row.get(2)?;
+            let tracks_raw: String = row.get(3)?;
+            let tracks: Vec<Track> = serde_json::from_str(&tracks_raw).unwrap_or_default();
+            Ok(PlaylistSummary {
+                id,
+                provider: MetadataProviderId::Local,
+                name,
+                description,
+                owner: Some("Tú".to_string()),
+                cover_url: tracks.first().and_then(|t| t.cover_url.clone()),
+                track_count: Some(tracks.len() as u32),
+                is_local: true,
+            })
+        });
+        match rows {
+            Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+            Err(_) => vec![],
+        }
+    }
+
+    pub fn get_local_playlist(&self, id: &str) -> Result<PlaylistDetail, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT name, description, tracks_json FROM local_playlists WHERE id = ?1",
+            params![id],
+            |row| {
+                let name: String = row.get(0)?;
+                let description: Option<String> = row.get(1)?;
+                let tracks_raw: String = row.get(2)?;
+                let tracks: Vec<Track> = serde_json::from_str(&tracks_raw).unwrap_or_default();
+                Ok(PlaylistDetail {
+                    summary: PlaylistSummary {
+                        id: id.to_string(),
+                        provider: MetadataProviderId::Local,
+                        name,
+                        description,
+                        owner: Some("Tú".to_string()),
+                        cover_url: tracks.first().and_then(|t| t.cover_url.clone()),
+                        track_count: Some(tracks.len() as u32),
+                        is_local: true,
+                    },
+                    tracks,
+                })
+            },
+        )
+        .map_err(|e| format!("Playlist local no encontrada: {e}"))
+    }
+
+    pub fn add_tracks_to_local_playlist(
+        &self,
+        id: &str,
+        new_tracks: Vec<Track>,
+    ) -> Result<PlaylistDetail, String> {
+        let mut detail = self.get_local_playlist(id)?;
+        for t in new_tracks {
+            if !detail.tracks.iter().any(|existing| existing.key() == t.key()) {
+                detail.tracks.push(t);
+            }
+        }
+        let tracks_json = serde_json::to_string(&detail.tracks).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE local_playlists SET tracks_json = ?1, updated_at = ?2 WHERE id = ?3",
+            params![tracks_json, unix_now(), id],
+        )
+        .map_err(|e| e.to_string())?;
+        detail.summary.track_count = Some(detail.tracks.len() as u32);
+        detail.summary.cover_url = detail.tracks.first().and_then(|t| t.cover_url.clone());
+        Ok(detail)
+    }
+
+    pub fn delete_local_playlist(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM local_playlists WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn replace_local_tracks(&self, tracks: &[Track]) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM local_tracks", [])
+            .map_err(|e| e.to_string())?;
+        let now = unix_now();
+        for t in tracks {
+            if let Some(ref path) = t.local_path {
+                let json = serde_json::to_string(t).map_err(|e| e.to_string())?;
+                tx.execute(
+                    "INSERT INTO local_tracks (file_path, track_json, modified_at) VALUES (?1, ?2, ?3)",
+                    params![path, json, now],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn list_local_tracks(&self) -> Vec<Track> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) =
+            conn.prepare("SELECT track_json FROM local_tracks ORDER BY file_path ASC")
+        else {
+            return vec![];
+        };
+        let out = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+            Ok(iter) => iter
+                .filter_map(|r| r.ok())
+                .filter_map(|raw| serde_json::from_str::<Track>(&raw).ok())
+                .collect(),
+            Err(_) => vec![],
+        };
+        out
+    }
+}
+
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn unix_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}

@@ -1,0 +1,218 @@
+export type MetadataProviderId = "spotify" | "ytmusic" | "local";
+export type ThemeStyle = "blue" | "pink";
+export type ShuffleMode = "off" | "classic" | "fewer_repeats" | "smart_shuffle";
+export type RepeatMode = "off" | "context" | "track";
+export type PlaybackStatus = "stopped" | "loading" | "playing" | "paused" | "error";
+
+export interface ArtistRef {
+  id: string;
+  name: string;
+}
+
+export interface AlbumRef {
+  id: string;
+  name: string;
+  coverUrl: string | null;
+}
+
+export interface Track {
+  id: string;
+  provider: MetadataProviderId;
+  title: string;
+  artists: ArtistRef[];
+  album: AlbumRef | null;
+  durationMs: number;
+  coverUrl: string | null;
+  isrc: string | null;
+  explicit: boolean;
+  externalUri: string | null;
+  localPath: string | null;
+  ytVideoId: string | null;
+}
+
+export interface PlaylistSummary {
+  id: string;
+  provider: MetadataProviderId;
+  name: string;
+  description: string | null;
+  owner: string | null;
+  coverUrl: string | null;
+  trackCount: number | null;
+  isLocal: boolean;
+}
+
+export interface PlaylistDetail {
+  summary: PlaylistSummary;
+  tracks: Track[];
+}
+
+export interface AlbumSummary {
+  id: string;
+  provider: MetadataProviderId;
+  title: string;
+  artists: ArtistRef[];
+  coverUrl: string | null;
+  releaseDate: string | null;
+}
+
+export interface AlbumDetail {
+  summary: AlbumSummary;
+  tracks: Track[];
+}
+
+export interface ArtistSummary {
+  id: string;
+  provider: MetadataProviderId;
+  name: string;
+  coverUrl: string | null;
+  subtitle: string | null;
+}
+
+export interface ArtistDetail {
+  summary: ArtistSummary;
+  topTracks: Track[];
+  albums: AlbumSummary[];
+}
+
+export type BrowseCard =
+  | { kind: "playlist"; item: PlaylistSummary }
+  | { kind: "album"; item: AlbumSummary }
+  | { kind: "artist"; item: ArtistSummary }
+  | { kind: "track"; item: Track };
+
+export interface BrowseSection {
+  title: string;
+  items: BrowseCard[];
+}
+
+export interface SearchResult {
+  provider: MetadataProviderId;
+  tracks: Track[];
+  albums: AlbumSummary[];
+  artists: ArtistSummary[];
+  playlists: PlaylistSummary[];
+}
+
+export interface AudioMatchCandidate {
+  videoId: string;
+  title: string;
+  uploader: string;
+  durationMs: number;
+  thumbnailUrl: string | null;
+  confidence: number;
+  isTopicChannel: boolean;
+  userPinned: boolean;
+}
+
+export interface LyricLine {
+  timeMs: number | null;
+  text: string;
+}
+
+export interface LyricsData {
+  synced: boolean;
+  lines: LyricLine[];
+  plain: string | null;
+  source: string;
+}
+
+export interface DownloadEntry {
+  trackKey: string;
+  provider: MetadataProviderId;
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  coverUrl: string | null;
+  durationMs: number;
+  filePath: string;
+  format: string;
+  fileSize: number;
+  status: string;
+  progress: number;
+  createdAt: number;
+}
+
+export interface QueueItem {
+  uid: string;
+  track: Track;
+  queuedBy: string | null;
+  isSmartRec: boolean;
+}
+
+export interface JamParticipant {
+  id: string;
+  name: string;
+  isHost: boolean;
+}
+
+export interface JamState {
+  active: boolean;
+  isHost: boolean;
+  roomCode: string | null;
+  connectUrl: string | null;
+  displayName: string;
+  participants: JamParticipant[];
+}
+
+export interface AppSettings {
+  metadataProvider: MetadataProviderId;
+  spotifyClientId: string;
+  spotifyLoggedIn: boolean;
+  spotifyUserName: string | null;
+  audioQuality: string;
+  downloadDir: string;
+  localMusicDirs: string[];
+  offlineMode: boolean;
+  autoDownloadLiked: boolean;
+  shufflePreference: ShuffleMode;
+  autoplay: boolean;
+  gapless: boolean;
+  crossfadeSecs: number;
+  normalizeVolume: boolean;
+  minimizeToTray: boolean;
+  eqPreset: string;
+  eqBands: number[];
+  themeStyle: ThemeStyle;
+}
+
+export interface PlayerStateSnapshot {
+  currentTrack: Track | null;
+  status: PlaybackStatus;
+  positionMs: number;
+  durationMs: number;
+  volume: number;
+  muted: boolean;
+  shuffleMode: ShuffleMode;
+  repeatMode: RepeatMode;
+  offlineMode: boolean;
+  autoplay: boolean;
+  gapless: boolean;
+  crossfadeSecs: number;
+  normalizeVolume: boolean;
+  eqPreset: string;
+  eqBands: number[];
+  nextInQueue: QueueItem[];
+  contextQueue: QueueItem[];
+  history: QueueItem[];
+  contextLabel: string | null;
+  contextUri: string | null;
+  activeSource: AudioMatchCandidate | null;
+  jam: JamState;
+  error: string | null;
+}
+
+export interface SpotifyUserProfile {
+  id: string;
+  displayName: string;
+  imageUrl: string | null;
+}
+
+export interface EnvDiagnostics {
+  platform: string;
+  ytDlpVersion: string | null;
+  mpvAvailable: boolean;
+  ffmpegAvailable: boolean;
+  nodeAvailable: boolean;
+  cacheDir: string;
+}

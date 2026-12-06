@@ -1,0 +1,394 @@
+package com.spotmel.app
+
+import android.content.Context
+import android.content.Intent
+import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.stream.AudioStream
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+private class SpotMelNewPipeDownloader : Downloader() {
+    private val client: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    override fun execute(request: Request): Response {
+        val builder = okhttp3.Request.Builder()
+            .url(request.url())
+            .method(request.httpMethod(), request.dataToSend()?.toRequestBody())
+
+        request.headers().forEach { (k, values) ->
+            values.forEach { v -> builder.addHeader(k, v) }
+        }
+        if (!request.headers().containsKey("User-Agent") &&
+            !request.headers().containsKey("user-agent")
+        ) {
+            builder.header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            )
+        }
+
+        client.newCall(builder.build()).execute().use { resp ->
+            val body = resp.body?.string().orEmpty()
+            return Response(
+                resp.code,
+                resp.message,
+                resp.headers.toMultimap(),
+                body,
+                resp.request.url.toString()
+            )
+        }
+    }
+}
+
+object SpotMelAudioBridge {
+    private const val TAG = "SpotMelAudioBridge"
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var newPipeReady = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var exoPlayer: ExoPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var savedVolume = 0.85f
+    private var isMuted = false
+
+    private val positionTicker = object : Runnable {
+        override fun run() {
+            val player = exoPlayer
+            if (player != null && player.isPlaying) {
+                safeEmitEvent("position", player.currentPosition.coerceAtLeast(0L), "")
+                mainHandler.postDelayed(this, 450L)
+            }
+        }
+    }
+
+    @JvmStatic
+    external fun nativeInit()
+
+    @JvmStatic
+    external fun nativeOnAudioEvent(kind: String, numValue: Long, textValue: String)
+
+    @JvmStatic
+    external fun nativeOnMediaAction(action: String)
+
+    @JvmStatic
+    external fun nativeOnOAuthCode(code: String)
+
+    @JvmStatic
+    fun initialize(context: Context) {
+        appContext = context.applicationContext
+        ensureNewPipeInitialized()
+        try {
+            nativeInit()
+        } catch (t: Throwable) {
+            Log.e(TAG, "nativeInit error", t)
+        }
+    }
+
+    @Synchronized
+    private fun ensureNewPipeInitialized() {
+        if (newPipeReady) return
+        NewPipe.init(SpotMelNewPipeDownloader())
+        newPipeReady = true
+    }
+
+    private fun safeEmitEvent(kind: String, num: Long, text: String) {
+        try {
+            nativeOnAudioEvent(kind, num, text)
+        } catch (t: Throwable) {
+            Log.w(TAG, "nativeOnAudioEvent failed: $kind", t)
+        }
+    }
+
+    private fun ensurePlayerOnMain(context: Context): ExoPlayer {
+        exoPlayer?.let { return it }
+
+        val player = ExoPlayer.Builder(context.applicationContext)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+
+        player.volume = if (isMuted) 0f else savedVolume
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                safeEmitEvent("paused", if (isPlaying) 0L else 1L, "")
+                mainHandler.removeCallbacks(positionTicker)
+                if (isPlaying) {
+                    mainHandler.post(positionTicker)
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        val dur = player.duration
+                        if (dur > 0 && dur != C.TIME_UNSET) {
+                            safeEmitEvent("duration", dur, "")
+                        }
+                    }
+                    Player.STATE_ENDED -> {
+                        mainHandler.removeCallbacks(positionTicker)
+                        safeEmitEvent("ended", 0L, "")
+                    }
+                }
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                setupAudioEffects(audioSessionId)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                mainHandler.removeCallbacks(positionTicker)
+                safeEmitEvent("error", 0L, error.message ?: "ExoPlayer error")
+            }
+        })
+
+        exoPlayer = player
+        return player
+    }
+
+    private fun setupAudioEffects(sessionId: Int) {
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
+        runCatching {
+            equalizer?.release()
+            equalizer = Equalizer(0, sessionId)
+        }
+        runCatching {
+            loudnessEnhancer?.release()
+            loudnessEnhancer = LoudnessEnhancer(sessionId)
+        }
+    }
+
+    fun mediaSessionPlayer(context: Context): Player {
+        val ctx = appContext ?: context.applicationContext
+        val inner = ensurePlayerOnMain(ctx)
+        return object : ForwardingPlayer(inner) {
+            override fun getAvailableCommands(): Player.Commands {
+                return super.getAvailableCommands().buildUpon()
+                    .addAll(
+                        Player.COMMAND_SEEK_TO_NEXT,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
+                    )
+                    .build()
+            }
+
+            override fun isCommandAvailable(command: Int): Boolean {
+                return when (command) {
+                    Player.COMMAND_SEEK_TO_NEXT,
+                    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                    Player.COMMAND_SEEK_TO_PREVIOUS,
+                    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+                    else -> super.isCommandAvailable(command)
+                }
+            }
+
+            override fun seekToNext() {
+                runCatching { nativeOnMediaAction("next") }
+            }
+
+            override fun seekToNextMediaItem() {
+                runCatching { nativeOnMediaAction("next") }
+            }
+
+            override fun seekToPrevious() {
+                if (currentPosition > 4000L) {
+                    seekTo(0L)
+                } else {
+                    runCatching { nativeOnMediaAction("prev") }
+                }
+            }
+
+            override fun seekToPreviousMediaItem() {
+                if (currentPosition > 4000L) {
+                    seekTo(0L)
+                } else {
+                    runCatching { nativeOnMediaAction("prev") }
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun extractAudioUrl(videoId: String, quality: String): String {
+        return try {
+            ensureNewPipeInitialized()
+            val extractor = ServiceList.YouTube.getStreamExtractor(
+                "https://www.youtube.com/watch?v=$videoId"
+            )
+            extractor.fetchPage()
+            val candidates: List<AudioStream> = extractor.audioStreams
+                .filter { it.isUrl && !it.content.isNullOrBlank() }
+
+            val picked: AudioStream? = when (quality) {
+                "low", "medium" -> candidates.minByOrNull { streamBitrate(it) }
+                "normal", "high" -> candidates
+                    .sortedBy { kotlin.math.abs(streamBitrate(it) - 128_000) }
+                    .firstOrNull()
+                else -> candidates.maxByOrNull { streamScoreBest(it) }
+            }
+
+            if (picked != null) {
+                picked.content
+            } else {
+                val prog = extractor.videoStreams.firstOrNull { it.isUrl && !it.content.isNullOrBlank() }
+                prog?.content ?: "ERR:No hay streams disponibles para $videoId"
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "extractAudioUrl failed for $videoId", t)
+            "ERR:${t.message ?: t::class.java.simpleName}"
+        }
+    }
+
+    private fun streamBitrate(s: AudioStream): Int {
+        return if (s.bitrate > 0) s.bitrate else s.averageBitrate.coerceAtLeast(64_000)
+    }
+
+    private fun streamScoreBest(s: AudioStream): Int {
+        val opusBonus = if ((s.format?.suffix ?: "").equals("webm", ignoreCase = true) ||
+            (s.codec ?: "").contains("opus", ignoreCase = true)
+        ) 50_000 else 0
+        return streamBitrate(s) + opusBonus
+    }
+
+    @JvmStatic
+    fun loadTrack(
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: String
+    ) {
+        val ctx = appContext ?: return
+        mainHandler.post {
+            runCatching {
+                ctx.startService(Intent(ctx, SpotMelPlaybackService::class.java))
+            }
+            val player = ensurePlayerOnMain(ctx)
+            val uri = if (url.startsWith("/")) {
+                Uri.fromFile(File(url))
+            } else {
+                Uri.parse(url)
+            }
+            val meta = MediaMetadata.Builder()
+                .setTitle(title.ifBlank { "SpotMel" })
+                .setArtist(artist.ifBlank { "Artista desconocido" })
+                .apply {
+                    if (album.isNotBlank()) setAlbumTitle(album)
+                    if (artworkUrl.isNotBlank()) setArtworkUri(Uri.parse(artworkUrl))
+                }
+                .build()
+            val item = MediaItem.Builder()
+                .setUri(uri)
+                .setMediaMetadata(meta)
+                .build()
+            player.setMediaItem(item)
+            player.prepare()
+            player.play()
+        }
+    }
+
+    @JvmStatic
+    fun setPaused(paused: Boolean) {
+        mainHandler.post {
+            val player = exoPlayer ?: return@post
+            if (paused) player.pause() else player.play()
+        }
+    }
+
+    @JvmStatic
+    fun stop() {
+        mainHandler.post {
+            mainHandler.removeCallbacks(positionTicker)
+            exoPlayer?.stop()
+        }
+    }
+
+    @JvmStatic
+    fun seekMs(positionMs: Long) {
+        mainHandler.post {
+            exoPlayer?.seekTo(positionMs.coerceAtLeast(0L))
+        }
+    }
+
+    @JvmStatic
+    fun setVolume(volumePercent: Int) {
+        val clamped = (volumePercent.coerceIn(0, 100)) / 100f
+        savedVolume = clamped
+        mainHandler.post {
+            exoPlayer?.volume = if (isMuted) 0f else clamped
+        }
+    }
+
+    @JvmStatic
+    fun setMuted(muted: Boolean) {
+        isMuted = muted
+        mainHandler.post {
+            exoPlayer?.volume = if (muted) 0f else savedVolume
+        }
+    }
+
+    @JvmStatic
+    fun applyAudioEffects(bandsDb: FloatArray, normalize: Boolean) {
+        mainHandler.post {
+            runCatching {
+                equalizer?.let { eq ->
+                    val bandCount = eq.numberOfBands.toInt()
+                    val levelRange = eq.bandLevelRange
+                    val minMb = levelRange[0].toInt()
+                    val maxMb = levelRange[1].toInt()
+                    val enabled = bandsDb.any { kotlin.math.abs(it) > 0.25f }
+                    eq.enabled = enabled
+                    for (i in 0 until bandCount) {
+                        val srcIdx = if (bandsDb.isNotEmpty()) {
+                            (i * bandsDb.size / bandCount).coerceIn(0, bandsDb.size - 1)
+                        } else 0
+                        val db = bandsDb.getOrNull(srcIdx) ?: 0f
+                        val millibels = (db * 100f).toInt().coerceIn(minMb, maxMb)
+                        eq.setBandLevel(i.toShort(), millibels.toShort())
+                    }
+                }
+            }
+            runCatching {
+                loudnessEnhancer?.let { le ->
+                    le.enabled = normalize
+                    le.setTargetGain(if (normalize) 450 else 0)
+                }
+            }
+        }
+    }
+}
