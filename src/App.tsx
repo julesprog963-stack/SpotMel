@@ -1,18 +1,22 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
-  CloudOff,
   Home,
+  Layers,
   Library,
   ListMusic,
-  Palette,
   Plus,
   Radio,
   Search,
   Settings,
+  Sparkles,
   X,
 } from "lucide-react";
-import { api } from "./api";
+import { api, friendlyError, trackKey } from "./api";
+import spotmelLogo from "./assets/spotmel-logo.png";
+import { PixelArtBackdrop } from "./components/hardware/PixelArtBackdrop";
+import { SceneDrawer } from "./components/hardware/SceneDrawer";
+import { SkinDrawer } from "./components/hardware/SkinDrawer";
 import { Modals } from "./components/Modals";
 import { PlayerBar } from "./components/PlayerBar";
 import { RightPanel } from "./components/RightPanel";
@@ -20,7 +24,24 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { MainView } from "./components/Views";
 import { useSpotMelStore } from "./store/useSpotMelStore";
-import type { DownloadEntry, PlayerStateSnapshot } from "./types";
+import type {
+  BrowseSection,
+  DownloadEntry,
+  PlayerStateSnapshot,
+  PlaylistDetail,
+  PlaylistSummary,
+  ThemeStyle,
+  Track,
+} from "./types";
+
+const DRAWER_THEMES: { id: ThemeStyle; label: string }[] = [
+  { id: "blue", label: "Azul" },
+  { id: "pink", label: "Rosa" },
+  { id: "emerald", label: "Esmeralda" },
+  { id: "amber", label: "Ámbar" },
+  { id: "violet", label: "Violeta" },
+  { id: "silver", label: "Plata" },
+];
 
 export default function App() {
   const {
@@ -42,10 +63,13 @@ export default function App() {
     setMobileDrawerOpen,
     mobileCreateOpen,
     setMobileCreateOpen,
+    setSceneDrawerOpen,
+    setSkinDrawerOpen,
+    pixelScene,
+    sceneIntensity,
     openCreatePlaylist,
     settings,
     themeStyle,
-    toggleThemeStyle,
     showToast,
   } = useSpotMelStore();
 
@@ -72,11 +96,51 @@ export default function App() {
       }),
       listen<string>("download-error", (e) => {
         if (e.payload) {
-          showToast(`Error descargando · ${e.payload}`);
+          showToast(friendlyError(e.payload, "No se pudo descargar una canción. Reintenta con buena conexión."));
         }
       }),
       listen("likes-updated", () => {
         void refreshLibrary();
+      }),
+      listen<BrowseSection[]>("home-updated", (e) => {
+        if (Array.isArray(e.payload) && e.payload.length > 0) {
+          useSpotMelStore.setState({ homeSections: e.payload, homeLoading: false });
+        }
+      }),
+      listen<PlaylistSummary[]>("playlists-updated", (e) => {
+        if (Array.isArray(e.payload)) {
+          useSpotMelStore.setState({ playlists: e.payload });
+        }
+      }),
+      listen<Track[]>("liked-tracks-updated", (e) => {
+        if (Array.isArray(e.payload)) {
+          useSpotMelStore.setState({
+            likedTracks: e.payload,
+            likedKeys: new Set(e.payload.map(trackKey)),
+          });
+        }
+      }),
+      listen<PlaylistDetail>("playlist-updated", (e) => {
+        const cur = useSpotMelStore.getState().activePlaylist;
+        if (cur && e.payload && cur.summary.id === e.payload.summary.id) {
+          useSpotMelStore.setState({ activePlaylist: e.payload });
+        }
+      }),
+      listen<string>("spotify-sp-dc", (e) => {
+        if (e.payload) {
+          showToast("Conectando cuenta de Spotify...");
+          void api
+            .completeSpotifyCookie(e.payload)
+            .then(async (profile) => {
+              useSpotMelStore.setState({ settings: await api.getSettings() });
+              await Promise.all([
+                useSpotMelStore.getState().refreshHome(),
+                refreshLibrary(),
+              ]);
+              showToast(`Spotify conectado: ${profile.displayName}`);
+            })
+            .catch((err) => showToast(`Spotify: ${String(err)}`));
+        }
       }),
       listen<string>("spotify-oauth-code", (e) => {
         if (e.payload) {
@@ -90,12 +154,12 @@ export default function App() {
               ]);
               showToast(`Spotify conectado: ${profile.displayName}`);
             })
-            .catch((err) => showToast(`OAuth Spotify: ${String(err)}`));
+            .catch((err) => showToast(`Spotify: ${String(err)}`));
         }
       }),
       listen<string>("spotify-oauth-error", (e) => {
         if (e.payload) {
-          showToast(`Spotify OAuth rechazado: ${e.payload}`);
+          showToast(e.payload);
         }
       }),
     ]).then((fns) => {
@@ -142,6 +206,7 @@ export default function App() {
   if (!initialized) {
     return (
       <div className="splash-screen">
+        <img src={spotmelLogo} alt="SpotMel" className="splash-logo" />
         <div className="spinner-xs lg" />
         <p>Iniciando SpotMel...</p>
       </div>
@@ -152,6 +217,12 @@ export default function App() {
 
   return (
     <div className="app-shell" data-right-open={Boolean(rightPanel)}>
+      <PixelArtBackdrop
+        scene={pixelScene}
+        pageContext={currentView?.page}
+        intensity={sceneIntensity}
+        className="app-pixel-bg"
+      />
       <TopBar />
 
       <div className="app-body">
@@ -166,7 +237,7 @@ export default function App() {
 
       <PlayerBar />
 
-      {/* Mobile Spotify-style 4-tab Bottom Navigation */}
+      {/* Mobile Material-3 style 4-tab Bottom Navigation */}
       <nav className="mobile-bottom-nav" aria-label="Navegación móvil">
         <button
           type="button"
@@ -178,7 +249,9 @@ export default function App() {
             navigate({ page: "home" });
           }}
         >
-          <Home size={21} />
+          <span className="mobile-nav-pill">
+            <Home size={20} strokeWidth={!mobileCreateOpen && currentView?.page === "home" ? 2.4 : 1.9} />
+          </span>
           <span>Inicio</span>
         </button>
 
@@ -192,7 +265,9 @@ export default function App() {
             navigate({ page: "search", query: useSpotMelStore.getState().searchQuery });
           }}
         >
-          <Search size={21} />
+          <span className="mobile-nav-pill">
+            <Search size={20} strokeWidth={!mobileCreateOpen && currentView?.page === "search" ? 2.4 : 1.9} />
+          </span>
           <span>Buscar</span>
         </button>
 
@@ -209,8 +284,17 @@ export default function App() {
             navigate({ page: "library" });
           }}
         >
-          <Library size={21} />
-          <span>Tu biblioteca</span>
+          <span className="mobile-nav-pill">
+            <Library
+              size={20}
+              strokeWidth={
+                !mobileCreateOpen && (currentView?.page === "library" || currentView?.page === "liked")
+                  ? 2.4
+                  : 1.9
+              }
+            />
+          </span>
+          <span>Biblioteca</span>
         </button>
 
         <button
@@ -222,13 +306,9 @@ export default function App() {
             setMobileCreateOpen(!mobileCreateOpen);
           }}
         >
-          {mobileCreateOpen ? (
-            <span className="mobile-create-close">
-              <X size={19} />
-            </span>
-          ) : (
-            <Plus size={22} />
-          )}
+          <span className="mobile-nav-pill">
+            {mobileCreateOpen ? <X size={20} strokeWidth={2.4} /> : <Plus size={21} strokeWidth={2.1} />}
+          </span>
           <span>{mobileCreateOpen ? "Cerrar" : "Crear"}</span>
         </button>
       </nav>
@@ -246,36 +326,37 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="drawer-user-header">
-              <span className="mobile-avatar-btn lg">{userInitial}</span>
+              <span className="mobile-avatar-btn lg">
+                {settings?.spotifyUserImage ? (
+                  <img
+                    src={settings.spotifyUserImage}
+                    alt={settings.spotifyUserName || "Perfil"}
+                    className="mobile-avatar-img"
+                  />
+                ) : (
+                  userInitial
+                )}
+              </span>
               <div>
                 <strong>{settings?.spotifyUserName || "SpotMel"}</strong>
-                <span>
-                  {settings?.spotifyLoggedIn
-                    ? "Spotify OAuth activo"
-                    : "YouTube Music · Conecta Spotify en Config."}
-                </span>
+                <span>{settings?.offlineMode ? "Modo sin conexión" : "En línea"}</span>
               </div>
             </div>
 
             <div className="drawer-theme-box">
               <span>Estilo visual</span>
               <div className="drawer-theme-pills">
-                <button
-                  type="button"
-                  className="chip"
-                  aria-selected={themeStyle === "blue"}
-                  onClick={() => void useSpotMelStore.getState().setThemeStyle("blue")}
-                >
-                  <span className="theme-dot" data-style="blue" /> Azul
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  aria-selected={themeStyle === "pink"}
-                  onClick={() => void useSpotMelStore.getState().setThemeStyle("pink")}
-                >
-                  <span className="theme-dot" data-style="pink" /> Rosa
-                </button>
+                {DRAWER_THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="chip"
+                    aria-selected={themeStyle === t.id}
+                    onClick={() => void useSpotMelStore.getState().setThemeStyle(t.id)}
+                  >
+                    <span className="theme-dot" data-style={t.id} /> {t.label}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -296,19 +377,25 @@ export default function App() {
                   setRightPanel("jam");
                 }}
               >
-                <Radio size={20} /> Jam en red local
+                <Radio size={20} /> Jam
               </button>
               <button
                 type="button"
-                onClick={async () => {
-                  if (!settings) return;
-                  const next = !settings.offlineMode;
-                  const updated = await api.updateSettings({ offlineMode: next });
-                  useSpotMelStore.setState({ settings: updated });
-                  showToast(next ? "Modo offline activado" : "Modo en línea");
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setSkinDrawerOpen(true);
                 }}
               >
-                <CloudOff size={20} /> {settings?.offlineMode ? "Desactivar Offline" : "Activar Offline"}
+                <Layers size={20} /> Estilo de MP3
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  setSceneDrawerOpen(true);
+                }}
+              >
+                <Sparkles size={20} /> Atmósfera
               </button>
               <button
                 type="button"
@@ -317,7 +404,7 @@ export default function App() {
                   navigate({ page: "settings" });
                 }}
               >
-                <Settings size={20} /> Configuración y Spotify OAuth
+                <Settings size={20} /> Configuración
               </button>
             </nav>
           </aside>
@@ -366,7 +453,7 @@ export default function App() {
                 <Radio size={20} />
               </span>
               <div>
-                <strong>Jam en red local</strong>
+                <strong>Jam</strong>
                 <span>Escucha música sincronizada con otros dispositivos</span>
               </div>
             </button>
@@ -375,22 +462,24 @@ export default function App() {
               type="button"
               className="create-sheet-row"
               onClick={() => {
-                void toggleThemeStyle();
                 setMobileCreateOpen(false);
+                setSkinDrawerOpen(true);
               }}
             >
               <span className="create-sheet-icon">
-                <Palette size={20} />
+                <Layers size={20} />
               </span>
               <div>
-                <strong>Cambiar estilo a {themeStyle === "blue" ? "Rosa" : "Azul"}</strong>
-                <span>Alterna entre la paleta Azul y Rosa al instante</span>
+                <strong>Personalizar MP3</strong>
+                <span>Elige entre 8 estilos clásicos, retro y modernos</span>
               </div>
             </button>
           </div>
         </div>
       )}
 
+      <SceneDrawer />
+      <SkinDrawer />
       <Modals />
 
       {toast && (

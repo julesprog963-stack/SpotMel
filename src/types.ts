@@ -1,5 +1,14 @@
 export type MetadataProviderId = "spotify" | "ytmusic" | "local";
-export type ThemeStyle = "blue" | "pink";
+export type ThemeStyle = "blue" | "pink" | "emerald" | "amber" | "violet" | "silver";
+export type Mp3SkinId =
+  | "walkman"
+  | "atomic"
+  | "gameboy"
+  | "classic"
+  | "cyber"
+  | "cassette"
+  | "minimal"
+  | "titanium";
 export type ShuffleMode = "off" | "classic" | "fewer_repeats" | "smart_shuffle";
 export type RepeatMode = "off" | "context" | "track";
 export type PlaybackStatus = "stopped" | "loading" | "playing" | "paused" | "error";
@@ -160,6 +169,7 @@ export interface AppSettings {
   spotifyClientId: string;
   spotifyLoggedIn: boolean;
   spotifyUserName: string | null;
+  spotifyUserImage: string | null;
   audioQuality: string;
   downloadDir: string;
   localMusicDirs: string[];

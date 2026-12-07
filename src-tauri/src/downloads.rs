@@ -1,17 +1,29 @@
-use crate::db::{unix_now, Database};
+use crate::db::{unix_now, unix_now_ms, Database};
 use crate::models::{ArtistRef, DownloadEntry, MetadataProviderId, Track};
 use crate::resolver::AudioResolver;
 use futures_util::StreamExt;
 use reqwest::{Client, StatusCode};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Semaphore};
 
-const CHUNK_SIZE: u64 = 1024 * 1024; // 1 MB HTTP Range chunks (evita throttling de YouTube)
+const CHUNK_SIZE: u64 = 1024 * 1024; // 1 MB HTTP Range chunks
+const DL_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+
+#[derive(Default)]
+struct BatchProgress {
+    total: u32,
+    completed: u32,
+    failed: u32,
+    current_title: String,
+    current_track_progress: f32,
+}
 
 #[derive(Clone)]
 pub struct DownloadManager {
@@ -20,6 +32,9 @@ pub struct DownloadManager {
     dl_http: Client,
     semaphore: Arc<Semaphore>,
     active_keys: Arc<Mutex<HashSet<String>>>,
+    batch: Arc<Mutex<BatchProgress>>,
+    last_emit_ms: Arc<AtomicI64>,
+    last_notif_ms: Arc<AtomicI64>,
 }
 
 impl DownloadManager {
@@ -33,12 +48,115 @@ impl DownloadManager {
             db,
             resolver,
             dl_http,
-            semaphore: Arc::new(Semaphore::new(3)),
+            semaphore: Arc::new(Semaphore::new(2)),
             active_keys: Arc::new(Mutex::new(HashSet::new())),
+            batch: Arc::new(Mutex::new(BatchProgress::default())),
+            last_emit_ms: Arc::new(AtomicI64::new(0)),
+            last_notif_ms: Arc::new(AtomicI64::new(0)),
         }
     }
 
+    async fn push_android_notification(&self, force: bool) {
+        #[cfg(target_os = "android")]
+        {
+            let now = unix_now_ms() as i64;
+            let prev = self.last_notif_ms.load(Ordering::Relaxed);
+            if !force && now - prev < 850 {
+                return;
+            }
+            self.last_notif_ms.store(now, Ordering::Relaxed);
+
+            let active_len = self.active_keys.lock().await.len();
+            let mut b = self.batch.lock().await;
+            if active_len == 0 {
+                let done = b.completed;
+                *b = BatchProgress::default();
+                let _ = crate::audio::android::update_download_notification(false, done, done, "", 100);
+            } else {
+                let total = b.total.max(active_len as u32);
+                let finished = b.completed + b.failed;
+                let frac = ((finished as f32) + b.current_track_progress.clamp(0.0, 0.99)) / (total.max(1) as f32);
+                let pct = (frac * 100.0).round().clamp(0.0, 99.0) as u32;
+                let _ = crate::audio::android::update_download_notification(
+                    true,
+                    finished,
+                    total,
+                    &b.current_title,
+                    pct,
+                );
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = force;
+        }
+    }
+
+    pub async fn resume_interrupted(&self, app: AppHandle) {
+        let pending: Vec<Track> = self
+            .db
+            .list_downloads()
+            .into_iter()
+            .filter(|d| d.status == "waiting" || d.status == "downloading")
+            .map(|d| Track {
+                id: d.track_id,
+                provider: d.provider,
+                title: d.title,
+                artists: vec![ArtistRef {
+                    id: String::new(),
+                    name: d.artist,
+                }],
+                album: d.album.map(|name| crate::models::AlbumRef {
+                    id: String::new(),
+                    name,
+                    cover_url: d.cover_url.clone(),
+                }),
+                duration_ms: d.duration_ms,
+                cover_url: d.cover_url,
+                isrc: None,
+                explicit: false,
+                external_uri: None,
+                local_path: None,
+                yt_video_id: None,
+            })
+            .collect();
+        if !pending.is_empty() {
+            self.enqueue_many(app, pending).await;
+        }
+    }
+
+    fn emit_downloads(&self, app: &AppHandle, force: bool) {
+        let now = unix_now_ms() as i64;
+        let prev = self.last_emit_ms.load(Ordering::Relaxed);
+        if !force && now - prev < 750 {
+            return;
+        }
+        self.last_emit_ms.store(now, Ordering::Relaxed);
+        let _ = app.emit("downloads-updated", self.db.list_downloads());
+    }
+
     pub async fn enqueue_track(&self, app: AppHandle, track: Track) -> Result<(), String> {
+        let res = self.enqueue_internal(app, track, true, true).await;
+        self.push_android_notification(true).await;
+        res
+    }
+
+    pub async fn enqueue_many(&self, app: AppHandle, tracks: Vec<Track>) {
+        let is_bulk = tracks.len() > 2;
+        for track in tracks {
+            let _ = self.enqueue_internal(app.clone(), track, false, !is_bulk).await;
+        }
+        self.emit_downloads(&app, true);
+        self.push_android_notification(true).await;
+    }
+
+    async fn enqueue_internal(
+        &self,
+        app: AppHandle,
+        track: Track,
+        emit_now: bool,
+        notify_errors: bool,
+    ) -> Result<(), String> {
         let track_key = track.key();
         if self.db.get_completed_download_path(&track_key).is_some() {
             return Ok(());
@@ -47,6 +165,13 @@ impl DownloadManager {
             let mut active = self.active_keys.lock().await;
             if !active.insert(track_key.clone()) {
                 return Ok(());
+            }
+        }
+        {
+            let mut b = self.batch.lock().await;
+            b.total += 1;
+            if b.current_title.is_empty() {
+                b.current_title = track.title.clone();
             }
         }
 
@@ -70,37 +195,70 @@ impl DownloadManager {
             album: track.album.as_ref().map(|a| a.name.clone()),
             cover_url: track.cover_url.clone(),
             duration_ms: track.duration_ms,
-            file_path: download_dir.join(format!("{safe_name}.webm")).to_string_lossy().to_string(),
-            format: "webm".to_string(),
+            file_path: download_dir
+                .join(format!("{safe_name}.m4a"))
+                .to_string_lossy()
+                .to_string(),
+            format: "m4a".to_string(),
             file_size: 0,
             status: "waiting".to_string(),
             progress: 0.0,
             created_at: unix_now(),
         };
         self.db.upsert_download(&entry)?;
-        let _ = app.emit("downloads-updated", self.db.list_downloads());
+        if emit_now {
+            self.emit_downloads(&app, true);
+        }
 
         let mgr = self.clone();
         tokio::spawn(async move {
             let _permit = mgr.semaphore.acquire().await;
-            let res = mgr.execute_download(&app, &track, &mut entry, &download_dir, &safe_name).await;
-            if let Err(err) = res {
-                entry.status = format!("failed: {err}");
-                let _ = mgr.db.upsert_download(&entry);
-                let _ = app.emit("downloads-updated", mgr.db.list_downloads());
-                let _ = app.emit("download-error", format!("{}: {err}", track.title));
+            {
+                let mut b = mgr.batch.lock().await;
+                b.current_title = track.title.clone();
+                b.current_track_progress = 0.02;
             }
-            let mut active = mgr.active_keys.lock().await;
-            active.remove(&track_key);
+            mgr.push_android_notification(true).await;
+
+            let mut res = mgr
+                .execute_download(&app, &track, &mut entry, &download_dir, &safe_name)
+                .await;
+            // Retry once on transient network/background hiccups
+            if res.is_err() {
+                tokio::time::sleep(Duration::from_millis(1400)).await;
+                res = mgr
+                    .execute_download(&app, &track, &mut entry, &download_dir, &safe_name)
+                    .await;
+            }
+
+            if let Err(err) = res {
+                entry.status = "failed".to_string();
+                let _ = mgr.db.upsert_download(&entry);
+                mgr.emit_downloads(&app, false);
+                {
+                    let mut b = mgr.batch.lock().await;
+                    b.failed += 1;
+                    b.current_track_progress = 0.0;
+                }
+                if notify_errors {
+                    let _ = app.emit(
+                        "download-error",
+                        format!("No se pudo descargar \"{}\": {err}", track.title),
+                    );
+                }
+            } else {
+                let mut b = mgr.batch.lock().await;
+                b.completed += 1;
+                b.current_track_progress = 0.0;
+            }
+            {
+                let mut active = mgr.active_keys.lock().await;
+                active.remove(&track_key);
+            }
+            mgr.push_android_notification(true).await;
         });
 
         Ok(())
-    }
-
-    pub async fn enqueue_many(&self, app: AppHandle, tracks: Vec<Track>) {
-        for track in tracks {
-            let _ = self.enqueue_track(app.clone(), track).await;
-        }
     }
 
     async fn execute_download(
@@ -117,7 +275,7 @@ impl DownloadManager {
                 entry.status = "completed".to_string();
                 entry.progress = 1.0;
                 self.db.upsert_download(entry)?;
-                let _ = app.emit("downloads-updated", self.db.list_downloads());
+                self.emit_downloads(app, true);
                 return Ok(());
             }
         }
@@ -125,59 +283,163 @@ impl DownloadManager {
         entry.status = "downloading".to_string();
         entry.progress = 0.02;
         self.db.upsert_download(entry)?;
-        let _ = app.emit("downloads-updated", self.db.list_downloads());
+        self.emit_downloads(app, false);
 
         let matched = self.resolver.resolve_match(track).await?;
         let settings = self.db.load_app_settings();
-        let (stream_url, ext) = self
-            .resolver
-            .extract_stream_url(&matched.video_id, &settings.audio_quality)
-            .await?;
 
-        if !stream_url.starts_with("http") {
-            return Err("No se obtuvo una URL HTTP descargable.".to_string());
-        }
-
-        let final_path = download_dir.join(format!("{safe_name}.{ext}"));
-        let part_path = download_dir.join(format!("{safe_name}.{ext}.part"));
-        entry.format = ext;
-        entry.file_path = final_path.to_string_lossy().to_string();
-
-        let mut file = tokio::fs::File::create(&part_path)
-            .await
-            .map_err(|e| format!("No se pudo escribir archivo local: {e}"))?;
-
-        let downloaded = self
-            .download_with_ranges(app, entry, &stream_url, &mut file)
-            .await;
-
-        let downloaded = match downloaded {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                drop(file);
-                let _ = tokio::fs::remove_file(&part_path).await;
-                return Err(err);
-            }
+        // Build candidate video IDs: primary match first, then fallback search if 403/failed
+        let mut video_ids = vec![matched.video_id.clone()];
+        let qualities: Vec<&str> = match settings.audio_quality.as_str() {
+            "best" => vec!["best", "high", "medium"],
+            "high" => vec!["high", "medium", "best"],
+            _ => vec!["medium", "high"],
         };
 
-        file.flush().await.map_err(|e| e.to_string())?;
-        drop(file);
+        let mut last_err = "No se pudo descargar el audio.".to_string();
+        let mut alt_loaded = false;
 
-        if downloaded < 1024 {
-            let _ = tokio::fs::remove_file(&part_path).await;
-            return Err("Archivo descargado incompleto o vacío.".to_string());
+        let mut idx = 0usize;
+        while idx < video_ids.len() {
+            let vid = video_ids[idx].clone();
+            idx += 1;
+
+            for qual in &qualities {
+                let Ok((stream_url, ext)) = self.resolver.extract_stream_url(&vid, qual).await else {
+                    continue;
+                };
+                if !stream_url.starts_with("http") {
+                    continue;
+                }
+                let final_path = download_dir.join(format!("{safe_name}.{ext}"));
+                let part_path = download_dir.join(format!("{safe_name}.{ext}.part"));
+                entry.format = ext.clone();
+                entry.file_path = final_path.to_string_lossy().to_string();
+
+                let attempt_res = self
+                    .try_download_stream(app, entry, &stream_url, &part_path)
+                    .await;
+
+                match attempt_res {
+                    Ok(bytes) if bytes >= 1024 => {
+                        tokio::fs::rename(&part_path, &final_path)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        entry.file_size = bytes;
+                        entry.progress = 1.0;
+                        entry.status = "completed".to_string();
+                        self.db.upsert_download(entry)?;
+                        self.emit_downloads(app, true);
+                        return Ok(());
+                    }
+                    Ok(_) => {
+                        let _ = tokio::fs::remove_file(&part_path).await;
+                        last_err = "Archivo incompleto.".to_string();
+                    }
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&part_path).await;
+                        last_err = e;
+                    }
+                }
+            }
+
+            if !alt_loaded {
+                alt_loaded = true;
+                if let Ok(cands) = self.resolver.search_candidates(track).await {
+                    for c in cands.into_iter().take(2) {
+                        if !video_ids.contains(&c.video_id) {
+                            video_ids.push(c.video_id);
+                        }
+                    }
+                }
+            }
         }
 
-        tokio::fs::rename(&part_path, &final_path)
-            .await
-            .map_err(|e| e.to_string())?;
+        Err(last_err)
+    }
 
-        entry.file_size = downloaded;
-        entry.progress = 1.0;
-        entry.status = "completed".to_string();
-        self.db.upsert_download(entry)?;
-        let _ = app.emit("downloads-updated", self.db.list_downloads());
-        Ok(())
+    async fn try_download_stream(
+        &self,
+        app: &AppHandle,
+        entry: &mut DownloadEntry,
+        stream_url: &str,
+        part_path: &Path,
+    ) -> Result<u64, String> {
+        // First try Range chunked download; if 403 Forbidden, immediately fall back to direct GET
+        let mut file = tokio::fs::File::create(part_path)
+            .await
+            .map_err(|e| format!("Error creando archivo: {e}"))?;
+
+        match self
+            .download_with_ranges(app, entry, stream_url, &mut file)
+            .await
+        {
+            Ok(bytes) => {
+                file.flush().await.map_err(|e| e.to_string())?;
+                Ok(bytes)
+            }
+            Err(err) if err.contains("403") => {
+                drop(file);
+                let _ = tokio::fs::remove_file(part_path).await;
+                let mut file2 = tokio::fs::File::create(part_path)
+                    .await
+                    .map_err(|e| format!("Error creando archivo: {e}"))?;
+                let bytes = self
+                    .download_direct(app, entry, stream_url, &mut file2)
+                    .await?;
+                file2.flush().await.map_err(|e| e.to_string())?;
+                Ok(bytes)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn download_direct(
+        &self,
+        app: &AppHandle,
+        entry: &mut DownloadEntry,
+        stream_url: &str,
+        file: &mut tokio::fs::File,
+    ) -> Result<u64, String> {
+        let resp = self
+            .dl_http
+            .get(stream_url)
+            .header("User-Agent", DL_UA)
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .send()
+            .await
+            .map_err(|e| format!("Error de red descargando: {e}"))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {} al descargar audio", resp.status()));
+        }
+
+        let total_len = resp.content_length().unwrap_or(0);
+        let mut downloaded = 0u64;
+        let mut last_emitted = 0.0f32;
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|e| format!("Error leyendo flujo: {e}"))?;
+            file.write_all(&bytes).await.map_err(|e| e.to_string())?;
+            downloaded += bytes.len() as u64;
+            if total_len > 0 {
+                let p = (downloaded as f32 / total_len as f32).clamp(0.0, 0.99);
+                if p - last_emitted >= 0.12 {
+                    last_emitted = p;
+                    entry.progress = p;
+                    entry.file_size = downloaded;
+                    let _ = self.db.upsert_download(entry);
+                    self.emit_downloads(app, false);
+                    {
+                        let mut b = self.batch.lock().await;
+                        b.current_track_progress = p;
+                    }
+                    self.push_android_notification(false).await;
+                }
+            }
+        }
+        Ok(downloaded)
     }
 
     async fn download_with_ranges(
@@ -204,28 +466,27 @@ impl DownloadManager {
                 let res = self
                     .dl_http
                     .get(stream_url)
-                    .header(
-                        "User-Agent",
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                    )
+                    .header("User-Agent", DL_UA)
+                    .header("Origin", "https://www.youtube.com")
+                    .header("Referer", "https://www.youtube.com/")
                     .header("Range", &range_header)
                     .send()
                     .await;
                 match res {
-                    Ok(r) if r.status().is_success() || r.status() == StatusCode::PARTIAL_CONTENT => {
+                    Ok(r)
+                        if r.status().is_success() || r.status() == StatusCode::PARTIAL_CONTENT =>
+                    {
                         break r;
                     }
-                    Ok(r) if attempt < 3 && r.status().is_server_error() => {
+                    Ok(r) if attempt < 2 && r.status().is_server_error() => {
                         tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
                     }
                     Ok(r) => {
                         return Err(format!("HTTP {} al descargar audio", r.status()));
                     }
-                    Err(e) if attempt < 3 => {
+                    Err(e) if attempt < 2 => {
+                        let _ = e;
                         tokio::time::sleep(Duration::from_millis(400 * attempt as u64)).await;
-                        if attempt == 2 {
-                            let _ = e;
-                        }
                     }
                     Err(e) => {
                         return Err(format!("Error de red descargando: {e}"));
@@ -261,12 +522,12 @@ impl DownloadManager {
                 if let Some(total) = total_size {
                     if total > 0 {
                         let p = (downloaded as f32 / total as f32).clamp(0.0, 0.99);
-                        if p - last_emitted >= 0.05 {
+                        if p - last_emitted >= 0.12 {
                             last_emitted = p;
                             entry.progress = p;
                             entry.file_size = downloaded;
                             let _ = self.db.upsert_download(entry);
-                            let _ = app.emit("downloads-updated", self.db.list_downloads());
+                            self.emit_downloads(app, false);
                         }
                     }
                     if downloaded >= total {
@@ -276,7 +537,6 @@ impl DownloadManager {
                     break;
                 }
             } else {
-                // Servidor devolvió 200 OK completo (sin Range)
                 let total_len = resp.content_length().unwrap_or(0);
                 let mut stream = resp.bytes_stream();
                 while let Some(chunk) = stream.next().await {
@@ -285,12 +545,12 @@ impl DownloadManager {
                     downloaded += bytes.len() as u64;
                     if total_len > 0 {
                         let p = (downloaded as f32 / total_len as f32).clamp(0.0, 0.99);
-                        if p - last_emitted >= 0.05 {
+                        if p - last_emitted >= 0.12 {
                             last_emitted = p;
                             entry.progress = p;
                             entry.file_size = downloaded;
                             let _ = self.db.upsert_download(entry);
-                            let _ = app.emit("downloads-updated", self.db.list_downloads());
+                            self.emit_downloads(app, false);
                         }
                     }
                 }

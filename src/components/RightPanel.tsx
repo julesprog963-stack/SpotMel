@@ -517,8 +517,8 @@ export function RightPanel() {
           <div className="jam-hero">
             <Radio size={24} />
             <div>
-              <h3>Jam en red local</h3>
-              <p>Comparte la cola en tiempo real por Wi‑Fi o LAN con tu teléfono u otra PC.</p>
+              <h3>Jam</h3>
+              <p>Comparte la cola y escucha sincronizado en tiempo real con otros dispositivos.</p>
             </div>
           </div>
 
@@ -546,7 +546,7 @@ export function RightPanel() {
               <div className="divider-label">o únete a una sesión</div>
 
               <label className="field">
-                <span>Dirección de la Jam (LAN)</span>
+                <span>Enlace de la Jam</span>
                 <input
                   type="url"
                   value={joinUrl}

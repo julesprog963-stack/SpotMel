@@ -17,29 +17,109 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { api, trackKey } from "../api";
+import spotmelLogo from "../assets/spotmel-logo.png";
 import { useSpotMelStore, type LibraryFilter } from "../store/useSpotMelStore";
 import type { AlbumSummary, PlaylistSummary, Track } from "../types";
+import { PIXEL_SCENE_ASSETS, type ConcretePixelScene } from "./hardware/PixelArtBackdrop";
 import { TrackList } from "./TrackList";
 import { SettingsView } from "./SettingsView";
 
-const BROWSE_CATEGORIES = [
-  { label: "Pop Hits", query: "pop hits", bg: "linear-gradient(135deg, #2563eb, #1e3a8a)" },
-  { label: "Regional Mexicano", query: "regional mexicano corridos", bg: "linear-gradient(135deg, #0d9488, #115e59)" },
-  { label: "Urbano y Reggaetón", query: "reggaeton urbano latino", bg: "linear-gradient(135deg, #db2777, #831843)" },
-  { label: "Indie en Español", query: "indie rock en espanol", bg: "linear-gradient(135deg, #7c3aed, #4c1d95)" },
-  { label: "Rock Clásico", query: "rock en espanol clasicos", bg: "linear-gradient(135deg, #d97706, #78350f)" },
-  { label: "Electrónica", query: "electronic dance hits", bg: "linear-gradient(135deg, #0284c7, #0c4a6e)" },
-  { label: "Hip-Hop & Rap", query: "hip hop rap", bg: "linear-gradient(135deg, #dc2626, #7f1d1d)" },
-  { label: "Románticas", query: "baladas romanticas", bg: "linear-gradient(135deg, #be185d, #4c0519)" },
+const BROWSE_CATEGORIES: {
+  label: string;
+  tag: string;
+  query: string;
+  scene: ConcretePixelScene;
+  tint: string;
+}[] = [
+  { label: "Pop Hits", tag: "ÉXITOS", query: "pop hits", scene: "rooftop", tint: "rgba(37, 99, 235, 0.56)" },
+  { label: "Regional Mexicano", tag: "CORRIDOS", query: "regional mexicano corridos", scene: "mountains", tint: "rgba(13, 148, 136, 0.56)" },
+  { label: "Urbano y Reggaetón", tag: "PERREO", query: "reggaeton urbano latino", scene: "rain", tint: "rgba(219, 39, 119, 0.54)" },
+  { label: "Indie en Español", tag: "ALTERNATIVO", query: "indie rock en espanol", scene: "station", tint: "rgba(124, 58, 237, 0.56)" },
+  { label: "Rock Clásico", tag: "LEYENDAS", query: "rock en espanol clasicos", scene: "lighthouse", tint: "rgba(180, 83, 9, 0.56)" },
+  { label: "Electrónica", tag: "CLUB & CHILL", query: "electronic dance hits", scene: "lake", tint: "rgba(2, 132, 199, 0.56)" },
+  { label: "Hip-Hop & Rap", tag: "BARRAS", query: "hip hop rap", scene: "rooftop", tint: "rgba(185, 28, 28, 0.56)" },
+  { label: "Románticas", tag: "BALADAS", query: "baladas romanticas", scene: "rain", tint: "rgba(157, 23, 77, 0.56)" },
 ];
+
+function SpotMelLoader({ label }: { label: string }) {
+  return (
+    <div className="spotmel-loader" role="status" aria-live="polite">
+      <div className="spotmel-loader-ring">
+        <img src={spotmelLogo} alt="SpotMel" className="spotmel-loader-logo" />
+      </div>
+      <p className="spotmel-loader-text">{label}</p>
+    </div>
+  );
+}
+
+function DownloadRingButton({
+  isSynced,
+  isDownloading,
+  progress,
+  allDone,
+  title,
+  onClick,
+}: {
+  isSynced: boolean;
+  isDownloading: boolean;
+  progress: number;
+  allDone: boolean;
+  title: string;
+  onClick: () => void;
+}) {
+  const r = 17;
+  const circ = 2 * Math.PI * r;
+  const clamped = Math.max(0.04, Math.min(1, progress));
+  const dashOffset = circ * (1 - clamped);
+
+  return (
+    <button
+      type="button"
+      className="download-circle-btn"
+      data-active={allDone || (isSynced && !isDownloading)}
+      data-downloading={isDownloading}
+      aria-pressed={isSynced}
+      title={title}
+      onClick={onClick}
+    >
+      {isDownloading && (
+        <svg className="dl-ring-svg" viewBox="0 0 40 40" aria-hidden="true">
+          <circle className="dl-ring-track" cx="20" cy="20" r={r} />
+          <circle
+            className="dl-ring-arc"
+            cx="20"
+            cy="20"
+            r={r}
+            strokeDasharray={circ}
+            strokeDashoffset={dashOffset}
+          />
+        </svg>
+      )}
+      {allDone ? (
+        <CheckCircle2 size={21} />
+      ) : (
+        <ArrowDown size={19} className={isDownloading ? "dl-arrow-pulse" : ""} />
+      )}
+    </button>
+  );
+}
+
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Buenos días";
+  if (hour < 19) return "Buenas tardes";
+  return "Buenas noches";
+}
 
 function MobileAvatarButton() {
   const { settings, setMobileDrawerOpen } = useSpotMelStore();
   const initial = (settings?.spotifyUserName || "S").slice(0, 1).toUpperCase();
+  const avatarUrl = settings?.spotifyUserImage;
   return (
     <button
       type="button"
@@ -47,7 +127,11 @@ function MobileAvatarButton() {
       aria-label="Abrir menú de perfil y estilos"
       onClick={() => setMobileDrawerOpen(true)}
     >
-      {initial}
+      {avatarUrl ? (
+        <img src={avatarUrl} alt={settings?.spotifyUserName || "Perfil"} className="mobile-avatar-img" />
+      ) : (
+        initial
+      )}
     </button>
   );
 }
@@ -74,7 +158,6 @@ export function MainView() {
     activeArtist,
     detailLoading,
     settings,
-    switchProvider,
     player,
     navigate,
     setPlayerState,
@@ -88,14 +171,14 @@ export function MainView() {
     libraryViewMode,
     setLibraryViewMode,
     openCreatePlaylist,
-    themeStyle,
+    setSceneDrawerOpen,
     toggleThemeStyle,
     networkOffline,
     showToast,
   } = useSpotMelStore();
 
   const view = history[historyIndex] ?? { page: "home" };
-  const [homeChip, setHomeChip] = useState<"all" | "music">("all");
+  const [homeChip, setHomeChip] = useState<"all" | "music" | "playlists">("all");
   const [searchTab, setSearchTab] = useState<"all" | "tracks" | "albums" | "artists" | "playlists">("all");
   const [searchInput, setSearchInput] = useState(searchQuery);
   const [likedScope, setLikedScope] = useState<"all" | "downloaded">("all");
@@ -104,7 +187,6 @@ export function MainView() {
   const [lyrics, setLyrics] = useState<{ synced: boolean; lines: { timeMs: number | null; text: string }[]; plain: string | null } | null>(null);
 
   const currentTrack = player?.currentTrack ?? null;
-  const provider = settings?.metadataProvider ?? "ytmusic";
 
   useEffect(() => {
     setFilterText("");
@@ -173,13 +255,45 @@ export function MainView() {
       if (homeChip === "music") {
         return sec.items.some((it) => it.kind === "track" || it.kind === "album");
       }
+      if (homeChip === "playlists") {
+        return sec.items.some((it) => it.kind === "playlist");
+      }
       return true;
     });
+
+    const greeting = getTimeGreeting();
 
     return (
       <div className="view-stack home-view">
         <header className="mobile-home-header">
-          <MobileAvatarButton />
+          <div className="mobile-home-top">
+            <div className="mobile-header-left">
+              <MobileAvatarButton />
+              <div className="mobile-greeting-col">
+                <h1>{greeting}</h1>
+              </div>
+            </div>
+            <div className="mobile-header-actions">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Cambiar paisaje pixel art"
+                onClick={() => setSceneDrawerOpen(true)}
+              >
+                <Sparkles size={17} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Actualizar inicio"
+                onClick={() => void refreshHome()}
+                disabled={homeLoading}
+              >
+                <RefreshCw size={17} className={homeLoading ? "spin" : ""} />
+              </button>
+            </div>
+          </div>
+
           <div className="chip-scroll-row" role="tablist" aria-label="Filtros de inicio">
             <button
               type="button"
@@ -201,35 +315,19 @@ export function MainView() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={homeChip === "playlists"}
               className="chip"
-              onClick={() => {
-                if (provider === "ytmusic" && !settings?.spotifyLoggedIn) {
-                  showToast("Inicia sesión con Spotify OAuth en Configuración");
-                  navigate({ page: "settings" });
-                } else {
-                  void switchProvider(provider === "ytmusic" ? "spotify" : "ytmusic");
-                }
-              }}
+              onClick={() => setHomeChip("playlists")}
             >
-              {provider === "spotify" ? "Spotify" : "YT Music"}
-            </button>
-            <button
-              type="button"
-              className="chip"
-              onClick={() => void toggleThemeStyle()}
-            >
-              <span className="theme-dot" data-style={themeStyle} aria-hidden="true" />
-              {themeStyle === "blue" ? "Azul" : "Rosa"}
+              Playlists
             </button>
           </div>
         </header>
 
         <section className="hero-banner hide-mobile">
           <div>
-            <h1>Buenas tardes</h1>
-            <p className="muted-text">
-              Catálogo {provider === "spotify" ? "Spotify OAuth" : "YouTube Music"} · Audio YouTube
-            </p>
+            <h1>{greeting}</h1>
           </div>
           <button
             type="button"
@@ -540,16 +638,26 @@ export function MainView() {
                     key={cat.label}
                     type="button"
                     className="explore-tile"
-                    style={{ background: cat.bg }}
                     onClick={() => {
                       setSearchInput(cat.query);
                       void runSearch(cat.query);
                     }}
                   >
+                    <img
+                      src={PIXEL_SCENE_ASSETS[cat.scene]}
+                      alt=""
+                      className="explore-tile-bg"
+                      loading="lazy"
+                    />
+                    <span
+                      className="explore-tile-scrim"
+                      style={{
+                        background: `linear-gradient(160deg, ${cat.tint} 0%, rgba(8, 9, 12, 0.88) 100%)`,
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span className="explore-tag">{cat.tag}</span>
                     <strong>{cat.label}</strong>
-                    <span className="explore-disc" aria-hidden="true">
-                      <Disc3 size={34} />
-                    </span>
                   </button>
                 ))}
               </div>
@@ -578,9 +686,7 @@ export function MainView() {
             </div>
 
             {searchLoading ? (
-              <div className="dialog-loading">
-                <span className="spinner-xs" /> Buscando música...
-              </div>
+              <SpotMelLoader label="Buscando música..." />
             ) : !searchResult ? null : (
               <>
                 {(searchTab === "all" || searchTab === "tracks") && searchResult.tracks.length > 0 && (
@@ -824,7 +930,7 @@ export function MainView() {
               <span className="spotify-lib-meta">
                 <strong>{pl.name}</strong>
                 <span>
-                  Playlist · {pl.isLocal ? "Local" : pl.provider === "spotify" ? "Spotify" : "YTM"}
+                  Playlist{pl.isLocal ? " · Local" : ""}
                   {pl.trackCount != null ? ` · ${pl.trackCount} canciones` : ""}
                 </span>
               </span>
@@ -870,6 +976,14 @@ export function MainView() {
         .includes(filterText.toLowerCase()),
     );
     const likedDownloadedCount = likedTracks.filter((t) => downloadedKeys.has(trackKey(t))).length;
+    const likedActiveCount = downloads.filter(
+      (d) => d.status === "downloading" || d.status === "waiting",
+    ).length;
+    const likedProgress =
+      likedTracks.length > 0 ? likedDownloadedCount / likedTracks.length : 0;
+    const likedAllDone =
+      isSynced && likedTracks.length > 0 && likedDownloadedCount >= likedTracks.length && likedActiveCount === 0;
+    const likedDownloading = likedActiveCount > 0;
 
     return (
       <div className="view-stack">
@@ -898,12 +1012,18 @@ export function MainView() {
 
         <div className="collection-action-bar">
           <div className="collection-action-left">
-            <button
-              type="button"
-              className="download-circle-btn"
-              data-active={isSynced}
-              aria-pressed={isSynced}
-              title={isSynced ? "Sincronizada offline" : "Descargar Tus Me Gusta"}
+            <DownloadRingButton
+              isSynced={isSynced}
+              isDownloading={likedDownloading}
+              progress={likedProgress}
+              allDone={likedAllDone}
+              title={
+                likedDownloading
+                  ? `Descargando (${Math.round(likedProgress * 100)}%)`
+                  : likedAllDone
+                    ? "Descargada offline"
+                    : "Descargar Tus Me Gusta"
+              }
               onClick={() =>
                 void api.toggleCollectionSync("liked", !isSynced, likedTracks).then(async () => {
                   await refreshDownloads();
@@ -914,9 +1034,7 @@ export function MainView() {
                   );
                 })
               }
-            >
-              {isSynced ? <CheckCircle2 size={21} /> : <ArrowDown size={20} />}
-            </button>
+            />
 
             <button
               type="button"
@@ -989,15 +1107,19 @@ export function MainView() {
      =========================================================== */
   if (view.page === "playlist") {
     if (detailLoading || !activePlaylist) {
-      return (
-        <div className="dialog-loading">
-          <span className="spinner-xs" /> Cargando playlist...
-        </div>
-      );
+      return <SpotMelLoader label="Cargando playlist..." />;
     }
     const { summary, tracks } = activePlaylist;
     const colKey = `playlist:${summary.provider}:${summary.id}`;
     const isSynced = syncedCollections.includes(colKey);
+    const dlByKey = new Map(downloads.map((d) => [d.trackKey, d]));
+    const plCompleted = tracks.filter((t) => dlByKey.get(trackKey(t))?.status === "completed").length;
+    const plActive = tracks.some((t) => {
+      const st = dlByKey.get(trackKey(t))?.status;
+      return st === "downloading" || st === "waiting";
+    });
+    const plProgress = tracks.length > 0 ? plCompleted / tracks.length : 0;
+    const plAllDone = isSynced && tracks.length > 0 && plCompleted >= tracks.length && !plActive;
     const filtered = tracks.filter((t) =>
       `${t.title} ${t.artists.map((a) => a.name).join(" ")}`.toLowerCase().includes(filterText.toLowerCase()),
     );
@@ -1028,20 +1150,25 @@ export function MainView() {
 
         <div className="collection-action-bar">
           <div className="collection-action-left">
-            <button
-              type="button"
-              className="download-circle-btn"
-              data-active={isSynced}
-              title={isSynced ? "Descarga offline activa" : "Descargar playlist"}
+            <DownloadRingButton
+              isSynced={isSynced}
+              isDownloading={plActive}
+              progress={plProgress}
+              allDone={plAllDone}
+              title={
+                plActive
+                  ? `Descargando (${Math.round(plProgress * 100)}%)`
+                  : plAllDone
+                    ? "Descarga offline activa"
+                    : "Descargar playlist"
+              }
               onClick={() =>
                 void api.toggleCollectionSync(colKey, !isSynced, tracks).then(async () => {
                   await refreshDownloads();
                   showToast(!isSynced ? "Descargando playlist" : "Descarga desactivada");
                 })
               }
-            >
-              {isSynced ? <CheckCircle2 size={21} /> : <ArrowDown size={20} />}
-            </button>
+            />
 
             <button
               type="button"
@@ -1104,11 +1231,7 @@ export function MainView() {
      =========================================================== */
   if (view.page === "album") {
     if (detailLoading || !activeAlbum) {
-      return (
-        <div className="dialog-loading">
-          <span className="spinner-xs" /> Cargando álbum...
-        </div>
-      );
+      return <SpotMelLoader label="Cargando álbum..." />;
     }
     const { summary, tracks } = activeAlbum;
     return (
@@ -1176,11 +1299,7 @@ export function MainView() {
 
   if (view.page === "artist") {
     if (detailLoading || !activeArtist) {
-      return (
-        <div className="dialog-loading">
-          <span className="spinner-xs" /> Cargando artista...
-        </div>
-      );
+      return <SpotMelLoader label="Cargando artista..." />;
     }
     const { summary, topTracks, albums } = activeArtist;
     return (

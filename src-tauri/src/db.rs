@@ -161,14 +161,21 @@ impl Database {
             })
             .unwrap_or_default();
         let spotify_logged_in = self
-            .get_setting("spotify_refresh_token")
-            .map(|t| !t.is_empty())
+            .get_setting("spotify_sp_dc")
+            .map(|t| !t.trim().is_empty())
             .unwrap_or(false)
+            || self
+                .get_setting("spotify_refresh_token")
+                .map(|t| !t.is_empty())
+                .unwrap_or(false)
             || self
                 .get_setting("spotify_access_token")
                 .map(|t| !t.is_empty())
                 .unwrap_or(false);
         let spotify_user_name = self.get_setting("spotify_user_name");
+        let spotify_user_image = self
+            .get_setting("spotify_user_image")
+            .filter(|s| !s.trim().is_empty());
         let audio_quality = self
             .get_setting("audio_quality")
             .unwrap_or_else(|| "high".to_string());
@@ -223,6 +230,10 @@ impl Database {
             .unwrap_or_else(|| vec![0.0; 10]);
         let theme_style = match self.get_setting("theme_style").as_deref() {
             Some("pink") => "pink".to_string(),
+            Some("emerald") => "emerald".to_string(),
+            Some("amber") => "amber".to_string(),
+            Some("violet") => "violet".to_string(),
+            Some("silver") => "silver".to_string(),
             _ => "blue".to_string(),
         };
 
@@ -231,6 +242,7 @@ impl Database {
             spotify_client_id,
             spotify_logged_in,
             spotify_user_name,
+            spotify_user_image,
             audio_quality,
             download_dir,
             local_music_dirs,

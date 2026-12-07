@@ -39,7 +39,7 @@ export function Modals() {
     if (!dlg) return;
     if (createPlaylistModal.open && !dlg.open) {
       setPlaylistName("");
-      setUseSpotify(Boolean(settings?.spotifyLoggedIn && settings.metadataProvider === "spotify"));
+      setUseSpotify(Boolean(settings?.spotifyLoggedIn));
       dlg.showModal();
     } else if (!createPlaylistModal.open && dlg.open) {
       dlg.close();
@@ -174,9 +174,10 @@ export function Modals() {
 
           {settings?.spotifyLoggedIn && (
             <label className="toggle-row">
-              <span>Crear también en mi cuenta de Spotify</span>
+              <span>Sincronizar con mi cuenta</span>
               <input
                 type="checkbox"
+                className="spotmel-switch"
                 checked={useSpotify}
                 onChange={(e) => setUseSpotify(e.target.checked)}
               />

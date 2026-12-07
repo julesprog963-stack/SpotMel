@@ -80,6 +80,13 @@ pub fn run() {
                 }
             }
 
+            let downloads_resume = downloads.clone();
+            let app_handle_resume = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                downloads_resume.resume_interrupted(app_handle_resume).await;
+            });
+
             app.manage(AppServices {
                 db,
                 http,
@@ -97,6 +104,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::start_spotify_login,
+            commands::complete_spotify_cookie,
             commands::complete_spotify_callback,
             commands::logout_spotify,
             commands::get_home_feed,

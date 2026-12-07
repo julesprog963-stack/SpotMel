@@ -56,6 +56,7 @@ struct InnerState {
     last_removed_rec: Option<(usize, QueueItem)>,
     sleep_until_ms: Option<u64>,
     sleep_after_track: bool,
+    playback_gen: u64,
 }
 
 #[derive(Clone)]
@@ -106,6 +107,7 @@ impl PlayerCoordinator {
             last_removed_rec: None,
             sleep_until_ms: None,
             sleep_after_track: false,
+            playback_gen: 0,
         };
 
         if let Some(raw) = db.load_queue_state() {
@@ -1069,18 +1071,33 @@ impl PlayerCoordinator {
 
     async fn start_track_playback(&self, track: Track) -> Result<(), String> {
         let key = track.key();
-        {
+        let my_gen = {
             let mut st = self.inner.lock().await;
+            st.playback_gen = st.playback_gen.wrapping_add(1);
             st.status = PlaybackStatus::Loading;
             st.position_ms = 0;
             st.duration_ms = track.duration_ms;
             st.error = None;
-        }
+            st.playback_gen
+        };
+        // Emit immediately so title, artist, cover art & queue counter update in 0ms!
         self.emit_state().await;
         self.db.record_play(&key);
 
+        let coord = self.clone();
+        tauri::async_runtime::spawn(async move {
+            coord.finish_track_playback(track, my_gen).await;
+        });
+        Ok(())
+    }
+
+    async fn finish_track_playback(&self, track: Track, my_gen: u64) {
+        let key = track.key();
         let prefetched_url = {
             let mut st = self.inner.lock().await;
+            if st.playback_gen != my_gen {
+                return;
+            }
             match st.prefetched.take() {
                 Some((k, u)) if k == key => Some(u),
                 _ => None,
@@ -1093,6 +1110,11 @@ impl PlayerCoordinator {
             self.resolve_playable_target(&track).await
         };
 
+        // Bail out cleanly if user already skipped to another track while resolving
+        if self.inner.lock().await.playback_gen != my_gen {
+            return;
+        }
+
         match resolved {
             Ok((target, match_cand)) => {
                 let settings = self.db.load_app_settings();
@@ -1100,7 +1122,17 @@ impl PlayerCoordinator {
                     let cur_vol = self.inner.lock().await.volume;
                     let _ = self.audio.set_volume((cur_vol / 3).max(5)).await;
                 }
-                self.audio.load_track(&target, &track).await?;
+                if let Err(err) = self.audio.load_track(&target, &track).await {
+                    let mut st = self.inner.lock().await;
+                    if st.playback_gen != my_gen {
+                        return;
+                    }
+                    st.status = PlaybackStatus::Error;
+                    st.error = Some(err);
+                    drop(st);
+                    self.emit_state().await;
+                    return;
+                }
                 if settings.crossfade_secs > 0 {
                     let cur_vol = self.inner.lock().await.volume;
                     let audio = self.audio.clone();
@@ -1108,7 +1140,8 @@ impl PlayerCoordinator {
                     tauri::async_runtime::spawn(async move {
                         let steps = 5;
                         for i in 1..=steps {
-                            tokio::time::sleep(std::time::Duration::from_millis(fade_ms / steps)).await;
+                            tokio::time::sleep(std::time::Duration::from_millis(fade_ms / steps))
+                                .await;
                             let v = ((cur_vol as f32) * (0.35 + 0.65 * (i as f32 / steps as f32)))
                                 .round() as u8;
                             let _ = audio.set_volume(v.min(100)).await;
@@ -1117,20 +1150,24 @@ impl PlayerCoordinator {
                 }
                 {
                     let mut st = self.inner.lock().await;
+                    if st.playback_gen != my_gen {
+                        return;
+                    }
                     st.active_source = match_cand;
                     st.status = PlaybackStatus::Playing;
                 }
                 self.emit_state().await;
-                Ok(())
             }
             Err(err) => {
                 {
                     let mut st = self.inner.lock().await;
+                    if st.playback_gen != my_gen {
+                        return;
+                    }
                     st.status = PlaybackStatus::Error;
-                    st.error = Some(err.clone());
+                    st.error = Some(err);
                 }
                 self.emit_state().await;
-                Err(err)
             }
         }
     }

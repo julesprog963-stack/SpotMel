@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { api, trackKey } from "../api";
+import { api, friendlyError, trackKey } from "../api";
 import type {
   AlbumDetail,
   AppSettings,
@@ -9,6 +9,7 @@ import type {
   DownloadEntry,
   EnvDiagnostics,
   MetadataProviderId,
+  Mp3SkinId,
   PlayerStateSnapshot,
   PlaylistDetail,
   PlaylistSummary,
@@ -32,6 +33,15 @@ export type RouteView =
 
 export type RightPanelTab = "queue" | "nowPlaying" | "jam" | null;
 export type LibraryFilter = "all" | "playlists" | "offline" | "local";
+export type PixelSceneId =
+  | "auto"
+  | "lake"
+  | "rain"
+  | "mountains"
+  | "station"
+  | "lighthouse"
+  | "rooftop";
+export type SceneIntensity = "low" | "medium" | "high";
 
 export interface DragPayload {
   kind: "tracks" | "queue_item";
@@ -56,6 +66,11 @@ interface SpotMelStore {
   mobileNowPlayingOpen: boolean;
   mobileDrawerOpen: boolean;
   mobileCreateOpen: boolean;
+  sceneDrawerOpen: boolean;
+  skinDrawerOpen: boolean;
+  pixelScene: PixelSceneId;
+  sceneIntensity: SceneIntensity;
+  mp3Skin: Mp3SkinId;
   themeStyle: ThemeStyle;
   networkOffline: boolean;
 
@@ -107,6 +122,11 @@ interface SpotMelStore {
   setMobileNowPlayingOpen: (open: boolean) => void;
   setMobileDrawerOpen: (open: boolean) => void;
   setMobileCreateOpen: (open: boolean) => void;
+  setSceneDrawerOpen: (open: boolean) => void;
+  setSkinDrawerOpen: (open: boolean) => void;
+  setPixelScene: (scene: PixelSceneId) => void;
+  setSceneIntensity: (intensity: SceneIntensity) => void;
+  setMp3Skin: (skin: Mp3SkinId) => void;
   setThemeStyle: (style: ThemeStyle) => Promise<void>;
   toggleThemeStyle: () => Promise<void>;
   setNetworkOffline: (offline: boolean) => void;
@@ -137,11 +157,46 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
+const VALID_THEMES: ThemeStyle[] = ["blue", "pink", "emerald", "amber", "violet", "silver"];
+const VALID_SKINS: Mp3SkinId[] = [
+  "walkman",
+  "atomic",
+  "gameboy",
+  "classic",
+  "cyber",
+  "cassette",
+  "minimal",
+  "titanium",
+];
+
+function parseTheme(raw: string | null | undefined): ThemeStyle {
+  return VALID_THEMES.includes(raw as ThemeStyle) ? (raw as ThemeStyle) : "blue";
+}
+
 const initialTheme: ThemeStyle =
-  typeof window !== "undefined" && localStorage.getItem("spotmel-theme") === "pink"
-    ? "pink"
-    : "blue";
+  typeof window !== "undefined" ? parseTheme(localStorage.getItem("spotmel-theme")) : "blue";
 applyThemeDom(initialTheme);
+
+const savedSkin = typeof window !== "undefined" ? localStorage.getItem("spotmel-mp3-skin") : null;
+const initialSkin: Mp3SkinId = VALID_SKINS.includes(savedSkin as Mp3SkinId)
+  ? (savedSkin as Mp3SkinId)
+  : "walkman";
+
+const savedScene = typeof window !== "undefined" ? localStorage.getItem("spotmel-pixel-scene") : null;
+const initialScene: PixelSceneId =
+  savedScene === "lake" ||
+  savedScene === "rain" ||
+  savedScene === "mountains" ||
+  savedScene === "station" ||
+  savedScene === "lighthouse" ||
+  savedScene === "rooftop" ||
+  savedScene === "auto"
+    ? savedScene
+    : "auto";
+
+const savedIntensity = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-intensity") : null;
+const initialIntensity: SceneIntensity =
+  savedIntensity === "low" || savedIntensity === "high" ? savedIntensity : "medium";
 
 export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   initialized: false,
@@ -160,6 +215,11 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   mobileNowPlayingOpen: false,
   mobileDrawerOpen: false,
   mobileCreateOpen: false,
+  sceneDrawerOpen: false,
+  skinDrawerOpen: false,
+  pixelScene: initialScene,
+  sceneIntensity: initialIntensity,
+  mp3Skin: initialSkin,
   themeStyle: initialTheme,
   networkOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
 
@@ -203,7 +263,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
           api.listLocalFiles(),
           api.listRecentSearches(),
         ]);
-      const syncedStyle: ThemeStyle = settings.themeStyle === "pink" ? "pink" : "blue";
+      const syncedStyle: ThemeStyle = parseTheme(settings.themeStyle);
       applyThemeDom(syncedStyle);
       set({
         initialized: true,
@@ -227,13 +287,18 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     const settings = get().settings;
     if (!settings) return;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      set({ networkOffline: true, homeLoading: false });
-      return;
+      set({ networkOffline: true });
     }
     set({ homeLoading: true });
     try {
       const sections = await api.getHomeFeed(settings.metadataProvider);
-      set({ homeSections: sections, homeLoading: false, networkOffline: false });
+      const latestSettings = await api.getSettings().catch(() => settings);
+      set({
+        homeSections: sections,
+        settings: latestSettings,
+        homeLoading: false,
+        networkOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
+      });
     } catch (e) {
       const msg = String(e).toLowerCase();
       if (
@@ -246,7 +311,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         set({ homeLoading: false, networkOffline: true });
       } else {
         set({ homeLoading: false });
-        get().showToast(`Inicio: ${String(e)}`);
+        get().showToast(friendlyError(e, "No se pudo actualizar el inicio."));
       }
     }
   },
@@ -292,7 +357,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         .then((activePlaylist) => set({ activePlaylist, detailLoading: false }))
         .catch((e) => {
           set({ detailLoading: false });
-          get().showToast(`Error abriendo playlist: ${String(e)}`);
+          get().showToast(friendlyError(e, "No se pudo abrir esta playlist."));
         });
     } else if (view.page === "album") {
       set({ detailLoading: true, activeAlbum: null });
@@ -301,7 +366,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         .then((activeAlbum) => set({ activeAlbum, detailLoading: false }))
         .catch((e) => {
           set({ detailLoading: false });
-          get().showToast(`Error abriendo álbum: ${String(e)}`);
+          get().showToast(friendlyError(e, "No se pudo abrir este álbum."));
         });
     } else if (view.page === "artist") {
       set({ detailLoading: true, activeArtist: null });
@@ -310,7 +375,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         .then((activeArtist) => set({ activeArtist, detailLoading: false }))
         .catch((e) => {
           set({ detailLoading: false });
-          get().showToast(`Error abriendo artista: ${String(e)}`);
+          get().showToast(friendlyError(e, "No se pudo abrir este artista."));
         });
     } else if (view.page === "liked") {
       get().refreshLibrary();
@@ -343,6 +408,32 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   setMobileNowPlayingOpen: (mobileNowPlayingOpen) => set({ mobileNowPlayingOpen }),
   setMobileDrawerOpen: (mobileDrawerOpen) => set({ mobileDrawerOpen }),
   setMobileCreateOpen: (mobileCreateOpen) => set({ mobileCreateOpen }),
+  setSceneDrawerOpen: (sceneDrawerOpen) => set({ sceneDrawerOpen }),
+  setSkinDrawerOpen: (skinDrawerOpen) => set({ skinDrawerOpen }),
+  setPixelScene: (pixelScene) => {
+    try {
+      localStorage.setItem("spotmel-pixel-scene", pixelScene);
+    } catch {
+      // ignore
+    }
+    set({ pixelScene });
+  },
+  setSceneIntensity: (sceneIntensity) => {
+    try {
+      localStorage.setItem("spotmel-scene-intensity", sceneIntensity);
+    } catch {
+      // ignore
+    }
+    set({ sceneIntensity });
+  },
+  setMp3Skin: (mp3Skin) => {
+    try {
+      localStorage.setItem("spotmel-mp3-skin", mp3Skin);
+    } catch {
+      // ignore
+    }
+    set({ mp3Skin });
+  },
   setThemeStyle: async (themeStyle) => {
     applyThemeDom(themeStyle);
     set({ themeStyle });
@@ -386,7 +477,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       set({ searchResult, recentSearches, searchLoading: false });
     } catch (e) {
       set({ searchLoading: false });
-      get().showToast(`Error buscando: ${String(e)}`);
+      get().showToast(friendlyError(e, "Sin conexión. Conéctate a internet para buscar."));
     }
   },
 
@@ -474,12 +565,13 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
 
   setAddToPlaylistTrack: (addToPlaylistTrack) => set({ addToPlaylistTrack }),
   setDragPayload: (dragPayload) => set({ dragPayload }),
-  showToast: (toast) => {
+  showToast: (raw) => {
+    const toast = friendlyError(raw, raw);
     set({ toast });
     window.setTimeout(() => {
       if (get().toast === toast) {
         set({ toast: null });
       }
-    }, 3400);
+    }, 3200);
   },
 }));

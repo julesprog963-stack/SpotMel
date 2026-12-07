@@ -17,8 +17,36 @@ use tokio::net::TcpListener;
 use url::Url;
 
 const SPOTIFY_API: &str = "https://api.spotify.com/v1";
+const SPOTIFY_GQL_URL: &str = "https://api-partner.spotify.com/pathfinder/v2/query";
+const HASH_FETCH_LIBRARY_TRACKS: &str =
+    "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240";
+const HASH_LIBRARY_V3: &str =
+    "2de10199b2441d6e4ae875f27d2db361020c399fb10b03951120223fbed10b08";
+const HASH_HOME: &str =
+    "d62af2714f2623c923cc9eeca4b9545b4363abaa9188a9e94e2b63b823419a2c";
+const HASH_SEARCH_DESKTOP: &str =
+    "4801118d4a100f756e833d33984436a3899cff359c532f8fd3aaf174b60b3b49";
+const HASH_MUTATE_LIBRARY: &str =
+    "a3c1ff58e6a36fec5fe1e3a193dc95d9071d96b9ba53c5ba9c1494fb1ee73915";
+const HASH_PROFILE_ATTRIBUTES: &str =
+    "53bcb064f6cd18c23f752bc324a791194d20df612d8e1239c735144ab0399ced";
+const HASH_FETCH_PLAYLIST: &str =
+    "73a3b3470804983e4d55d83cd6cc99715019228fd999d51429cc69473a18789d";
+const HASH_GET_ALBUM: &str =
+    "46ae954ef2d2fe7732b4b2b4022157b2e18b7ea84f70591ceb164e4de1b5d5d3";
+const HASH_ARTIST_OVERVIEW: &str =
+    "35648a112beb1794e39ab931365f6ae4a8d45e65396d641eeda94e4003d41497";
 const SPOTIFY_AUTH_URL: &str = "https://accounts.spotify.com/authorize";
 const SPOTIFY_TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
+const SPOTIFY_WEB_SERVER_TIME_URL: &str = "https://open.spotify.com/api/server-time";
+const SPOTIFY_WEB_TOKEN_URL: &str = "https://open.spotify.com/api/token";
+const SPOTIFY_NUANCES_URL: &str =
+    "https://gist.githubusercontent.com/sonic-liberation/22ed9c6ba463899e933427f7de1f0eef/raw/nuances.json";
+const FALLBACK_TOTP_VER: i64 = 61;
+const FALLBACK_TOTP_SECRET: &str =
+    "GM3TMMJTGYZTQNZVGM4DINJZHA4TGOBYGMZTCMRTGEYDSMJRHE4TEOBUG4YTCMRUGQ4DQOJUGQYTAMRRGA2TCMJSHE3TCMBY";
+const WEB_PLAYER_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 const DESKTOP_REDIRECT_URI: &str = "http://127.0.0.1:43891/callback";
 
@@ -192,14 +220,130 @@ impl SpotifyClient {
         let profile = self.get_profile().await?;
         self.db
             .set_setting("spotify_user_name", &profile.display_name)?;
+        if let Some(ref img) = profile.image_url {
+            let _ = self.db.set_setting("spotify_user_image", img);
+        }
         Ok(profile)
     }
 
+    pub async fn login_with_sp_dc(&self, raw_sp_dc: &str) -> Result<SpotifyUserProfile, String> {
+        let sp_dc = normalize_sp_dc(raw_sp_dc)?;
+        self.exchange_sp_dc_for_token(&sp_dc).await?;
+        self.db.set_setting("metadata_provider", "spotify")?;
+
+        let profile = self.get_profile().await?;
+        self.db
+            .set_setting("spotify_user_name", &profile.display_name)?;
+        if let Some(ref img) = profile.image_url {
+            let _ = self.db.set_setting("spotify_user_image", img);
+        }
+        Ok(profile)
+    }
+
+    async fn fetch_latest_nuance(&self) -> (i64, String) {
+        if let Ok(resp) = self
+            .http
+            .get(SPOTIFY_NUANCES_URL)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(text) = resp.text().await {
+                    if let Ok(Value::Array(mut items)) = serde_json::from_str::<Value>(&text) {
+                        items.sort_by(|a, b| {
+                            let va = a["v"].as_i64().unwrap_or(0);
+                            let vb = b["v"].as_i64().unwrap_or(0);
+                            vb.cmp(&va)
+                        });
+                        if let Some(first) = items.first() {
+                            if let (Some(v), Some(s)) = (first["v"].as_i64(), first["s"].as_str()) {
+                                if !s.trim().is_empty() {
+                                    return (v, s.trim().to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (FALLBACK_TOTP_VER, FALLBACK_TOTP_SECRET.to_string())
+    }
+
+    async fn fetch_server_time_secs(&self) -> i64 {
+        if let Ok(resp) = self
+            .http
+            .get(SPOTIFY_WEB_SERVER_TIME_URL)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(val) = resp.json::<Value>().await {
+                    if let Some(ts) = val["serverTime"].as_i64() {
+                        return ts;
+                    }
+                }
+            }
+        }
+        unix_now()
+    }
+
+    async fn exchange_sp_dc_for_token(&self, sp_dc: &str) -> Result<String, String> {
+        let (totp_ver, secret_b32) = self.fetch_latest_nuance().await;
+        let server_time = self.fetch_server_time_secs().await;
+        let totp = generate_totp_sha1(&secret_b32, server_time)?;
+
+        let url = format!(
+            "{SPOTIFY_WEB_TOKEN_URL}?reason=transport&productType=web-player&totp={totp}&totpServer={totp}&totpVer={totp_ver}"
+        );
+        let resp = self
+            .http
+            .get(&url)
+            .header("Cookie", format!("sp_dc={sp_dc};"))
+            .header("User-Agent", WEB_PLAYER_UA)
+            .header("Accept", "application/json")
+            .send()
+            .await
+            .map_err(|e| format!("No se pudo conectar con Spotify: {e}"))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Error autenticando con Spotify ({status}): {txt}"));
+        }
+
+        let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+        if body["isAnonymous"].as_bool() == Some(true) {
+            return Err(
+                "La sesión de Spotify expiró o no se completó. Vuelve a iniciar sesión."
+                    .to_string(),
+            );
+        }
+        let access = body["accessToken"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "Spotify no devolvió un token de acceso válido.".to_string())?;
+
+        let exp_ms = body["accessTokenExpirationTimestampMs"]
+            .as_i64()
+            .unwrap_or_else(|| (unix_now() + 3600) * 1000);
+        let expires_at = (exp_ms / 1000) - 60;
+
+        self.db.set_setting("spotify_sp_dc", sp_dc)?;
+        self.db.set_setting("spotify_access_token", access)?;
+        self.db
+            .set_setting("spotify_expires_at", &expires_at.to_string())?;
+        Ok(access.to_string())
+    }
+
     pub fn logout(&self) -> Result<(), String> {
+        self.db.delete_setting("spotify_sp_dc")?;
         self.db.delete_setting("spotify_access_token")?;
         self.db.delete_setting("spotify_refresh_token")?;
         self.db.delete_setting("spotify_expires_at")?;
         self.db.delete_setting("spotify_user_name")?;
+        self.db.delete_setting("spotify_user_image")?;
         Ok(())
     }
 
@@ -236,6 +380,14 @@ impl SpotifyClient {
     }
 
     async fn refresh_access_token(&self) -> Result<String, String> {
+        if let Some(sp_dc) = self
+            .db
+            .get_setting("spotify_sp_dc")
+            .filter(|s| !s.trim().is_empty())
+        {
+            return self.exchange_sp_dc_for_token(sp_dc.trim()).await;
+        }
+
         let client_id = self.resolve_client_id()?;
         let refresh = self
             .db
@@ -267,6 +419,84 @@ impl SpotifyClient {
             .ok_or_else(|| "Token inválido al refrescar".to_string())
     }
 
+    async fn gql_post(
+        &self,
+        operation_name: &str,
+        sha256_hash: &str,
+        variables: Value,
+    ) -> Result<Value, String> {
+        let token = self.valid_token().await?;
+        let payload = json!({
+            "variables": variables,
+            "operationName": operation_name,
+            "extensions": {
+                "persistedQuery": {
+                    "version": 1,
+                    "sha256Hash": sha256_hash,
+                }
+            }
+        });
+        let mut resp = self
+            .http
+            .post(SPOTIFY_GQL_URL)
+            .bearer_auth(&token)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .header("Accept", "application/json")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| format!("Error de red con Spotify GQL: {e}"))?;
+
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            let fresh = self.refresh_access_token().await?;
+            resp = self
+                .http
+                .post(SPOTIFY_GQL_URL)
+                .bearer_auth(&fresh)
+                .header("User-Agent", WEB_PLAYER_UA)
+                .header("Accept", "application/json")
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| format!("Error de red con Spotify GQL: {e}"))?;
+        }
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Spotify GQL ({status}): {txt}"));
+        }
+        let val: Value = resp.json().await.map_err(|e| e.to_string())?;
+        if let Some(errs) = val["errors"].as_array() {
+            if !errs.is_empty() && val["data"].is_null() {
+                let msg = errs[0]["message"]
+                    .as_str()
+                    .unwrap_or("Error en consulta GraphQL de Spotify");
+                return Err(format!("Spotify GQL: {msg}"));
+            }
+        }
+        Ok(val)
+    }
+
+    async fn fetch_tracks_by_ids(&self, ids: &[String]) -> Result<Vec<Track>, String> {
+        let mut out = Vec::new();
+        for chunk in ids.chunks(50) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let joined = chunk.join(",");
+            if let Ok(data) = self.api_get("/tracks", &[("ids", &joined)]).await {
+                out.extend(
+                    data["tracks"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(parse_track),
+                );
+            }
+        }
+        Ok(out)
+    }
+
     async fn api_get(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         let token = self.valid_token().await?;
         let url = if path.starts_with("http") {
@@ -278,6 +508,7 @@ impl SpotifyClient {
             .http
             .get(&url)
             .bearer_auth(&token)
+            .header("User-Agent", WEB_PLAYER_UA)
             .query(query)
             .send()
             .await
@@ -289,6 +520,7 @@ impl SpotifyClient {
                 .http
                 .get(&url)
                 .bearer_auth(&fresh)
+                .header("User-Agent", WEB_PLAYER_UA)
                 .query(query)
                 .send()
                 .await
@@ -312,14 +544,28 @@ impl SpotifyClient {
 
     async fn api_json(&self, method: reqwest::Method, path: &str, body: Value) -> Result<Value, String> {
         let token = self.valid_token().await?;
-        let resp = self
+        let url = format!("{SPOTIFY_API}{path}");
+        let mut resp = self
             .http
-            .request(method, format!("{SPOTIFY_API}{path}"))
+            .request(method.clone(), &url)
             .bearer_auth(&token)
+            .header("User-Agent", WEB_PLAYER_UA)
             .json(&body)
             .send()
             .await
             .map_err(|e| e.to_string())?;
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            let fresh = self.refresh_access_token().await?;
+            resp = self
+                .http
+                .request(method, &url)
+                .bearer_auth(&fresh)
+                .header("User-Agent", WEB_PLAYER_UA)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         if !resp.status().is_success() {
             let status = resp.status();
             let txt = resp.text().await.unwrap_or_default();
@@ -334,45 +580,123 @@ impl SpotifyClient {
     }
 
     pub async fn get_profile(&self) -> Result<SpotifyUserProfile, String> {
-        let data = self.api_get("/me", &[]).await?;
+        let mut id = String::new();
+        let mut display_name = String::new();
+        let mut image_url: Option<String> = None;
+
+        if let Ok(gql) = self
+            .gql_post("profileAttributes", HASH_PROFILE_ATTRIBUTES, json!({}))
+            .await
+        {
+            let prof = &gql["data"]["me"]["profile"];
+            if !prof.is_null() {
+                if let Some(u) = prof["username"].as_str() {
+                    id = u.to_string();
+                }
+                if let Some(n) = prof["name"].as_str().filter(|s| !s.trim().is_empty()) {
+                    display_name = n.to_string();
+                }
+                image_url = prof["avatar"]["sources"]
+                    .as_array()
+                    .and_then(|arr| arr.last().or_else(|| arr.first()))
+                    .and_then(|o| o["url"].as_str())
+                    .map(|s| s.to_string());
+            }
+        }
+
+        if display_name.is_empty() || image_url.is_none() {
+            if let Ok(data) = self.api_get("/me", &[]).await {
+                if id.is_empty() {
+                    id = data["id"].as_str().unwrap_or_default().to_string();
+                }
+                if display_name.is_empty() {
+                    display_name = data["display_name"]
+                        .as_str()
+                        .or_else(|| data["id"].as_str())
+                        .unwrap_or("Usuario Spotify")
+                        .to_string();
+                }
+                if image_url.is_none() {
+                    image_url = first_image(&data["images"]);
+                }
+            }
+        }
+
+        if display_name.is_empty() {
+            display_name = "Usuario Spotify".to_string();
+        }
+        let _ = self.db.set_setting("spotify_user_name", &display_name);
+        if let Some(ref img) = image_url {
+            let _ = self.db.set_setting("spotify_user_image", img);
+        }
         Ok(SpotifyUserProfile {
-            id: data["id"].as_str().unwrap_or_default().to_string(),
-            display_name: data["display_name"]
-                .as_str()
-                .or_else(|| data["id"].as_str())
-                .unwrap_or("Usuario Spotify")
-                .to_string(),
-            image_url: first_image(&data["images"]),
+            id,
+            display_name,
+            image_url,
         })
     }
 
     pub async fn get_browse_home(&self) -> Result<Vec<BrowseSection>, String> {
-        let mut sections = Vec::new();
-
-        if let Ok(recent) = self.api_get("/me/player/recently-played", &[("limit", "12")]).await {
-            let mut seen = std::collections::HashSet::new();
-            let items: Vec<BrowseCard> = recent["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|it| parse_track(&it["track"]))
-                .filter(|t| seen.insert(t.id.clone()))
-                .map(BrowseCard::Track)
-                .collect();
-            if !items.is_empty() {
-                sections.push(BrowseSection {
-                    title: "Escuchado recientemente".to_string(),
-                    items,
-                });
-            }
+        let missing_avatar = self
+            .db
+            .get_setting("spotify_user_image")
+            .filter(|s| !s.trim().is_empty())
+            .is_none();
+        let missing_name = self
+            .db
+            .get_setting("spotify_user_name")
+            .filter(|s| !s.trim().is_empty() && s.trim() != "SpotMel")
+            .is_none();
+        if missing_avatar || missing_name {
+            let _ = self.get_profile().await;
         }
+        let mut sections = Vec::new();
 
         if let Ok(playlists) = self.get_user_playlists().await {
             if !playlists.is_empty() {
                 sections.push(BrowseSection {
-                    title: "Tus playlists de Spotify".to_string(),
+                    title: "Tus playlists".to_string(),
                     items: playlists.into_iter().take(12).map(BrowseCard::Playlist).collect(),
                 });
+            }
+        }
+
+        if let Ok(gql_home) = self
+            .gql_post(
+                "home",
+                HASH_HOME,
+                json!({
+                    "timeZone": "America/Mexico_City",
+                    "sp_t": "",
+                    "facet": "",
+                    "sectionItemsLimit": 15,
+                }),
+            )
+            .await
+        {
+            if let Some(gql_sections) = gql_home["data"]["home"]["sectionContainer"]["sections"]["items"].as_array() {
+                for sec in gql_sections {
+                    if sec["data"]["__typename"].as_str() != Some("HomeGenericSectionData") {
+                        continue;
+                    }
+                    let title = sec["data"]["title"]["transformedLabel"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
+                    if title.is_empty() {
+                        continue;
+                    }
+                    let items: Vec<BrowseCard> = sec["sectionItems"]["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(parse_gql_browse_card)
+                        .collect();
+                    if !items.is_empty() {
+                        sections.push(BrowseSection { title, items });
+                    }
+                }
             }
         }
 
@@ -385,14 +709,81 @@ impl SpotifyClient {
             }
         }
 
+        if sections.is_empty() {
+            if let Ok(recent) = self
+                .api_get("/me/player/recently-played", &[("limit", "12")])
+                .await
+            {
+                let mut seen = std::collections::HashSet::new();
+                let items: Vec<BrowseCard> = recent["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| parse_track(&it["track"]))
+                    .filter(|t| seen.insert(t.id.clone()))
+                    .map(BrowseCard::Track)
+                    .collect();
+                if !items.is_empty() {
+                    sections.push(BrowseSection {
+                        title: "Escuchado recientemente".to_string(),
+                        items,
+                    });
+                }
+            }
+        }
+
         Ok(sections)
     }
 
     pub async fn get_liked_tracks(&self, limit: u32, offset: u32) -> Result<Vec<Track>, String> {
+        if let Ok(gql) = self
+            .gql_post(
+                "fetchLibraryTracks",
+                HASH_FETCH_LIBRARY_TRACKS,
+                json!({
+                    "offset": offset,
+                    "limit": limit,
+                }),
+            )
+            .await
+        {
+            if let Some(items) = gql["data"]["me"]["library"]["tracks"]["items"].as_array() {
+                let inline: Vec<Track> = items
+                    .iter()
+                    .filter_map(parse_gql_library_track)
+                    .collect();
+                if !inline.is_empty() || items.is_empty() {
+                    return Ok(inline);
+                }
+                let ids: Vec<String> = items
+                    .iter()
+                    .filter(|it| it["__typename"].as_str() == Some("UserLibraryTrackResponse"))
+                    .filter_map(|it| {
+                        it["track"]["_uri"]
+                            .as_str()
+                            .or_else(|| it["track"]["uri"].as_str())
+                            .and_then(|u| u.rsplit(':').next())
+                            .filter(|id| !id.is_empty())
+                            .map(|id| id.to_string())
+                    })
+                    .take(50)
+                    .collect();
+                if !ids.is_empty() {
+                    let fetched = self.fetch_tracks_by_ids(&ids).await?;
+                    if !fetched.is_empty() {
+                        return Ok(fetched);
+                    }
+                }
+            }
+        }
+
         let data = self
             .api_get(
                 "/me/tracks",
-                &[("limit", &limit.min(50).to_string()), ("offset", &offset.to_string())],
+                &[
+                    ("limit", &limit.min(50).to_string()),
+                    ("offset", &offset.to_string()),
+                ],
             )
             .await?;
         Ok(data["items"]
@@ -406,19 +797,113 @@ impl SpotifyClient {
     pub async fn get_all_liked_tracks(&self) -> Result<Vec<Track>, String> {
         let mut all = Vec::new();
         let mut offset = 0u32;
-        loop {
-            let page = self.get_liked_tracks(50, offset).await?;
-            let count = page.len() as u32;
-            all.extend(page);
-            if count < 50 || offset >= 2000 {
+        let page_size = 100u32;
+        let mut saw_total: u32 = 0;
+
+        for _ in 0..45 {
+            let Ok(gql) = self
+                .gql_post(
+                    "fetchLibraryTracks",
+                    HASH_FETCH_LIBRARY_TRACKS,
+                    json!({
+                        "offset": offset,
+                        "limit": page_size,
+                    }),
+                )
+                .await
+            else {
+                break;
+            };
+            let Some(items) = gql["data"]["me"]["library"]["tracks"]["items"].as_array() else {
+                break;
+            };
+            let raw_len = items.len() as u32;
+            if raw_len == 0 {
                 break;
             }
-            offset += 50;
+            let total = gql["data"]["me"]["library"]["tracks"]["totalCount"]
+                .as_u64()
+                .unwrap_or(0) as u32;
+            if total > 0 {
+                saw_total = total;
+            }
+
+            let inline: Vec<Track> = items
+                .iter()
+                .filter_map(parse_gql_library_track)
+                .collect();
+            if !inline.is_empty() {
+                all.extend(inline);
+            } else {
+                // Fallback: fetch metadata for this batch of IDs
+                let ids: Vec<String> = items
+                    .iter()
+                    .filter(|it| it["__typename"].as_str() == Some("UserLibraryTrackResponse"))
+                    .filter_map(|it| {
+                        it["track"]["_uri"]
+                            .as_str()
+                            .or_else(|| it["track"]["uri"].as_str())
+                            .and_then(|u| u.rsplit(':').next())
+                            .filter(|id| !id.is_empty())
+                            .map(|id| id.to_string())
+                    })
+                    .collect();
+                for chunk in ids.chunks(50) {
+                    if let Ok(fetched) = self.fetch_tracks_by_ids(chunk).await {
+                        all.extend(fetched);
+                    }
+                }
+            }
+            offset += raw_len;
+            if saw_total > 0 && offset >= saw_total {
+                break;
+            }
+            if saw_total == 0 && raw_len < 20 {
+                break;
+            }
         }
-        Ok(all)
+        if !all.is_empty() {
+            return Ok(all);
+        }
+
+        // REST fallback paginated cleanly
+        let mut rest_all = Vec::new();
+        let mut rest_offset = 0u32;
+        for _ in 0..30 {
+            let Ok(page) = self.get_liked_tracks(50, rest_offset).await else {
+                break;
+            };
+            let n = page.len() as u32;
+            rest_all.extend(page);
+            if n < 50 {
+                break;
+            }
+            rest_offset += n;
+        }
+        if !rest_all.is_empty() {
+            return Ok(rest_all);
+        }
+        self.get_liked_tracks(50, 0).await
     }
 
     pub async fn set_track_liked(&self, track_id: &str, liked: bool) -> Result<(), String> {
+        let op = if liked {
+            "addToLibrary"
+        } else {
+            "removeFromLibrary"
+        };
+        let uri = if track_id.starts_with("spotify:track:") {
+            track_id.to_string()
+        } else {
+            format!("spotify:track:{track_id}")
+        };
+        if self
+            .gql_post(op, HASH_MUTATE_LIBRARY, json!({ "uris": [uri] }))
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
         let method = if liked {
             reqwest::Method::PUT
         } else {
@@ -431,6 +916,36 @@ impl SpotifyClient {
     }
 
     pub async fn get_user_playlists(&self) -> Result<Vec<PlaylistSummary>, String> {
+        if let Ok(gql) = self
+            .gql_post(
+                "libraryV3",
+                HASH_LIBRARY_V3,
+                json!({
+                    "filters": ["Playlists"],
+                    "order": null,
+                    "textFilter": "",
+                    "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "EVENTS"],
+                    "limit": 200,
+                    "offset": 0,
+                    "flatten": false,
+                    "expandedFolders": [],
+                    "folderUri": null,
+                    "includeFoldersWhenFlattening": true,
+                }),
+            )
+            .await
+        {
+            if let Some(items) = gql["data"]["me"]["libraryV3"]["items"].as_array() {
+                let parsed: Vec<PlaylistSummary> = items
+                    .iter()
+                    .filter_map(parse_gql_library_playlist)
+                    .collect();
+                if !parsed.is_empty() {
+                    return Ok(parsed);
+                }
+            }
+        }
+
         let data = self.api_get("/me/playlists", &[("limit", "50")]).await?;
         Ok(data["items"]
             .as_array()
@@ -441,6 +956,36 @@ impl SpotifyClient {
     }
 
     pub async fn get_saved_albums(&self) -> Result<Vec<AlbumSummary>, String> {
+        if let Ok(gql) = self
+            .gql_post(
+                "libraryV3",
+                HASH_LIBRARY_V3,
+                json!({
+                    "filters": ["Albums"],
+                    "order": null,
+                    "textFilter": "",
+                    "features": ["LIKED_SONGS", "YOUR_EPISODES_V2", "PRERELEASES", "EVENTS"],
+                    "limit": 100,
+                    "offset": 0,
+                    "flatten": false,
+                    "expandedFolders": [],
+                    "folderUri": null,
+                    "includeFoldersWhenFlattening": true,
+                }),
+            )
+            .await
+        {
+            if let Some(items) = gql["data"]["me"]["libraryV3"]["items"].as_array() {
+                let parsed: Vec<AlbumSummary> = items
+                    .iter()
+                    .filter_map(parse_gql_library_album)
+                    .collect();
+                if !parsed.is_empty() {
+                    return Ok(parsed);
+                }
+            }
+        }
+
         let data = self.api_get("/me/albums", &[("limit", "50")]).await?;
         Ok(data["items"]
             .as_array()
@@ -451,6 +996,87 @@ impl SpotifyClient {
     }
 
     pub async fn get_playlist(&self, id: &str) -> Result<PlaylistDetail, String> {
+        let uri = if id.starts_with("spotify:playlist:") {
+            id.to_string()
+        } else {
+            format!("spotify:playlist:{id}")
+        };
+        if let Ok(first_gql) = self
+            .gql_post(
+                "fetchPlaylist",
+                HASH_FETCH_PLAYLIST,
+                json!({
+                    "uri": uri,
+                    "offset": 0,
+                    "limit": 100,
+                    "enableWatchFeedEntrypoint": false,
+                }),
+            )
+            .await
+        {
+            let pl = &first_gql["data"]["playlistV2"];
+            if pl["__typename"].as_str() == Some("Playlist") {
+                let total = pl["content"]["totalCount"].as_u64().map(|n| n as u32);
+                let mut summary = parse_gql_playlist_data(&uri, pl)
+                    .unwrap_or_else(|| PlaylistSummary {
+                        id: id.to_string(),
+                        provider: MetadataProviderId::Spotify,
+                        name: pl["name"].as_str().unwrap_or("Playlist").to_string(),
+                        description: pl["description"]
+                            .as_str()
+                            .filter(|s| !s.is_empty())
+                            .map(|s| s.to_string()),
+                        owner: pl["ownerV2"]["data"]["name"].as_str().map(|s| s.to_string()),
+                        cover_url: first_gql_image(&pl["images"]),
+                        track_count: total,
+                        is_local: false,
+                    });
+                summary.track_count = total;
+
+                let mut tracks: Vec<Track> = pl["content"]["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| parse_gql_track_data(&it["itemV2"]["data"]))
+                    .collect();
+
+                let mut offset = 100u32;
+                let total_u32 = total.unwrap_or(tracks.len() as u32);
+                while offset < total_u32 && tracks.len() < 500 {
+                    let Ok(page_gql) = self
+                        .gql_post(
+                            "fetchPlaylist",
+                            HASH_FETCH_PLAYLIST,
+                            json!({
+                                "uri": uri,
+                                "offset": offset,
+                                "limit": 100,
+                                "enableWatchFeedEntrypoint": false,
+                            }),
+                        )
+                        .await
+                    else {
+                        break;
+                    };
+                    let Some(items) = page_gql["data"]["playlistV2"]["content"]["items"].as_array()
+                    else {
+                        break;
+                    };
+                    if items.is_empty() {
+                        break;
+                    }
+                    tracks.extend(
+                        items
+                            .iter()
+                            .filter_map(|it| parse_gql_track_data(&it["itemV2"]["data"])),
+                    );
+                    offset += items.len() as u32;
+                }
+
+                return Ok(PlaylistDetail { summary, tracks });
+            }
+        }
+
         let data = self.api_get(&format!("/playlists/{id}"), &[]).await?;
         let summary = parse_playlist_summary(&data)
             .ok_or_else(|| "Playlist de Spotify inválida".to_string())?;
@@ -535,6 +1161,56 @@ impl SpotifyClient {
     }
 
     pub async fn get_album(&self, id: &str) -> Result<AlbumDetail, String> {
+        let uri = if id.starts_with("spotify:album:") {
+            id.to_string()
+        } else {
+            format!("spotify:album:{id}")
+        };
+        if let Ok(gql) = self
+            .gql_post(
+                "getAlbum",
+                HASH_GET_ALBUM,
+                json!({
+                    "uri": uri,
+                    "locale": "",
+                    "offset": 0,
+                    "limit": 100,
+                }),
+            )
+            .await
+        {
+            let al = &gql["data"]["albumUnion"];
+            if al["__typename"].as_str() == Some("Album") {
+                if let Some(summary) = parse_gql_album_data(al) {
+                    let cover = summary.cover_url.clone();
+                    let album_ref = Some(AlbumRef {
+                        id: summary.id.clone(),
+                        name: summary.title.clone(),
+                        cover_url: cover.clone(),
+                    });
+                    let track_items = al["tracksV2"]["items"]
+                        .as_array()
+                        .or_else(|| al["tracks"]["items"].as_array());
+                    let tracks: Vec<Track> = track_items
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|entry| {
+                            let t = &entry["track"];
+                            let mut parsed = parse_gql_track_data(t)?;
+                            if parsed.cover_url.is_none() {
+                                parsed.cover_url = cover.clone();
+                            }
+                            if parsed.album.is_none() {
+                                parsed.album = album_ref.clone();
+                            }
+                            Some(parsed)
+                        })
+                        .collect();
+                    return Ok(AlbumDetail { summary, tracks });
+                }
+            }
+        }
+
         let data = self.api_get(&format!("/albums/{id}"), &[]).await?;
         let summary =
             parse_album_summary(&data).ok_or_else(|| "Álbum inválido".to_string())?;
@@ -573,6 +1249,62 @@ impl SpotifyClient {
     }
 
     pub async fn get_artist(&self, id: &str) -> Result<ArtistDetail, String> {
+        let uri = if id.starts_with("spotify:artist:") {
+            id.to_string()
+        } else {
+            format!("spotify:artist:{id}")
+        };
+        if let Ok(gql) = self
+            .gql_post(
+                "queryArtistOverview",
+                HASH_ARTIST_OVERVIEW,
+                json!({
+                    "uri": uri,
+                    "locale": "",
+                    "includePrerelease": false,
+                }),
+            )
+            .await
+        {
+            let ar = &gql["data"]["artistUnion"];
+            if ar["__typename"].as_str() == Some("Artist") {
+                if let Some(mut summary) = parse_gql_artist_data(ar) {
+                    if let Some(listeners) = ar["stats"]["monthlyListeners"].as_u64() {
+                        summary.subtitle = Some(format!("{listeners} oyentes mensuales"));
+                    }
+                    let top_tracks: Vec<Track> = ar["discography"]["topTracks"]["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|it| parse_gql_track_data(&it["track"]))
+                        .collect();
+                    let albums: Vec<AlbumSummary> = ar["discography"]["albums"]["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .flat_map(|it| {
+                            it["releases"]["items"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                        })
+                        .filter_map(|rel| {
+                            let mut d = rel.clone();
+                            if d["__typename"].is_null() {
+                                d["__typename"] = json!("Album");
+                            }
+                            parse_gql_album_data(&d)
+                        })
+                        .collect();
+                    return Ok(ArtistDetail {
+                        summary,
+                        top_tracks,
+                        albums,
+                    });
+                }
+            }
+        }
+
         let artist_json = self.api_get(&format!("/artists/{id}"), &[]).await?;
         let summary = parse_artist_summary(&artist_json)
             .ok_or_else(|| "Artista inválido".to_string())?;
@@ -614,6 +1346,84 @@ impl SpotifyClient {
     }
 
     pub async fn search(&self, query: &str) -> Result<SearchResult, String> {
+        if let Ok(gql) = self
+            .gql_post(
+                "searchDesktop",
+                HASH_SEARCH_DESKTOP,
+                json!({
+                    "searchTerm": query,
+                    "offset": 0,
+                    "limit": 15,
+                    "numberOfTopResults": 5,
+                    "includeAudiobooks": false,
+                    "includeArtistHasConcertsField": false,
+                    "includePreReleases": false,
+                    "includeLocalConcertsField": false,
+                    "includeAuthors": false,
+                }),
+            )
+            .await
+        {
+            let sv2 = &gql["data"]["searchV2"];
+            if !sv2.is_null() {
+                let mut tracks: Vec<Track> = sv2["tracksV2"]["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| parse_gql_track_data(&it["item"]["data"]))
+                    .collect();
+                if tracks.is_empty() {
+                    let track_ids: Vec<String> = sv2["tracksV2"]["items"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|it| {
+                            let d = &it["item"]["data"];
+                            if d["__typename"].as_str() != Some("Track") {
+                                return None;
+                            }
+                            d["uri"]
+                                .as_str()
+                                .and_then(|u| u.rsplit(':').next())
+                                .map(|s| s.to_string())
+                        })
+                        .collect();
+                    if !track_ids.is_empty() {
+                        tracks = self
+                            .fetch_tracks_by_ids(&track_ids)
+                            .await
+                            .unwrap_or_default();
+                    }
+                }
+                let albums = sv2["albumsV2"]["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| parse_gql_album_data(&it["data"]))
+                    .collect();
+                let artists = sv2["artists"]["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| parse_gql_artist_data(&it["data"]))
+                    .collect();
+                let playlists = sv2["playlists"]["items"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| parse_gql_playlist_data(it["data"]["uri"].as_str().unwrap_or_default(), &it["data"]))
+                    .collect();
+
+                return Ok(SearchResult {
+                    provider: MetadataProviderId::Spotify,
+                    tracks,
+                    albums,
+                    artists,
+                    playlists,
+                });
+            }
+        }
+
         let data = self
             .api_get(
                 "/search",
@@ -652,6 +1462,359 @@ impl SpotifyClient {
                 .filter_map(parse_playlist_summary)
                 .collect(),
         })
+    }
+}
+
+fn normalize_sp_dc(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("No se recibió la cookie de sesión de Spotify.".to_string());
+    }
+    for part in trimmed.split(';') {
+        let p = part.trim();
+        if let Some(val) = p.strip_prefix("sp_dc=") {
+            let v = val.trim();
+            if !v.is_empty() {
+                return Ok(v.to_string());
+            }
+        }
+    }
+    Ok(trimmed.to_string())
+}
+
+fn decode_base32(input: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut buffer: u32 = 0;
+    let mut bits_left: u8 = 0;
+    for ch in input.bytes() {
+        if ch == b'=' || ch.is_ascii_whitespace() {
+            continue;
+        }
+        let val = match ch {
+            b'A'..=b'Z' => ch - b'A',
+            b'a'..=b'z' => ch - b'a',
+            b'2'..=b'7' => ch - b'2' + 26,
+            _ => return Err("Secreto Base32 inválido para TOTP de Spotify.".to_string()),
+        };
+        buffer = (buffer << 5) | (val as u32);
+        bits_left += 5;
+        if bits_left >= 8 {
+            bits_left -= 8;
+            out.push(((buffer >> bits_left) & 0xff) as u8);
+        }
+    }
+    Ok(out)
+}
+
+fn sha1_digest(data: &[u8]) -> [u8; 20] {
+    let mut h0: u32 = 0x67452301;
+    let mut h1: u32 = 0xEFCDAB89;
+    let mut h2: u32 = 0x98BADCFE;
+    let mut h3: u32 = 0x10325476;
+    let mut h4: u32 = 0xC3D2E1F0;
+
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A827999),
+                20..=39 => (b ^ c ^ d, 0x6ED9EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
+                _ => (b ^ c ^ d, 0xCA62C1D6),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    let mut out = [0u8; 20];
+    out[0..4].copy_from_slice(&h0.to_be_bytes());
+    out[4..8].copy_from_slice(&h1.to_be_bytes());
+    out[8..12].copy_from_slice(&h2.to_be_bytes());
+    out[12..16].copy_from_slice(&h3.to_be_bytes());
+    out[16..20].copy_from_slice(&h4.to_be_bytes());
+    out
+}
+
+fn hmac_sha1(key: &[u8], msg: &[u8]) -> [u8; 20] {
+    let mut k = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = sha1_digest(key);
+        k[..20].copy_from_slice(&hashed);
+    } else {
+        k[..key.len()].copy_from_slice(key);
+    }
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= k[i];
+        opad[i] ^= k[i];
+    }
+    let mut inner = Vec::with_capacity(64 + msg.len());
+    inner.extend_from_slice(&ipad);
+    inner.extend_from_slice(msg);
+    let inner_hash = sha1_digest(&inner);
+
+    let mut outer = Vec::with_capacity(64 + 20);
+    outer.extend_from_slice(&opad);
+    outer.extend_from_slice(&inner_hash);
+    sha1_digest(&outer)
+}
+
+fn generate_totp_sha1(secret_b32: &str, unix_secs: i64) -> Result<String, String> {
+    let key = decode_base32(secret_b32)?;
+    let counter = (unix_secs.max(0) as u64) / 30;
+    let hash = hmac_sha1(&key, &counter.to_be_bytes());
+    let offset = (hash[19] & 0x0f) as usize;
+    let binary = ((hash[offset] as u32 & 0x7f) << 24)
+        | ((hash[offset + 1] as u32) << 16)
+        | ((hash[offset + 2] as u32) << 8)
+        | (hash[offset + 3] as u32);
+    Ok(format!("{:06}", binary % 1_000_000))
+}
+
+fn parse_gql_track_data(d: &Value) -> Option<Track> {
+    if d.is_null() {
+        return None;
+    }
+    let uri = d["uri"]
+        .as_str()
+        .or_else(|| d["_uri"].as_str())?;
+    let id = uri.rsplit(':').next().filter(|s| !s.is_empty())?.to_string();
+    let title = d["name"].as_str()?.to_string();
+    let artists: Vec<ArtistRef> = d["artists"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let aid = a["uri"]
+                .as_str()
+                .and_then(|u| u.rsplit(':').next())
+                .unwrap_or_default()
+                .to_string();
+            let aname = a["profile"]["name"]
+                .as_str()
+                .or_else(|| a["name"].as_str())?
+                .to_string();
+            Some(ArtistRef { id: aid, name: aname })
+        })
+        .collect();
+    let album_obj = &d["albumOfTrack"];
+    let cover = first_gql_image(&album_obj["coverArt"]);
+    let album = album_obj["name"].as_str().map(|name| AlbumRef {
+        id: album_obj["uri"]
+            .as_str()
+            .and_then(|u| u.rsplit(':').next())
+            .unwrap_or_default()
+            .to_string(),
+        name: name.to_string(),
+        cover_url: cover.clone(),
+    });
+    let duration_ms = d["duration"]["totalMilliseconds"]
+        .as_u64()
+        .or_else(|| d["trackDuration"]["totalMilliseconds"].as_u64())
+        .unwrap_or(0);
+    let explicit = d["contentRating"]["label"].as_str() == Some("EXPLICIT");
+    Some(Track {
+        id: id.clone(),
+        provider: MetadataProviderId::Spotify,
+        title,
+        artists,
+        album,
+        duration_ms,
+        cover_url: cover,
+        isrc: None,
+        explicit,
+        external_uri: Some(format!("https://open.spotify.com/track/{id}")),
+        local_path: None,
+        yt_video_id: None,
+    })
+}
+
+fn parse_gql_library_track(entry: &Value) -> Option<Track> {
+    let track_wrap = &entry["track"];
+    if !track_wrap["data"].is_null() {
+        let mut d = track_wrap["data"].clone();
+        if d["uri"].is_null() {
+            if let Some(u) = track_wrap["_uri"].as_str() {
+                d["uri"] = json!(u);
+            }
+        }
+        return parse_gql_track_data(&d);
+    }
+    parse_gql_track_data(track_wrap)
+}
+
+fn first_gql_image(images: &Value) -> Option<String> {
+    if let Some(url) = images["sources"]
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|o| o["url"].as_str())
+    {
+        return Some(url.to_string());
+    }
+    images["items"]
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|it| it["sources"].as_array())
+        .and_then(|s| s.first())
+        .and_then(|o| o["url"].as_str())
+        .map(|s| s.to_string())
+}
+
+fn parse_gql_playlist_data(uri: &str, pl: &Value) -> Option<PlaylistSummary> {
+    if pl["__typename"].as_str() != Some("Playlist") {
+        return None;
+    }
+    let id = uri.rsplit(':').next().filter(|s| !s.is_empty())?.to_string();
+    let name = pl["name"].as_str()?.to_string();
+    let description = pl["description"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string());
+    let owner = pl["ownerV2"]["data"]["name"]
+        .as_str()
+        .map(|s| s.to_string());
+    let cover_url = first_gql_image(&pl["images"]);
+    Some(PlaylistSummary {
+        id,
+        provider: MetadataProviderId::Spotify,
+        name,
+        description,
+        owner,
+        cover_url,
+        track_count: None,
+        is_local: false,
+    })
+}
+
+fn parse_gql_library_playlist(entry: &Value) -> Option<PlaylistSummary> {
+    let item = &entry["item"];
+    if item["__typename"].as_str() != Some("PlaylistResponseWrapper") {
+        return None;
+    }
+    let uri = item["_uri"]
+        .as_str()
+        .or_else(|| item["data"]["uri"].as_str())?;
+    parse_gql_playlist_data(uri, &item["data"])
+}
+
+fn parse_gql_album_data(al: &Value) -> Option<AlbumSummary> {
+    if al["__typename"].as_str() != Some("Album") {
+        return None;
+    }
+    let uri = al["uri"].as_str()?;
+    let id = uri.rsplit(':').next().filter(|s| !s.is_empty())?.to_string();
+    let title = al["name"].as_str()?.to_string();
+    let artists: Vec<ArtistRef> = al["artists"]["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let aid = a["uri"]
+                .as_str()
+                .and_then(|u| u.rsplit(':').next())
+                .unwrap_or_default()
+                .to_string();
+            let aname = a["profile"]["name"].as_str()?.to_string();
+            Some(ArtistRef { id: aid, name: aname })
+        })
+        .collect();
+    let cover_url = first_gql_image(&al["coverArt"]);
+    let release_date = al["date"]["year"]
+        .as_i64()
+        .map(|y| y.to_string())
+        .or_else(|| al["date"]["isoString"].as_str().map(|s| s.to_string()));
+    Some(AlbumSummary {
+        id,
+        provider: MetadataProviderId::Spotify,
+        title,
+        artists,
+        cover_url,
+        release_date,
+    })
+}
+
+fn parse_gql_library_album(entry: &Value) -> Option<AlbumSummary> {
+    let item = &entry["item"];
+    if item["__typename"].as_str() != Some("AlbumResponseWrapper") {
+        return None;
+    }
+    parse_gql_album_data(&item["data"])
+}
+
+fn parse_gql_artist_data(ar: &Value) -> Option<ArtistSummary> {
+    if ar["__typename"].as_str() != Some("Artist") {
+        return None;
+    }
+    let uri = ar["uri"].as_str()?;
+    let id = uri.rsplit(':').next().filter(|s| !s.is_empty())?.to_string();
+    let name = ar["profile"]["name"].as_str()?.to_string();
+    let cover_url = first_gql_image(&ar["visuals"]["avatarImage"]);
+    Some(ArtistSummary {
+        id,
+        provider: MetadataProviderId::Spotify,
+        name,
+        cover_url,
+        subtitle: Some("Artista".to_string()),
+    })
+}
+
+fn parse_gql_browse_card(item: &Value) -> Option<BrowseCard> {
+    let uri = item["uri"].as_str().unwrap_or_default();
+    let wrapper = item["content"]["__typename"].as_str().unwrap_or_default();
+    let data = &item["content"]["data"];
+    match wrapper {
+        "PlaylistResponseWrapper" => parse_gql_playlist_data(uri, data).map(BrowseCard::Playlist),
+        "AlbumResponseWrapper" => {
+            let mut d = data.clone();
+            if d["uri"].is_null() && !uri.is_empty() {
+                d["uri"] = json!(uri);
+            }
+            parse_gql_album_data(&d).map(BrowseCard::Album)
+        }
+        "ArtistResponseWrapper" => {
+            let mut d = data.clone();
+            if d["uri"].is_null() && !uri.is_empty() {
+                d["uri"] = json!(uri);
+            }
+            parse_gql_artist_data(&d).map(BrowseCard::Artist)
+        }
+        _ => None,
     }
 }
 

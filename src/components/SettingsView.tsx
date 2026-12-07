@@ -1,10 +1,11 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import {
   CheckCircle2,
   ChevronLeft,
-  Copy,
   Cpu,
-  KeyRound,
+  Disc3,
+  Layers,
+  LogIn,
   LogOut,
   Palette,
   RefreshCw,
@@ -14,6 +15,16 @@ import {
 import { api, EQ_PRESETS } from "../api";
 import { useSpotMelStore } from "../store/useSpotMelStore";
 import type { AppSettings, ShuffleMode, ThemeStyle } from "../types";
+import { MP3_SKINS } from "./hardware/SkinDrawer";
+
+const THEME_PALETTES: { id: ThemeStyle; title: string; subtitle: string }[] = [
+  { id: "blue", title: "Azul hielo", subtitle: "Obsidiana · acento azul frío" },
+  { id: "pink", title: "Rosa neón", subtitle: "Obsidiana · acento rosa suave" },
+  { id: "emerald", title: "Esmeralda", subtitle: "Obsidiana · acento verde menta" },
+  { id: "amber", title: "Ámbar cálido", subtitle: "Obsidiana · acento dorado retro" },
+  { id: "violet", title: "Violeta", subtitle: "Obsidiana · acento lavanda" },
+  { id: "silver", title: "Plata mono", subtitle: "Obsidiana · acento titanio claro" },
+];
 
 const EQ_FREQS = ["31Hz", "62Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz"];
 
@@ -26,19 +37,13 @@ export function SettingsView() {
     goBack,
     themeStyle,
     setThemeStyle,
+    mp3Skin,
+    setMp3Skin,
     showToast,
   } = useSpotMelStore();
-  const [clientIdDraft, setClientIdDraft] = useState(settings?.spotifyClientId ?? "");
-  const [showClientSetup, setShowClientSetup] = useState(!(settings?.spotifyClientId ?? "").trim());
-  const [manualCode, setManualCode] = useState("");
+  const [manualCookie, setManualCookie] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
-
-  useEffect(() => {
-    if (settings?.spotifyClientId) {
-      setClientIdDraft(settings.spotifyClientId);
-    }
-  }, [settings?.spotifyClientId]);
 
   if (!settings) return null;
 
@@ -54,35 +59,21 @@ export function SettingsView() {
 
   const handleSelectTheme = async (style: ThemeStyle) => {
     await setThemeStyle(style);
-    showToast(style === "blue" ? "Estilo Azul aplicado" : "Estilo Rosa aplicado");
+    const meta = THEME_PALETTES.find((p) => p.id === style);
+    showToast(`Paleta ${meta?.title ?? style} aplicada`);
   };
 
-  const handleSaveClientId = async () => {
-    const trimmed = clientIdDraft.trim();
-    await patchSetting({ spotifyClientId: trimmed }, "Client ID OAuth guardado");
-    if (trimmed) setShowClientSetup(false);
-  };
-
-  const handleSpotifyOAuth = async () => {
-    const effectiveId = clientIdDraft.trim() || settings.spotifyClientId.trim();
-    if (!effectiveId) {
-      setShowClientSetup(true);
-      showToast("Pega primero tu Spotify OAuth Client ID abajo");
-      return;
-    }
+  const handleSpotifyLogin = async () => {
     setLoginBusy(true);
     try {
-      if (clientIdDraft.trim() && clientIdDraft.trim() !== settings.spotifyClientId) {
-        await patchSetting({ spotifyClientId: clientIdDraft.trim() });
-      }
       const profile = await api.startSpotifyLogin();
       if (profile) {
         const updated = await api.getSettings();
         useSpotMelStore.setState({ settings: updated });
-        showToast(`Conectado a Spotify OAuth como ${profile.displayName}`);
+        showToast(`Spotify conectado: ${profile.displayName}`);
         await Promise.all([refreshHome(), refreshLibrary()]);
       } else {
-        showToast("Autoriza en el navegador y regresarás automáticamente a SpotMel");
+        showToast("Inicia sesión con tu cuenta de Spotify para continuar");
       }
     } catch (e) {
       showToast(String(e));
@@ -91,28 +82,29 @@ export function SettingsView() {
     }
   };
 
-  const handleManualCallback = async () => {
-    const raw = manualCode.trim();
+  const handleManualCookie = async () => {
+    const raw = manualCookie.trim();
     if (!raw) return;
-    let code = raw;
+    setLoginBusy(true);
     try {
-      if (raw.includes("code=")) {
-        const parsed = new URL(raw);
-        code = parsed.searchParams.get("code") ?? raw;
-      }
-    } catch {
-      // keep raw
-    }
-    try {
-      const profile = await api.completeSpotifyCallback(code);
-      setManualCode("");
+      const profile = await api.completeSpotifyCookie(raw);
+      setManualCookie("");
       const updated = await api.getSettings();
       useSpotMelStore.setState({ settings: updated });
-      showToast(`Sesión Spotify activa: ${profile.displayName}`);
+      showToast(`Spotify conectado: ${profile.displayName}`);
       await Promise.all([refreshHome(), refreshLibrary()]);
     } catch (e) {
       showToast(String(e));
+    } finally {
+      setLoginBusy(false);
     }
+  };
+
+  const handleLogout = async () => {
+    await api.logoutSpotify();
+    const updated = await api.getSettings();
+    useSpotMelStore.setState({ settings: updated });
+    showToast("Sesión de Spotify cerrada");
   };
 
   return (
@@ -121,66 +113,101 @@ export function SettingsView() {
         <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
           <ChevronLeft size={22} />
         </button>
-        <h1>Configuración y estilo</h1>
+        <h1>Ajustes</h1>
       </div>
 
       <div className="view-header-row hide-mobile">
         <h1>Ajustes de SpotMel</h1>
       </div>
 
-      {/* Dual Visual Style Switcher: Blue & Pink */}
-      <section className="settings-card">
-        <div className="settings-card-head">
-          <Palette size={18} />
+      {/* Spotify Account — Spotube-style 1-tap login */}
+      <section className="settings-group spotify-hero-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge accent">
+            <Disc3 size={18} />
+          </span>
           <div>
-            <h2>Estilo visual (Azul / Rosa)</h2>
-            <p>Intercambia al instante entre Azul eléctrico y Rosa vibrante.</p>
-          </div>
-        </div>
-
-        <div className="theme-choice-grid">
-          <button
-            type="button"
-            className="theme-choice-card blue-preview"
-            data-selected={themeStyle === "blue"}
-            onClick={() => void handleSelectTheme("blue")}
-          >
-            <span className="theme-swatch blue" aria-hidden="true" />
-            <div>
-              <strong>Estilo Azul</strong>
-              <span>Azul eléctrico sobre negro profundo</span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            className="theme-choice-card pink-preview"
-            data-selected={themeStyle === "pink"}
-            onClick={() => void handleSelectTheme("pink")}
-          >
-            <span className="theme-swatch pink" aria-hidden="true" />
-            <div>
-              <strong>Estilo Rosa</strong>
-              <span>Rosa vibrante sobre noche oscura</span>
-            </div>
-          </button>
-        </div>
-      </section>
-
-      {/* Spotify OAuth 2.0 + Metadata Dual */}
-      <section className="settings-card">
-        <div className="settings-card-head">
-          <KeyRound size={18} />
-          <div>
-            <h2>Cuenta de Spotify (OAuth 2.0) y Catálogo</h2>
+            <h2>Cuenta de Spotify y Catálogo</h2>
             <p>
-              Inicia sesión mediante Spotify OAuth oficial para cargar tus playlists y «Tus Me
-              Gusta», mientras YouTube Music reproduce el audio.
+              Inicia sesión directamente con tu cuenta de Spotify para traer tus playlists y «Tus Me
+              Gusta». El audio se reproduce gratis vía YouTube Music.
             </p>
           </div>
         </div>
 
+        <div className="spotify-account-card">
+          {settings.spotifyLoggedIn ? (
+            <div className="spotify-connected-row">
+              <div className="spotify-connected-info">
+                <span className="connected-badge">
+                  <CheckCircle2 size={16} /> Conectado como{" "}
+                  <strong>{settings.spotifyUserName ?? "Usuario Spotify"}</strong>
+                </span>
+                <span className="muted-text">
+                  Sesión activa · Renovación automática sin Client ID
+                </span>
+              </div>
+              <button type="button" className="danger-btn" onClick={() => void handleLogout()}>
+                <LogOut size={15} /> Cerrar sesión
+              </button>
+            </div>
+          ) : (
+            <div className="spotify-login-cta">
+              <button
+                type="button"
+                className="primary-btn spotify-login-btn"
+                disabled={loginBusy}
+                onClick={() => void handleSpotifyLogin()}
+              >
+                <LogIn size={17} />
+                {loginBusy ? "Abriendo Spotify..." : "Iniciar sesión con Spotify"}
+              </button>
+              <span className="muted-text">
+                Solo inicia sesión en tu cuenta y listo — sin configuraciones ni claves API.
+              </span>
+            </div>
+          )}
+
+          {!settings.spotifyLoggedIn && (
+            <details className="advanced-cookie-disclosure">
+              <summary>Opción avanzada (pegar cookie sp_dc manualmente)</summary>
+              <div className="field-inline">
+                <input
+                  type="password"
+                  value={manualCookie}
+                  onChange={(e) => setManualCookie(e.target.value)}
+                  placeholder="sp_dc=..."
+                />
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={loginBusy || !manualCookie.trim()}
+                  onClick={() => void handleManualCookie()}
+                >
+                  Conectar
+                </button>
+              </div>
+            </details>
+          )}
+        </div>
+
         <div className="provider-toggle-cards">
+          <button
+            type="button"
+            className="provider-option-card"
+            data-selected={settings.metadataProvider === "spotify"}
+            onClick={() => {
+              if (!settings.spotifyLoggedIn) {
+                void handleSpotifyLogin();
+                return;
+              }
+              void useSpotMelStore.getState().switchProvider("spotify");
+            }}
+          >
+            <strong>Spotify</strong>
+            <span>Tus playlists, historial y «Tus Me Gusta» sincronizados.</span>
+          </button>
+
           <button
             type="button"
             className="provider-option-card"
@@ -188,147 +215,97 @@ export function SettingsView() {
             onClick={() => void useSpotMelStore.getState().switchProvider("ytmusic")}
           >
             <strong>YouTube Music</strong>
-            <span>Catálogo inmediato sin cuenta externa.</span>
-          </button>
-
-          <button
-            type="button"
-            className="provider-option-card"
-            data-selected={settings.metadataProvider === "spotify"}
-            onClick={() => {
-              if (!settings.spotifyLoggedIn) {
-                void handleSpotifyOAuth();
-                return;
-              }
-              void useSpotMelStore.getState().switchProvider("spotify");
-            }}
-          >
-            <strong>Spotify OAuth</strong>
-            <span>Tu cuenta Spotify con audio YouTube y descargas en Tus Me Gusta.</span>
+            <span>Catálogo abierto inmediato sin necesidad de cuenta.</span>
           </button>
         </div>
+      </section>
 
-        <div className="spotify-auth-box">
-          <div className="auth-actions">
-            {settings.spotifyLoggedIn ? (
-              <>
-                <span className="connected-badge">
-                  <CheckCircle2 size={15} /> OAuth conectado:{" "}
-                  <strong>{settings.spotifyUserName ?? "Usuario Spotify"}</strong>
-                </span>
-                <button
-                  type="button"
-                  className="danger-btn"
-                  onClick={() =>
-                    void api.logoutSpotify().then(async () => {
-                      useSpotMelStore.setState({ settings: await api.getSettings() });
-                      showToast("Sesión de Spotify cerrada");
-                    })
-                  }
-                >
-                  <LogOut size={15} /> Cerrar sesión
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="primary-btn"
-                disabled={loginBusy}
-                onClick={() => void handleSpotifyOAuth()}
-              >
-                {loginBusy ? "Abriendo Spotify OAuth..." : "Iniciar sesión con Spotify (OAuth)"}
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={() => setShowClientSetup((v) => !v)}
-            >
-              {showClientSetup ? "Ocultar config OAuth" : "Configurar Client ID"}
-            </button>
+      {/* 6 Color Palettes */}
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <Palette size={18} />
+          </span>
+          <div>
+            <h2>Estilo visual</h2>
+            <p>Personaliza el color de acento en toda la aplicación.</p>
           </div>
+        </div>
 
-          {showClientSetup && (
-            <div className="oauth-setup-panel">
-              <div className="field-inline">
-                <label className="field" style={{ flex: 1 }}>
-                  <span>Spotify OAuth Client ID (developer.spotify.com)</span>
-                  <input
-                    type="text"
-                    value={clientIdDraft}
-                    onChange={(e) => setClientIdDraft(e.target.value)}
-                    placeholder="Pega tu Client ID OAuth"
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => void handleSaveClientId()}
-                >
-                  Guardar
-                </button>
+        <div className="theme-choice-grid">
+          {THEME_PALETTES.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="theme-choice-card"
+              data-selected={themeStyle === p.id}
+              onClick={() => void handleSelectTheme(p.id)}
+            >
+              <span className={`theme-swatch ${p.id}`} aria-hidden="true" />
+              <div>
+                <strong>{p.title}</strong>
+                <span>{p.subtitle}</span>
               </div>
+            </button>
+          ))}
+        </div>
+      </section>
 
-              <div className="redirect-uri-row">
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => {
-                    void navigator.clipboard.writeText("spotmel://callback");
-                    showToast("Copiado: spotmel://callback");
-                  }}
-                >
-                  <Copy size={12} /> spotmel://callback
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  onClick={() => {
-                    void navigator.clipboard.writeText("http://127.0.0.1:43891/callback");
-                    showToast("Copiado: http://127.0.0.1:43891/callback");
-                  }}
-                >
-                  <Copy size={12} /> http://127.0.0.1:43891/callback
-                </button>
-              </div>
+      {/* 8 Customizable MP3 Player Skins */}
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <Layers size={18} />
+          </span>
+          <div>
+            <h2>Estilo del reproductor MP3</h2>
+            <p>Elige entre 8 diseños distintos para el reproductor a pantalla completa.</p>
+          </div>
+        </div>
 
-              {!settings.spotifyLoggedIn && (
-                <div className="field-inline">
-                  <input
-                    type="text"
-                    value={manualCode}
-                    onChange={(e) => setManualCode(e.target.value)}
-                    placeholder="O pega aquí la URL callback si autorizaste en otro navegador..."
-                  />
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    disabled={!manualCode.trim()}
-                    onClick={() => void handleManualCallback()}
-                  >
-                    Completar
-                  </button>
+        <div className="skin-grid">
+          {MP3_SKINS.map((skin) => (
+            <button
+              key={skin.id}
+              type="button"
+              className="skin-card"
+              data-active={mp3Skin === skin.id}
+              onClick={() => {
+                setMp3Skin(skin.id);
+                showToast(`Reproductor: ${skin.title}`);
+              }}
+            >
+              <div className="skin-mini-preview" style={{ background: skin.shellBg }}>
+                <span className="skin-mini-tag">{skin.tag}</span>
+                <div className="skin-mini-screen" style={{ background: skin.screenBg }}>
+                  <span className="skin-mini-bar" style={{ background: skin.accent }} />
                 </div>
-              )}
-            </div>
-          )}
+                <div className="skin-mini-wheel" style={{ background: skin.wheelBg }}>
+                  <span className="skin-mini-dot" style={{ background: skin.accent }} />
+                </div>
+              </div>
+              <strong>{skin.title}</strong>
+              <span>{skin.subtitle}</span>
+            </button>
+          ))}
         </div>
       </section>
 
       {/* Playback & Offline */}
-      <section className="settings-card">
-        <div className="settings-card-head">
-          <Volume2 size={18} />
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <Volume2 size={18} />
+          </span>
           <div>
-            <h2>Reproducción, Aleatorio y Offline</h2>
-            <p>Las descargas se administran igual que Spotify desde «Tus Me Gusta» y tus playlists.</p>
+            <h2>Reproducción y Offline</h2>
+            <p>Controla calidad de audio, aleatorio y descargas locales.</p>
           </div>
         </div>
 
         <div className="settings-grid">
           <label className="field">
-            <span>Calidad de audio (YouTube Music)</span>
+            <span>Calidad de audio (YouTube)</span>
             <select
               value={settings.audioQuality}
               onChange={(e) => void patchSetting({ audioQuality: e.target.value }, "Calidad actualizada")}
@@ -348,95 +325,105 @@ export function SettingsView() {
               }
             >
               <option value="classic">Clásico</option>
-              <option value="fewer_repeats">Menos repeticiones (recencia real)</option>
-              <option value="smart_shuffle">Aleatorio inteligente (con recomendaciones)</option>
+              <option value="fewer_repeats">Menos repeticiones</option>
+              <option value="smart_shuffle">Aleatorio inteligente</option>
             </select>
           </label>
         </div>
 
-        <label className="toggle-row">
-          <div>
-            <strong>Descargar automáticamente al dar «Me gusta»</strong>
-            <span>Guarda offline en segundo plano cada canción marcada en Tus Me Gusta.</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.autoDownloadLiked}
-            onChange={(e) =>
-              void patchSetting(
-                { autoDownloadLiked: e.target.checked },
-                e.target.checked
-                  ? "Auto-descarga de Me gusta activada"
-                  : "Auto-descarga desactivada",
-              )
-            }
-          />
-        </label>
+        <div className="toggle-list">
+          <label className="toggle-row">
+            <div>
+              <strong>Descargar al dar «Me gusta»</strong>
+              <span>Guarda offline en segundo plano tus canciones favoritas.</span>
+            </div>
+            <input
+              type="checkbox"
+              className="spotmel-switch"
+              checked={settings.autoDownloadLiked}
+              onChange={(e) =>
+                void patchSetting(
+                  { autoDownloadLiked: e.target.checked },
+                  e.target.checked
+                    ? "Auto-descarga de Me gusta activada"
+                    : "Auto-descarga desactivada",
+                )
+              }
+            />
+          </label>
 
-        <label className="toggle-row">
-          <div>
-            <strong>Modo sin conexión (Offline)</strong>
-            <span>Usa solo canciones descargadas sin consumir datos.</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.offlineMode}
-            onChange={(e) => void patchSetting({ offlineMode: e.target.checked })}
-          />
-        </label>
+          <label className="toggle-row">
+            <div>
+              <strong>Modo sin conexión (Offline)</strong>
+              <span>Reproduce únicamente tus descargas sin usar datos.</span>
+            </div>
+            <input
+              type="checkbox"
+              className="spotmel-switch"
+              checked={settings.offlineMode}
+              onChange={(e) => void patchSetting({ offlineMode: e.target.checked })}
+            />
+          </label>
 
-        <label className="toggle-row">
-          <div>
-            <strong>Autoplay</strong>
-            <span>Continúa automáticamente con radio similar al terminar la cola.</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.autoplay}
-            onChange={(e) => void patchSetting({ autoplay: e.target.checked })}
-          />
-        </label>
+          <label className="toggle-row">
+            <div>
+              <strong>Autoplay</strong>
+              <span>Continúa con música similar al terminar la cola.</span>
+            </div>
+            <input
+              type="checkbox"
+              className="spotmel-switch"
+              checked={settings.autoplay}
+              onChange={(e) => void patchSetting({ autoplay: e.target.checked })}
+            />
+          </label>
 
-        <label className="toggle-row">
-          <div>
-            <strong>Reproducción sin pausas (Gapless)</strong>
-            <span>Pre-carga la siguiente canción antes de terminar la actual.</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.gapless}
-            onChange={(e) => void patchSetting({ gapless: e.target.checked })}
-          />
-        </label>
+          <label className="toggle-row">
+            <div>
+              <strong>Reproducción sin pausas (Gapless)</strong>
+              <span>Pre-carga la siguiente pista antes de terminar la actual.</span>
+            </div>
+            <input
+              type="checkbox"
+              className="spotmel-switch"
+              checked={settings.gapless}
+              onChange={(e) => void patchSetting({ gapless: e.target.checked })}
+            />
+          </label>
 
-        <label className="toggle-row">
-          <div>
-            <strong>Normalizar volumen</strong>
-            <span>Equilibra la intensidad entre distintas fuentes de YouTube.</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.normalizeVolume}
-            onChange={(e) => void patchSetting({ normalizeVolume: e.target.checked })}
-          />
-        </label>
+          <label className="toggle-row">
+            <div>
+              <strong>Normalizar volumen</strong>
+              <span>Equilibra la intensidad entre distintas fuentes de audio.</span>
+            </div>
+            <input
+              type="checkbox"
+              className="spotmel-switch"
+              checked={settings.normalizeVolume}
+              onChange={(e) => void patchSetting({ normalizeVolume: e.target.checked })}
+            />
+          </label>
 
-        <label className="toggle-row">
-          <div>
-            <strong>Minimizar a la bandeja (Linux Desktop)</strong>
-            <span>Mantiene la música activa al cerrar la ventana principal.</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.minimizeToTray}
-            onChange={(e) => void patchSetting({ minimizeToTray: e.target.checked })}
-          />
-        </label>
+          {diagnostics?.platform !== "android" && (
+            <label className="toggle-row">
+              <div>
+                <strong>Minimizar a la bandeja</strong>
+                <span>Mantiene la música activa al cerrar la ventana principal.</span>
+              </div>
+              <input
+                type="checkbox"
+                className="spotmel-switch"
+                checked={settings.minimizeToTray}
+                onChange={(e) => void patchSetting({ minimizeToTray: e.target.checked })}
+              />
+            </label>
+          )}
+        </div>
 
-        <div className="field">
+        <div className="field crossfade-field">
           <div className="queue-section-header">
             <span>Crossfade entre canciones</span>
-            <strong>{settings.crossfadeSecs}s</strong>
+            <strong className="tabular-num">{settings.crossfadeSecs}s</strong>
           </div>
           <input
             type="range"
@@ -452,16 +439,18 @@ export function SettingsView() {
       </section>
 
       {/* Equalizer */}
-      <section className="settings-card">
-        <div className="settings-card-head">
-          <Sliders size={18} />
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <Sliders size={18} />
+          </span>
           <div>
             <h2>Ecualizador de 10 bandas</h2>
-            <p>Aplicado en tiempo real al motor de audio.</p>
+            <p>Ajuste en tiempo real sobre el motor de audio.</p>
           </div>
         </div>
 
-        <div className="chip-row">
+        <div className="chip-scroll-row">
           {Object.keys(EQ_PRESETS).map((presetName) => (
             <button
               key={presetName}
@@ -486,7 +475,7 @@ export function SettingsView() {
             const pct = ((val + 12) / 24) * 100;
             return (
               <div key={freq} className="eq-band">
-                <span className="eq-val">{val > 0 ? `+${val}` : val}dB</span>
+                <span className="eq-val tabular-num">{val > 0 ? `+${val}` : val}dB</span>
                 <input
                   type="range"
                   className="spotmel-slider"
@@ -509,9 +498,11 @@ export function SettingsView() {
         </div>
       </section>
 
-      <section className="settings-card">
-        <div className="settings-card-head">
-          <Cpu size={18} />
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <Cpu size={18} />
+          </span>
           <div>
             <h2>Motor nativo</h2>
             <p>Plataforma: {diagnostics?.platform ?? "..."}</p>

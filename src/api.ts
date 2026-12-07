@@ -26,6 +26,8 @@ export const api = {
     invoke<AppSettings>("update_settings", patch),
 
   startSpotifyLogin: () => invoke<SpotifyUserProfile | null>("start_spotify_login"),
+  completeSpotifyCookie: (spDc: string) =>
+    invoke<SpotifyUserProfile>("complete_spotify_cookie", { spDc }),
   completeSpotifyCallback: (code: string) =>
     invoke<SpotifyUserProfile>("complete_spotify_callback", { code }),
   logoutSpotify: () => invoke<void>("logout_spotify"),
@@ -177,6 +179,41 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function friendlyError(raw: unknown, fallback = "Ocurrió un problema. Inténtalo de nuevo."): string {
+  const s = String(raw ?? "").trim();
+  if (!s) return fallback;
+  const low = s.toLowerCase();
+  if (
+    low.includes("error sending request") ||
+    low.includes("dns") ||
+    low.includes("resolve host") ||
+    low.includes("no address associated") ||
+    low.includes("network") ||
+    low.includes("failed to lookup") ||
+    low.includes("timed out") ||
+    low.includes("connection refused") ||
+    low.includes("sin conexión")
+  ) {
+    return "Sin conexión a internet. Conéctate para cargar este contenido.";
+  }
+  if (low.includes("rate-limit") || low.includes("429")) {
+    return "Demasiadas solicitudes seguidas. Espera unos segundos e inténtalo de nuevo.";
+  }
+  if (low.includes("403") || low.includes("forbidden")) {
+    return "No se pudo obtener esta pista en este momento. Intenta de nuevo.";
+  }
+  if (low.includes("401") || low.includes("caducada") || low.includes("expiró")) {
+    return "Tu sesión expiró. Vuelve a iniciar sesión desde Configuración.";
+  }
+  if (low.includes("no está descargada") || low.includes("offline")) {
+    return "Esta canción no está descargada para escuchar sin conexión.";
+  }
+  if (low.includes("http://") || low.includes("https://") || low.includes("newpipe") || low.includes("gql")) {
+    return fallback;
+  }
+  return s.length > 110 ? fallback : s;
 }
 
 export const EQ_PRESETS: Record<string, number[]> = {

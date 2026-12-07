@@ -16,6 +16,7 @@ static EVENT_TX: StdMutex<Option<mpsc::UnboundedSender<AudioEvent>>> = StdMutex:
 static APP_HANDLE: StdMutex<Option<AppHandle>> = StdMutex::new(None);
 static PENDING_OAUTH_CODE: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_OAUTH_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
+static PENDING_SP_DC: StdMutex<Option<String>> = StdMutex::new(None);
 
 pub fn register_event_sender(tx: mpsc::UnboundedSender<AudioEvent>) {
     if let Ok(mut guard) = EVENT_TX.lock() {
@@ -35,6 +36,11 @@ pub fn set_app_handle(app: &AppHandle) {
     if let Ok(mut pending_err) = PENDING_OAUTH_ERROR.lock() {
         if let Some(err) = pending_err.take() {
             let _ = app.emit("spotify-oauth-error", err);
+        }
+    }
+    if let Ok(mut pending_cookie) = PENDING_SP_DC.lock() {
+        if let Some(sp_dc) = pending_cookie.take() {
+            let _ = app.emit("spotify-sp-dc", sp_dc);
         }
     }
 }
@@ -175,6 +181,64 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnOAuthErro
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnSpotifyCookie(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    sp_dc: JString<'_>,
+) {
+    let cookie_str = get_jstring(&mut env, &sp_dc);
+    if cookie_str.is_empty() {
+        return;
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("spotify-sp-dc", cookie_str);
+            return;
+        }
+    }
+    if let Ok(mut pending) = PENDING_SP_DC.lock() {
+        *pending = Some(cookie_str);
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnSpotifyAuthError(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    error: JString<'_>,
+) {
+    let err_str = get_jstring(&mut env, &error);
+    if err_str.is_empty() {
+        return;
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("spotify-oauth-error", err_str);
+            return;
+        }
+    }
+    if let Ok(mut pending) = PENDING_OAUTH_ERROR.lock() {
+        *pending = Some(err_str);
+    }
+}
+
+pub fn open_spotify_login() -> Result<(), String> {
+    with_bridge(|env, cls| {
+        env.call_static_method(cls, "openSpotifyLogin", "()V", &[])
+            .map_err(|e| format!("JNI openSpotifyLogin: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn clear_spotify_cookies() -> Result<(), String> {
+    with_bridge(|env, cls| {
+        env.call_static_method(cls, "clearSpotifyCookies", "()V", &[])
+            .map_err(|e| format!("JNI clearSpotifyCookies: {e}"))?;
+        Ok(())
+    })
+}
+
 pub fn open_external_url(url: &str) -> Result<(), String> {
     with_bridge(|env, cls| {
         let j_url = env.new_string(url).map_err(|e| e.to_string())?;
@@ -300,6 +364,32 @@ pub fn set_muted(muted: bool) -> Result<(), String> {
             &[JValue::Bool(if muted { 1 } else { 0 } as jboolean)],
         )
         .map_err(|e| format!("JNI setMuted: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn update_download_notification(
+    active: bool,
+    completed: u32,
+    total: u32,
+    current_title: &str,
+    progress_pct: u32,
+) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        let j_title = env.new_string(current_title).map_err(|e| e.to_string())?;
+        env.call_static_method(
+            cls,
+            "updateDownloadNotification",
+            "(ZIILjava/lang/String;I)V",
+            &[
+                JValue::Bool(if active { 1 } else { 0 } as jboolean),
+                JValue::Int(completed as jint),
+                JValue::Int(total as jint),
+                JValue::Object(&j_title),
+                JValue::Int(progress_pct as jint),
+            ],
+        )
+        .map_err(|e| format!("JNI updateDownloadNotification: {e}"))?;
         Ok(())
     })
 }

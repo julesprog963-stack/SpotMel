@@ -1,4 +1,5 @@
 import { useRef, useState, type DragEvent, type TouchEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowDown,
   Disc3,
@@ -13,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   User,
+  X,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../api";
 import { useSpotMelStore } from "../store/useSpotMelStore";
@@ -44,19 +46,28 @@ export function TrackList({
     setDragPayload,
     setPlayerState,
     refreshDownloads,
+    networkOffline,
+    settings,
     showToast,
   } = useSpotMelStore();
 
-  const [menuTrackKey, setMenuTrackKey] = useState<string | null>(null);
+  const [menuTrack, setMenuTrack] = useState<Track | null>(null);
   const [swipeOffsets, setSwipeOffsets] = useState<Record<string, number>>({});
-  const touchStartRef = useRef<{ x: number; y: number; key: string } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number; key: string; vibed: boolean } | null>(null);
 
   const downloadMap = new Map(downloads.map((d) => [d.trackKey, d]));
   const currentKey = player?.currentTrack ? trackKey(player.currentTrack) : null;
   const isPlaying = player?.status === "playing";
+  const isOffline = Boolean(networkOffline || settings?.offlineMode);
 
   const handlePlayRow = async (index: number, track: Track) => {
     const key = trackKey(track);
+    const dl = downloadMap.get(key);
+    const hasLocal = dl?.status === "completed" || Boolean(track.localPath);
+    if (isOffline && !hasLocal) {
+      showToast("Descarga esta canción con conexión para escucharla sin internet");
+      return;
+    }
     if (currentKey === key) {
       const snap = await api.togglePlayPause();
       setPlayerState(snap);
@@ -77,7 +88,7 @@ export function TrackList({
   const handleTouchStart = (e: TouchEvent, key: string) => {
     const t = e.touches[0];
     if (!t) return;
-    touchStartRef.current = { x: t.clientX, y: t.clientY, key };
+    touchStartRef.current = { x: t.clientX, y: t.clientY, key, vibed: false };
   };
 
   const handleTouchMove = (e: TouchEvent, key: string) => {
@@ -87,8 +98,23 @@ export function TrackList({
     if (!t) return;
     const dx = t.clientX - start.x;
     const dy = Math.abs(t.clientY - start.y);
-    if (dx > 12 && dy < 32) {
-      setSwipeOffsets((prev) => ({ ...prev, [key]: Math.min(dx, 82) }));
+    if (dx > 14 && dx > dy * 1.4) {
+      const clamped = Math.min(dx, 92);
+      if (clamped >= 56 && !start.vibed) {
+        start.vibed = true;
+        try {
+          navigator.vibrate?.(10);
+        } catch {
+          // ignore
+        }
+      }
+      setSwipeOffsets((prev) => ({ ...prev, [key]: clamped }));
+    } else if (dx <= 6 && swipeOffsets[key]) {
+      setSwipeOffsets((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
     }
   };
 
@@ -100,7 +126,7 @@ export function TrackList({
       delete next[key];
       return next;
     });
-    if (offset >= 54) {
+    if (offset >= 56) {
       const snap = await api.addToQueue([track]);
       setPlayerState(snap);
       showToast(`Añadida a la cola: ${track.title}`);
@@ -135,20 +161,32 @@ export function TrackList({
         const dl = downloadMap.get(tKey);
         const isDownloaded = dl?.status === "completed";
         const isDownloading = dl?.status === "downloading" || dl?.status === "waiting";
+        const offlineUnavailable = isOffline && !isDownloaded && !track.localPath;
         const swipeX = swipeOffsets[key] ?? 0;
 
         return (
-          <div key={key} role="listitem" className="track-row-wrap">
-            {swipeX > 8 && (
-              <div className="swipe-queue-hint" aria-hidden="true">
-                <ListPlus size={18} />
-                <span>A la cola</span>
+          <div
+            key={key}
+            role="listitem"
+            className="track-row-wrap"
+            style={{ animationDelay: `${Math.min(idx * 22, 220)}ms` }}
+          >
+            {swipeX > 0 && (
+              <div
+                className="swipe-queue-hint"
+                data-ready={swipeX >= 56}
+                style={{ width: `${swipeX}px` }}
+                aria-hidden="true"
+              >
+                <ListPlus size={19} />
               </div>
             )}
             <div
               className="track-row"
               data-active={active}
+              data-swiping={swipeX > 0}
               data-show-album={showAlbum}
+              data-offline-disabled={offlineUnavailable}
               style={swipeX > 0 ? { transform: `translateX(${swipeX}px)` } : undefined}
               draggable
               onDragStart={(e) => handleDragStart(e, track)}
@@ -267,132 +305,17 @@ export function TrackList({
                   <Heart size={16} fill={liked ? "currentColor" : "none"} />
                 </button>
 
-                <div className="menu-anchor">
-                  <button
-                    type="button"
-                    className="icon-btn-sm"
-                    aria-label={`Opciones para ${track.title}`}
-                    aria-expanded={menuTrackKey === key}
-                    onClick={() => setMenuTrackKey(menuTrackKey === key ? null : key)}
-                  >
-                    <MoreVertical size={17} />
-                  </button>
-
-                  {menuTrackKey === key && (
-                    <div
-                      className="context-popover"
-                      role="menu"
-                      onMouseLeave={() => setMenuTrackKey(null)}
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuTrackKey(null);
-                          void api.playNext([track]).then((snap) => {
-                            setPlayerState(snap);
-                            showToast(`Se reproducirá después: ${track.title}`);
-                          });
-                        }}
-                      >
-                        <ListEnd size={15} /> Reproducir después
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuTrackKey(null);
-                          void api.addToQueue([track]).then((snap) => {
-                            setPlayerState(snap);
-                            showToast(`Añadida a la cola: ${track.title}`);
-                          });
-                        }}
-                      >
-                        <ListPlus size={15} /> Añadir a la cola
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuTrackKey(null);
-                          setAddToPlaylistTrack(track);
-                        }}
-                      >
-                        <Sparkles size={15} /> Añadir a playlist
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuTrackKey(null);
-                          void openSourcePicker(track);
-                        }}
-                      >
-                        <SlidersHorizontal size={15} /> Cambiar fuente YouTube
-                      </button>
-                      {isDownloaded ? (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuTrackKey(null);
-                            void api.deleteDownload(tKey).then(() => {
-                              void refreshDownloads();
-                              showToast(`Descarga eliminada: ${track.title}`);
-                            });
-                          }}
-                        >
-                          <Trash2 size={15} /> Quitar descarga
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuTrackKey(null);
-                            void api.downloadTracks([track]).then(() =>
-                              showToast(`Descargando: ${track.title}`),
-                            );
-                          }}
-                        >
-                          <Download size={15} /> Descargar offline
-                        </button>
-                      )}
-                      {track.album?.id && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuTrackKey(null);
-                            navigate({
-                              page: "album",
-                              provider: track.provider,
-                              id: track.album!.id,
-                            });
-                          }}
-                        >
-                          <Disc3 size={15} /> Ir al álbum
-                        </button>
-                      )}
-                      {track.artists[0]?.id && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuTrackKey(null);
-                            navigate({
-                              page: "artist",
-                              provider: track.provider,
-                              id: track.artists[0].id,
-                            });
-                          }}
-                        >
-                          <User size={15} /> Ir al artista
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  aria-label={`Opciones para ${track.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenuTrack(track);
+                  }}
+                >
+                  <MoreVertical size={17} />
+                </button>
               </div>
 
               <span className="track-duration hide-mobile">{formatDuration(track.durationMs)}</span>
@@ -400,6 +323,170 @@ export function TrackList({
           </div>
         );
       })}
+
+      {/* Fixed bottom Track Action Sheet via React Portal — always above mini-player & bottom nav */}
+      {menuTrack &&
+        createPortal(
+          (() => {
+            const mKey = trackKey(menuTrack);
+            const mDl = downloadMap.get(mKey);
+            const mDownloaded = mDl?.status === "completed";
+            return (
+              <div
+                className="track-sheet-backdrop"
+                role="presentation"
+                onClick={() => setMenuTrack(null)}
+              >
+                <div
+                  className="track-action-sheet"
+                  role="dialog"
+                  aria-label={`Opciones para ${menuTrack.title}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="track-sheet-head">
+                    {menuTrack.coverUrl ? (
+                      <img src={menuTrack.coverUrl} alt="" className="track-sheet-cover" />
+                    ) : (
+                      <span className="track-sheet-cover fallback">
+                        <Disc3 size={20} />
+                      </span>
+                    )}
+                    <div className="track-sheet-meta">
+                      <strong>{menuTrack.title}</strong>
+                      <span>{menuTrack.artists.map((a) => a.name).join(", ") || "Artista"}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      aria-label="Cerrar menú"
+                      onClick={() => setMenuTrack(null)}
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+
+                  <div className="track-sheet-actions" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const t = menuTrack;
+                        setMenuTrack(null);
+                        void api.playNext([t]).then((snap) => {
+                          setPlayerState(snap);
+                          showToast(`Se reproducirá después: ${t.title}`);
+                        });
+                      }}
+                    >
+                      <ListEnd size={18} /> Reproducir después
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const t = menuTrack;
+                        setMenuTrack(null);
+                        void api.addToQueue([t]).then((snap) => {
+                          setPlayerState(snap);
+                          showToast(`Añadida a la cola: ${t.title}`);
+                        });
+                      }}
+                    >
+                      <ListPlus size={18} /> Añadir a la cola
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const t = menuTrack;
+                        setMenuTrack(null);
+                        setAddToPlaylistTrack(t);
+                      }}
+                    >
+                      <Sparkles size={18} /> Añadir a playlist
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const t = menuTrack;
+                        setMenuTrack(null);
+                        void openSourcePicker(t);
+                      }}
+                    >
+                      <SlidersHorizontal size={18} /> Cambiar fuente de audio
+                    </button>
+                    {mDownloaded ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const t = menuTrack;
+                          setMenuTrack(null);
+                          void api.deleteDownload(mKey).then(() => {
+                            void refreshDownloads();
+                            showToast(`Descarga eliminada: ${t.title}`);
+                          });
+                        }}
+                      >
+                        <Trash2 size={18} /> Quitar descarga
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const t = menuTrack;
+                          setMenuTrack(null);
+                          void api.downloadTracks([t]).then(() =>
+                            showToast(`Descargando: ${t.title}`),
+                          );
+                        }}
+                      >
+                        <Download size={18} /> Descargar offline
+                      </button>
+                    )}
+                    {menuTrack.album?.id && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const t = menuTrack;
+                          setMenuTrack(null);
+                          navigate({
+                            page: "album",
+                            provider: t.provider,
+                            id: t.album!.id,
+                          });
+                        }}
+                      >
+                        <Disc3 size={18} /> Ir al álbum
+                      </button>
+                    )}
+                    {menuTrack.artists[0]?.id && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          const t = menuTrack;
+                          setMenuTrack(null);
+                          navigate({
+                            page: "artist",
+                            provider: t.provider,
+                            id: t.artists[0].id,
+                          });
+                        }}
+                      >
+                        <User size={18} /> Ir al artista
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })(),
+          document.body,
+        )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 package com.spotmel.app
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.media.audiofx.Equalizer
@@ -8,6 +9,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.webkit.CookieManager
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -16,6 +19,9 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.schabi.newpipe.extractor.NewPipe
@@ -74,6 +80,7 @@ object SpotMelAudioBridge {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var exoPlayer: ExoPlayer? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
     private var equalizer: Equalizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var savedVolume = 0.85f
@@ -103,6 +110,32 @@ object SpotMelAudioBridge {
 
     @JvmStatic
     external fun nativeOnOAuthError(error: String)
+
+    @JvmStatic
+    external fun nativeOnSpotifyCookie(spDc: String)
+
+    @JvmStatic
+    external fun nativeOnSpotifyAuthError(error: String)
+
+    @JvmStatic
+    fun openSpotifyLogin() {
+        val ctx = appContext ?: return
+        val intent = Intent(ctx, SpotifyLoginActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        ctx.startActivity(intent)
+    }
+
+    @JvmStatic
+    fun clearSpotifyCookies() {
+        mainHandler.post {
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+            }
+        }
+    }
 
     @JvmStatic
     fun openExternalUrl(url: String) {
@@ -303,6 +336,17 @@ object SpotMelAudioBridge {
         return streamBitrate(s) + opusBonus
     }
 
+    private fun ensureMediaServiceBound(ctx: Context) {
+        if (controllerFuture != null) return
+        runCatching {
+            val token = SessionToken(ctx, ComponentName(ctx, SpotMelPlaybackService::class.java))
+            controllerFuture = MediaController.Builder(ctx, token).buildAsync()
+        }
+        runCatching {
+            ctx.startService(Intent(ctx, SpotMelPlaybackService::class.java))
+        }
+    }
+
     @JvmStatic
     fun loadTrack(
         url: String,
@@ -313,10 +357,8 @@ object SpotMelAudioBridge {
     ) {
         val ctx = appContext ?: return
         mainHandler.post {
-            runCatching {
-                ctx.startService(Intent(ctx, SpotMelPlaybackService::class.java))
-            }
             val player = ensurePlayerOnMain(ctx)
+            ensureMediaServiceBound(ctx)
             val uri = if (url.startsWith("/")) {
                 Uri.fromFile(File(url))
             } else {
@@ -377,6 +419,33 @@ object SpotMelAudioBridge {
         isMuted = muted
         mainHandler.post {
             exoPlayer?.volume = if (muted) 0f else savedVolume
+        }
+    }
+
+    @JvmStatic
+    fun updateDownloadNotification(
+        active: Boolean,
+        completed: Int,
+        total: Int,
+        currentTitle: String,
+        progressPct: Int
+    ) {
+        val ctx = appContext ?: return
+        runCatching {
+            val intent = Intent(ctx, SpotMelDownloadService::class.java).apply {
+                action = if (active) SpotMelDownloadService.ACTION_UPDATE else SpotMelDownloadService.ACTION_STOP
+                putExtra(SpotMelDownloadService.EXTRA_COMPLETED, completed)
+                putExtra(SpotMelDownloadService.EXTRA_TOTAL, total)
+                putExtra(SpotMelDownloadService.EXTRA_TITLE, currentTitle)
+                putExtra(SpotMelDownloadService.EXTRA_PCT, progressPct)
+            }
+            if (active) {
+                ContextCompat.startForegroundService(ctx, intent)
+            } else {
+                ctx.startService(intent)
+            }
+        }.onFailure { t ->
+            Log.w(TAG, "updateDownloadNotification failed", t)
         }
     }
 

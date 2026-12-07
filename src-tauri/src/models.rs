@@ -257,6 +257,7 @@ pub struct AppSettings {
     pub spotify_client_id: String,
     pub spotify_logged_in: bool,
     pub spotify_user_name: Option<String>,
+    pub spotify_user_image: Option<String>,
     pub audio_quality: String,
     pub download_dir: String,
     pub local_music_dirs: Vec<String>,

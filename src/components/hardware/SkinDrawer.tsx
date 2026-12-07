@@ -1,0 +1,172 @@
+import { Check, X } from "lucide-react";
+import { useSpotMelStore } from "../../store/useSpotMelStore";
+import type { Mp3SkinId } from "../../types";
+import { triggerHaptic } from "./HardwareButton";
+
+export interface Mp3SkinMeta {
+  id: Mp3SkinId;
+  title: string;
+  subtitle: string;
+  tag: string;
+  shellBg: string;
+  screenBg: string;
+  accent: string;
+  wheelBg: string;
+}
+
+export const MP3_SKINS: Mp3SkinMeta[] = [
+  {
+    id: "walkman",
+    title: "Walkman Obsidiana",
+    subtitle: "Aluminio negro mate y OLED frío",
+    tag: "CLÁSICO",
+    shellBg: "linear-gradient(165deg, #1b1e26, #0f1116)",
+    screenBg: "#0a0b0e",
+    accent: "#7fb3e6",
+    wheelBg: "#14171f",
+  },
+  {
+    id: "atomic",
+    title: "Atomic Purple",
+    subtitle: "Carcasa morada traslúcida con circuito PCB",
+    tag: "RETRO 98",
+    shellBg: "linear-gradient(165deg, #4b2a73, #231238)",
+    screenBg: "#12101a",
+    accent: "#c084fc",
+    wheelBg: "#1e1b26",
+  },
+  {
+    id: "gameboy",
+    title: "Pocket DMG",
+    subtitle: "Consola retro con pantalla LCD oliva",
+    tag: "8-BIT",
+    shellBg: "linear-gradient(165deg, #cfd1c8, #a9aba1)",
+    screenBg: "#8bac0f",
+    accent: "#306230",
+    wheelBg: "#26282c",
+  },
+  {
+    id: "classic",
+    title: "Classic Silver",
+    subtitle: "Aluminio cepillado y rueda táctil blanca",
+    tag: "2006",
+    shellBg: "linear-gradient(165deg, #d7dde5, #9fa8b4)",
+    screenBg: "#10141c",
+    accent: "#60a5fa",
+    wheelBg: "#f1f5f9",
+  },
+  {
+    id: "cyber",
+    title: "Cyber Glass",
+    subtitle: "Cristal ahumado con borde cian y neón",
+    tag: "FUTURO",
+    shellBg: "linear-gradient(165deg, #0d1626, #070b14)",
+    screenBg: "#060b16",
+    accent: "#22d3ee",
+    wheelBg: "#0f1c30",
+  },
+  {
+    id: "cassette",
+    title: "Tape Deck 84",
+    subtitle: "Casete analógico con carretes giratorios",
+    tag: "ANALOG",
+    shellBg: "linear-gradient(165deg, #27221d, #161310)",
+    screenBg: "#120f0c",
+    accent: "#f59e0b",
+    wheelBg: "#221d18",
+  },
+  {
+    id: "minimal",
+    title: "Studio Modern",
+    subtitle: "Portada protagonista y acabado limpio",
+    tag: "MODERNO",
+    shellBg: "linear-gradient(165deg, #14171f, #0a0c10)",
+    screenBg: "#0b0d12",
+    accent: "#e2e8f0",
+    wheelBg: "#191d27",
+  },
+  {
+    id: "titanium",
+    title: "Titanium Hi-Fi",
+    subtitle: "Grafito cepillado con detalles dorados",
+    tag: "AUDIÓFILO",
+    shellBg: "linear-gradient(165deg, #2c2f36, #17191e)",
+    screenBg: "#0d0e11",
+    accent: "#d4af37",
+    wheelBg: "#22252b",
+  },
+];
+
+export function SkinDrawer() {
+  const { skinDrawerOpen, setSkinDrawerOpen, mp3Skin, setMp3Skin, showToast } = useSpotMelStore();
+
+  if (!skinDrawerOpen) return null;
+
+  const pickSkin = (skin: Mp3SkinMeta) => {
+    triggerHaptic(10);
+    setMp3Skin(skin.id);
+    showToast(`Reproductor: ${skin.title}`);
+  };
+
+  return (
+    <div
+      className="scene-drawer-backdrop"
+      role="presentation"
+      onClick={() => setSkinDrawerOpen(false)}
+    >
+      <div
+        className="scene-drawer skin-drawer"
+        role="dialog"
+        aria-label="Personalizar estilo de reproductor MP3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="scene-drawer-head">
+          <div>
+            <span className="hw-engraved-label">PERSONALIZAR MP3</span>
+            <h3>Estilos de reproductor</h3>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Cerrar selector de estilos"
+            onClick={() => setSkinDrawerOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="skin-grid">
+          {MP3_SKINS.map((skin) => {
+            const active = mp3Skin === skin.id;
+            return (
+              <button
+                key={skin.id}
+                type="button"
+                className="skin-card"
+                data-active={active}
+                onClick={() => pickSkin(skin)}
+              >
+                <div className="skin-mini-preview" style={{ background: skin.shellBg }}>
+                  <span className="skin-mini-tag">{skin.tag}</span>
+                  <div className="skin-mini-screen" style={{ background: skin.screenBg }}>
+                    <span className="skin-mini-bar" style={{ background: skin.accent }} />
+                  </div>
+                  <div className="skin-mini-wheel" style={{ background: skin.wheelBg }}>
+                    <span className="skin-mini-dot" style={{ background: skin.accent }} />
+                  </div>
+                  {active && (
+                    <span className="scene-card-check" aria-hidden="true">
+                      <Check size={12} />
+                    </span>
+                  )}
+                </div>
+                <strong>{skin.title}</strong>
+                <span>{skin.subtitle}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}

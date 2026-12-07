@@ -1,6 +1,5 @@
 import { useRef, useState, type CSSProperties, type DragEvent, type TouchEvent } from "react";
 import {
-  ChevronDown,
   Disc3,
   Heart,
   ListMusic,
@@ -8,7 +7,6 @@ import {
   Moon,
   Pause,
   Play,
-  Radio,
   Repeat,
   Repeat1,
   Shuffle,
@@ -22,6 +20,7 @@ import {
 import { api, formatDuration, trackKey } from "../api";
 import { useSpotMelStore } from "../store/useSpotMelStore";
 import type { Track } from "../types";
+import { HardwareChassis } from "./hardware/HardwareChassis";
 
 export function PlayerBar() {
   const {
@@ -477,156 +476,21 @@ export function PlayerBar() {
         </div>
       )}
 
-      {/* Mobile full-screen Now Playing sheet */}
+      {/* Mobile physical matte-black MP3 Player (Now Playing) */}
       {mobileNowPlayingOpen && track && (
-        <div className="mobile-sheet" role="dialog" aria-label="Reproductor móvil">
-          <div className="mobile-sheet-header">
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Minimizar"
-              onClick={() => setMobileNowPlayingOpen(false)}
-            >
-              <ChevronDown size={22} />
-            </button>
-            <div className="mobile-sheet-context">
-              <span className="muted-label">Reproduciendo desde</span>
-              <strong>{player?.contextLabel ?? "SpotMel"}</strong>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Cambiar fuente YouTube"
-              onClick={() => void openSourcePicker(track)}
-            >
-              <SlidersHorizontal size={18} />
-            </button>
-          </div>
-
-          <div className="mobile-sheet-art-wrap">
-            {track.coverUrl ? (
-              <img src={track.coverUrl} alt={track.title} className="mobile-sheet-art" />
-            ) : (
-              <div className="mobile-sheet-art fallback">
-                <Disc3 size={64} />
-              </div>
-            )}
-          </div>
-
-          <div className="mobile-sheet-meta">
-            <div>
-              <h2>{track.title}</h2>
-              <p>{track.artists.map((a) => a.name).join(", ")}</p>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              data-liked={liked}
-              aria-label="Me gusta"
-              onClick={() => void toggleLike(track)}
-            >
-              <Heart size={22} fill={liked ? "currentColor" : "none"} />
-            </button>
-          </div>
-
-          <div className="mobile-sheet-seek">
-            <input
-              type="range"
-              className="spotmel-slider"
-              min={0}
-              max={durMs}
-              value={Math.min(posMs, durMs)}
-              style={{ "--slider-progress": `${progressPct}%` } as CSSProperties}
-              onChange={(e) => handleSeek(Number(e.target.value))}
-            />
-            <div className="mobile-sheet-times">
-              <span>{formatDuration(posMs)}</span>
-              <span>{formatDuration(durMs)}</span>
-            </div>
-          </div>
-
-          <div className="mobile-sheet-controls">
-            <button
-              type="button"
-              className="icon-btn"
-              data-active={shuffleActive}
-              aria-label="Aleatorio"
-              onClick={() => void handleCycleShuffle()}
-            >
-              {player?.shuffleMode === "smart_shuffle" ? (
-                <Sparkles size={22} />
-              ) : (
-                <Shuffle size={22} />
-              )}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Anterior"
-              onClick={() => void api.previousTrack().then(setPlayerState)}
-            >
-              <SkipBack size={28} />
-            </button>
-            <button
-              type="button"
-              className="play-main-btn lg"
-              aria-label={isPlaying ? "Pausar" : "Reproducir"}
-              onClick={() => void api.togglePlayPause().then(setPlayerState)}
-            >
-              {isPlaying ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Siguiente"
-              onClick={() => void api.nextTrack().then(setPlayerState)}
-            >
-              <SkipForward size={28} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              data-active={repeatMode !== "off"}
-              aria-label="Repetir"
-              onClick={() => void handleCycleRepeat()}
-            >
-              {repeatMode === "track" ? <Repeat1 size={22} /> : <Repeat size={22} />}
-            </button>
-          </div>
-
-          <div className="mobile-sheet-footer">
-            <button
-              type="button"
-              className="pill-btn"
-              onClick={() => {
-                setMobileNowPlayingOpen(false);
-                navigate({ page: "lyrics" });
-              }}
-            >
-              <Mic2 size={15} /> Letra
-            </button>
-            <button
-              type="button"
-              className="pill-btn"
-              onClick={() => {
-                setMobileNowPlayingOpen(false);
-                setRightPanel("queue");
-              }}
-            >
-              <ListMusic size={15} /> Cola ({(player?.nextInQueue.length ?? 0) + (player?.contextQueue.length ?? 0)})
-            </button>
-            <button
-              type="button"
-              className="pill-btn"
-              onClick={() => {
-                setMobileNowPlayingOpen(false);
-                setRightPanel("jam");
-              }}
-            >
-              <Radio size={15} /> Jam
-            </button>
-          </div>
-        </div>
+        <HardwareChassis
+          track={track}
+          player={player}
+          isPlaying={isPlaying}
+          isLoading={isLoading}
+          posMs={posMs}
+          durMs={durMs}
+          liked={liked}
+          onClose={() => setMobileNowPlayingOpen(false)}
+          onSeek={handleSeek}
+          onToggleLike={() => void toggleLike(track)}
+          onSourcePicker={() => void openSourcePicker(track)}
+        />
       )}
     </>
   );

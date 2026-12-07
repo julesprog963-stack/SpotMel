@@ -12,8 +12,9 @@ use crate::providers::ytmusic::YtMusicClient;
 use crate::resolver::{update_yt_dlp_binary, AudioResolver};
 use crate::state::{auto_download_if_needed, PlayerCoordinator};
 use reqwest::Client;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_opener::OpenerExt;
 
 pub struct AppServices {
     pub db: Database,
@@ -114,7 +115,10 @@ pub async fn update_settings(
         }
     }
     if let Some(style) = theme_style {
-        let normalized = if style == "pink" { "pink" } else { "blue" };
+        let normalized = match style.as_str() {
+            "pink" | "emerald" | "amber" | "violet" | "silver" => style.as_str(),
+            _ => "blue",
+        };
         svc.db.set_setting("theme_style", normalized)?;
     }
 
@@ -127,28 +131,94 @@ pub async fn start_spotify_login(
     app: AppHandle,
     svc: State<'_, AppServices>,
 ) -> Result<Option<SpotifyUserProfile>, String> {
-    let (auth_url, _verifier, state) = svc.spotify.build_pkce_session()?;
-
     #[cfg(target_os = "android")]
     {
-        let _ = state;
-        if crate::audio::android::open_external_url(&auth_url).is_err() {
-            app.opener()
-                .open_url(&auth_url, None::<&str>)
-                .map_err(|e| format!("No se pudo abrir el navegador para Spotify: {e}"))?;
-        }
+        let _ = (app, svc);
+        crate::audio::android::open_spotify_login()
+            .map_err(|e| format!("No se pudo abrir el inicio de sesión de Spotify: {e}"))?;
         Ok(None)
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
-        app.opener()
-            .open_url(&auth_url, None::<&str>)
-            .map_err(|e| format!("No se pudo abrir el navegador para Spotify: {e}"))?;
-        let code = svc.spotify.wait_for_desktop_callback(&state).await?;
-        let profile = svc.spotify.exchange_code(&code).await?;
+        if let Some(existing) = app.get_webview_window("spotify-login") {
+            let _ = existing.close();
+            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        }
+
+        let login_url: url::Url = "https://accounts.spotify.com/"
+            .parse()
+            .map_err(|e| format!("URL inválida: {e}"))?;
+
+        let win = WebviewWindowBuilder::new(&app, "spotify-login", WebviewUrl::External(login_url))
+            .title("Iniciar sesión en Spotify · SpotMel")
+            .inner_size(500.0, 740.0)
+            .center()
+            .build()
+            .map_err(|e| format!("No se pudo abrir la ventana de Spotify: {e}"))?;
+
+        let open_spotify_url: url::Url = "https://open.spotify.com/"
+            .parse()
+            .map_err(|e| format!("URL inválida: {e}"))?;
+        let accounts_spotify_url: url::Url = "https://accounts.spotify.com/"
+            .parse()
+            .map_err(|e| format!("URL inválida: {e}"))?;
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(240);
+        let mut captured_sp_dc: Option<String> = None;
+
+        while tokio::time::Instant::now() < deadline {
+            if app.get_webview_window("spotify-login").is_none() {
+                return Err("Inicio de sesión de Spotify cancelado.".to_string());
+            }
+
+            let current_url = win.url().map(|u| u.to_string()).unwrap_or_default();
+            let logged_in_page = current_url.contains("accounts.spotify.com/")
+                && current_url.contains("/status")
+                || current_url.starts_with("https://open.spotify.com");
+
+            if logged_in_page {
+                for probe_url in [&open_spotify_url, &accounts_spotify_url] {
+                    if let Ok(cookies) = win.cookies_for_url(probe_url.clone()) {
+                        if let Some(c) = cookies.into_iter().find(|c| c.name() == "sp_dc") {
+                            let val = c.value().trim().to_string();
+                            if !val.is_empty() {
+                                captured_sp_dc = Some(val);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if captured_sp_dc.is_some() {
+                    break;
+                }
+            }
+
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        }
+
+        let _ = win.close();
+        let sp_dc = captured_sp_dc.ok_or_else(|| {
+            "Tiempo agotado esperando el inicio de sesión de Spotify. Inténtalo de nuevo."
+                .to_string()
+        })?;
+        let profile = svc.spotify.login_with_sp_dc(&sp_dc).await?;
         Ok(Some(profile))
     }
+
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (app, svc);
+        Err("Inicio de sesión WebView aún no disponible en iOS.".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn complete_spotify_cookie(
+    svc: State<'_, AppServices>,
+    sp_dc: String,
+) -> Result<SpotifyUserProfile, String> {
+    svc.spotify.login_with_sp_dc(&sp_dc).await
 }
 
 #[tauri::command]
@@ -161,22 +231,68 @@ pub async fn complete_spotify_callback(
 
 #[tauri::command]
 pub fn logout_spotify(svc: State<'_, AppServices>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = crate::audio::android::clear_spotify_cookies();
+    }
     svc.spotify.logout()
 }
 
 #[tauri::command]
 pub async fn get_home_feed(
+    app: AppHandle,
     svc: State<'_, AppServices>,
     provider: MetadataProviderId,
 ) -> Result<Vec<BrowseSection>, String> {
     let settings = svc.db.load_app_settings();
+    let cache_key = format!("home_feed_cache:{}", provider.as_str());
+    let cached: Vec<BrowseSection> = svc
+        .db
+        .get_setting(&cache_key)
+        .and_then(|raw| serde_json::from_str::<Vec<BrowseSection>>(&raw).ok())
+        .unwrap_or_default();
+
     if settings.offline_mode {
-        return Ok(vec![]);
+        return Ok(cached);
     }
-    match provider {
+
+    // Local-first: if cached sections exist, return instantly and revalidate in background
+    if !cached.is_empty() {
+        let db = svc.db.clone();
+        let spotify = svc.spotify.clone();
+        let ytmusic = svc.ytmusic.clone();
+        let cache_key_bg = cache_key.clone();
+        tokio::spawn(async move {
+            let res = match provider {
+                MetadataProviderId::Spotify => spotify.get_browse_home().await,
+                MetadataProviderId::Ytmusic => ytmusic.browse_home().await,
+                MetadataProviderId::Local => Ok(vec![]),
+            };
+            if let Ok(sections) = res {
+                if !sections.is_empty() {
+                    if let Ok(raw) = serde_json::to_string(&sections) {
+                        let _ = db.set_setting(&cache_key_bg, &raw);
+                    }
+                    let _ = app.emit("home-updated", sections);
+                }
+            }
+        });
+        return Ok(cached);
+    }
+
+    let res = match provider {
         MetadataProviderId::Spotify => svc.spotify.get_browse_home().await,
         MetadataProviderId::Ytmusic => svc.ytmusic.browse_home().await,
         MetadataProviderId::Local => Ok(vec![]),
+    };
+    match res {
+        Ok(sections) if !sections.is_empty() => {
+            if let Ok(raw) = serde_json::to_string(&sections) {
+                let _ = svc.db.set_setting(&cache_key, &raw);
+            }
+            Ok(sections)
+        }
+        _ => Ok(cached),
     }
 }
 
@@ -224,15 +340,51 @@ pub fn clear_recent_searches(svc: State<'_, AppServices>) {
 
 #[tauri::command]
 pub async fn get_library_playlists(
+    app: AppHandle,
     svc: State<'_, AppServices>,
     provider: MetadataProviderId,
 ) -> Result<Vec<PlaylistSummary>, String> {
     let mut all = svc.db.list_local_playlists();
     let settings = svc.db.load_app_settings();
-    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode
-    {
+    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in {
+        let cached: Vec<PlaylistSummary> = svc
+            .db
+            .get_setting("spotify_playlists_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+
+        if settings.offline_mode {
+            all.extend(cached);
+            return Ok(all);
+        }
+
+        if !cached.is_empty() {
+            all.extend(cached);
+            let db = svc.db.clone();
+            let spotify = svc.spotify.clone();
+            tokio::spawn(async move {
+                if let Ok(sp) = spotify.get_user_playlists().await {
+                    if !sp.is_empty() {
+                        if let Ok(raw) = serde_json::to_string(&sp) {
+                            let _ = db.set_setting("spotify_playlists_cache", &raw);
+                        }
+                        let mut merged = db.list_local_playlists();
+                        merged.extend(sp);
+                        let _ = app.emit("playlists-updated", merged);
+                    }
+                }
+            });
+            return Ok(all);
+        }
+
         if let Ok(sp) = svc.spotify.get_user_playlists().await {
-            all.extend(sp);
+            if !sp.is_empty() {
+                if let Ok(raw) = serde_json::to_string(&sp) {
+                    let _ = svc.db.set_setting("spotify_playlists_cache", &raw);
+                }
+                all.extend(sp);
+                return Ok(all);
+            }
         }
     }
     Ok(all)
@@ -240,14 +392,63 @@ pub async fn get_library_playlists(
 
 #[tauri::command]
 pub async fn get_playlist_detail(
+    app: AppHandle,
     svc: State<'_, AppServices>,
     provider: MetadataProviderId,
     id: String,
 ) -> Result<PlaylistDetail, String> {
-    match provider {
-        MetadataProviderId::Local => svc.db.get_local_playlist(&id),
+    if provider == MetadataProviderId::Local {
+        return svc.db.get_local_playlist(&id);
+    }
+    let cache_key = format!("playlist_detail_cache:{}:{id}", provider.as_str());
+    let settings = svc.db.load_app_settings();
+    let cached = svc
+        .db
+        .get_setting(&cache_key)
+        .and_then(|raw| serde_json::from_str::<PlaylistDetail>(&raw).ok());
+
+    if settings.offline_mode {
+        return cached
+            .ok_or_else(|| "Esta playlist aún no se ha guardado para modo sin conexión.".to_string());
+    }
+
+    if let Some(hit) = cached {
+        let db = svc.db.clone();
+        let spotify = svc.spotify.clone();
+        let ytmusic = svc.ytmusic.clone();
+        let id_bg = id.clone();
+        let cache_key_bg = cache_key.clone();
+        tokio::spawn(async move {
+            let fetched = match provider {
+                MetadataProviderId::Spotify => spotify.get_playlist(&id_bg).await,
+                MetadataProviderId::Ytmusic => ytmusic.get_playlist(&id_bg).await,
+                MetadataProviderId::Local => return,
+            };
+            if let Ok(detail) = fetched {
+                if !detail.tracks.is_empty() {
+                    if let Ok(raw) = serde_json::to_string(&detail) {
+                        let _ = db.set_setting(&cache_key_bg, &raw);
+                    }
+                    let _ = app.emit("playlist-updated", detail);
+                }
+            }
+        });
+        return Ok(hit);
+    }
+
+    let fetched = match provider {
         MetadataProviderId::Spotify => svc.spotify.get_playlist(&id).await,
         MetadataProviderId::Ytmusic => svc.ytmusic.get_playlist(&id).await,
+        MetadataProviderId::Local => unreachable!(),
+    };
+    match fetched {
+        Ok(detail) => {
+            if let Ok(raw) = serde_json::to_string(&detail) {
+                let _ = svc.db.set_setting(&cache_key, &raw);
+            }
+            Ok(detail)
+        }
+        Err(err) => Err(err),
     }
 }
 
@@ -302,14 +503,60 @@ pub fn delete_local_playlist(svc: State<'_, AppServices>, id: String) -> Result<
 
 #[tauri::command]
 pub async fn get_liked_songs(
+    app: AppHandle,
     svc: State<'_, AppServices>,
     provider: MetadataProviderId,
 ) -> Result<Vec<Track>, String> {
     let settings = svc.db.load_app_settings();
     let mut local = svc.db.list_local_likes();
     if provider == MetadataProviderId::Spotify && settings.spotify_logged_in {
-        if !settings.offline_mode {
-            if let Ok(sp) = svc.spotify.get_all_liked_tracks().await {
+        let cached: Vec<Track> = svc
+            .db
+            .get_setting("spotify_liked_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+
+        if settings.offline_mode {
+            for t in cached {
+                if !local.iter().any(|l| l.key() == t.key()) {
+                    local.push(t);
+                }
+            }
+            return Ok(local);
+        }
+
+        if !cached.is_empty() {
+            let cached_len = cached.len();
+            for t in cached {
+                if !local.iter().any(|l| l.key() == t.key()) {
+                    local.push(t);
+                }
+            }
+            // Refresh silently in background without blocking startup
+            let db = svc.db.clone();
+            let spotify = svc.spotify.clone();
+            tokio::spawn(async move {
+                if let Ok(sp) = spotify.get_all_liked_tracks().await {
+                    // Guard against partial 50-track truncation overwriting a full library
+                    if !sp.is_empty() && (sp.len() >= cached_len || sp.len() > 60 || cached_len <= 60) {
+                        if let Ok(raw) = serde_json::to_string(&sp) {
+                            let _ = db.set_setting("spotify_liked_cache", &raw);
+                        }
+                        let mut merged = db.list_local_likes();
+                        for t in sp {
+                            if !merged.iter().any(|l| l.key() == t.key()) {
+                                merged.push(t);
+                            }
+                        }
+                        let _ = app.emit("liked-tracks-updated", merged);
+                    }
+                }
+            });
+            return Ok(local);
+        }
+
+        if let Ok(sp) = svc.spotify.get_all_liked_tracks().await {
+            if !sp.is_empty() {
                 if let Ok(raw) = serde_json::to_string(&sp) {
                     let _ = svc.db.set_setting("spotify_liked_cache", &raw);
                 }
@@ -319,15 +566,6 @@ pub async fn get_liked_songs(
                     }
                 }
                 return Ok(local);
-            }
-        }
-        if let Some(cached_raw) = svc.db.get_setting("spotify_liked_cache") {
-            if let Ok(cached) = serde_json::from_str::<Vec<Track>>(&cached_raw) {
-                for t in cached {
-                    if !local.iter().any(|l| l.key() == t.key()) {
-                        local.push(t);
-                    }
-                }
             }
         }
     }
@@ -340,10 +578,38 @@ pub async fn toggle_like_track(
     svc: State<'_, AppServices>,
     track: Track,
 ) -> Result<bool, String> {
-    let liked_now = svc.db.toggle_local_like(&track)?;
     let settings = svc.db.load_app_settings();
+    let key = track.key();
+    let in_local = svc.db.is_local_liked(&key);
+    let mut cached: Vec<Track> = svc
+        .db
+        .get_setting("spotify_liked_cache")
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let in_spotify_cache = cached.iter().any(|t| t.key() == key);
+    let was_liked = in_local || in_spotify_cache;
+    let liked_now = !was_liked;
+
+    if liked_now && !in_local {
+        let _ = svc.db.toggle_local_like(&track)?;
+    } else if !liked_now && in_local {
+        let _ = svc.db.toggle_local_like(&track)?;
+    }
+
     if track.provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode {
-        let _ = svc.spotify.set_track_liked(&track.id, liked_now).await;
+        if let Err(e) = svc.spotify.set_track_liked(&track.id, liked_now).await {
+            eprintln!("Spotify sync like failed: {e}");
+        }
+        if liked_now {
+            if !cached.iter().any(|t| t.key() == key) {
+                cached.insert(0, track.clone());
+            }
+        } else {
+            cached.retain(|t| t.key() != key);
+        }
+        if let Ok(raw) = serde_json::to_string(&cached) {
+            let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+        }
     }
     if liked_now {
         auto_download_if_needed(&app, &svc.db, &svc.downloads, Some("liked"), track);
