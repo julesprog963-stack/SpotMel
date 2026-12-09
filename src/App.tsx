@@ -22,6 +22,7 @@ import { PlayerBar } from "./components/PlayerBar";
 import { RightPanel } from "./components/RightPanel";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
+import { UpdateModal } from "./components/UpdateModal";
 import { MainView } from "./components/Views";
 import { useSpotMelStore } from "./store/useSpotMelStore";
 import type {
@@ -71,6 +72,8 @@ export default function App() {
     openCreatePlaylist,
     settings,
     themeStyle,
+    networkOffline,
+    checkForUpdates,
     showToast,
   } = useSpotMelStore();
 
@@ -79,6 +82,14 @@ export default function App() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    if (!initialized || networkOffline || settings?.offlineMode) return;
+    const timer = window.setTimeout(() => {
+      void checkForUpdates(false);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [initialized, networkOffline, settings?.offlineMode, checkForUpdates]);
 
   useEffect(() => {
     const unlisteners: (() => void)[] = [];
@@ -483,6 +494,7 @@ export default function App() {
       <SceneDrawer />
       <SkinDrawer />
       <Modals />
+      <UpdateModal />
 
       {toast && (
         <div className="toast-banner" role="status" aria-live="polite">

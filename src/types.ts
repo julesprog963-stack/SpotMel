@@ -228,3 +228,17 @@ export interface EnvDiagnostics {
   nodeAvailable: boolean;
   cacheDir: string;
 }
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  title: string;
+  notes: string;
+  highlights: string[];
+  publishedAt: string | null;
+  releaseUrl: string;
+  downloadUrl: string;
+  assetName: string | null;
+  assetSizeBytes: number | null;
+}

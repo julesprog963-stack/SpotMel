@@ -1,0 +1,121 @@
+import { useEffect, useRef } from "react";
+import { Download, ExternalLink, Sparkles, X } from "lucide-react";
+import { api, formatBytes } from "../api";
+import { useSpotMelStore } from "../store/useSpotMelStore";
+
+export function UpdateModal() {
+  const { updateInfo, updateModalOpen, closeUpdateModal, showToast } =
+    useSpotMelStore();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dlg = dialogRef.current;
+    if (!dlg) return;
+    if (updateModalOpen && updateInfo && !dlg.open) {
+      dlg.showModal();
+    } else if (!updateModalOpen && dlg.open) {
+      dlg.close();
+    }
+  }, [updateModalOpen, updateInfo]);
+
+  if (!updateInfo) return null;
+
+  const handleOpen = async (url: string) => {
+    try {
+      await api.openReleaseUrl(url);
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className="spotmel-dialog update-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        closeUpdateModal(false);
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) closeUpdateModal(false);
+      }}
+    >
+      <div className="dialog-header">
+        <div className="update-title-block">
+          <div className="update-version-pill">
+            <Sparkles size={13} />
+            <span>
+              v{updateInfo.currentVersion} → v{updateInfo.latestVersion}
+            </span>
+            {updateInfo.assetSizeBytes ? (
+              <span className="update-size-tag">
+                {formatBytes(updateInfo.assetSizeBytes)}
+              </span>
+            ) : null}
+          </div>
+          <h3>Nueva actualización disponible</h3>
+          <p className="muted-label">{updateInfo.title}</p>
+        </div>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Cerrar aviso de actualización"
+          onClick={() => closeUpdateModal(false)}
+        >
+          <X size={18} />
+        </button>
+      </div>
+
+      <div className="update-changelog-box">
+        <span className="update-section-label">Mejoras y correcciones</span>
+        {updateInfo.highlights.length > 0 ? (
+          <ul className="update-changelog-list">
+            {updateInfo.highlights.map((item, idx) => (
+              <li key={idx}>{item}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="update-notes-fallback">
+            {updateInfo.notes || "Incluye mejoras de rendimiento y estabilidad."}
+          </p>
+        )}
+      </div>
+
+      <div className="update-actions">
+        <button
+          type="button"
+          className="primary-btn update-download-btn"
+          onClick={() => void handleOpen(updateInfo.downloadUrl)}
+        >
+          <Download size={16} />
+          Descargar actualización
+        </button>
+
+        <div className="update-secondary-row">
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => void handleOpen(updateInfo.releaseUrl)}
+          >
+            <ExternalLink size={14} />
+            Ver en GitHub
+          </button>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => closeUpdateModal(true)}
+          >
+            Omitir esta versión
+          </button>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => closeUpdateModal(false)}
+          >
+            Más tarde
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}

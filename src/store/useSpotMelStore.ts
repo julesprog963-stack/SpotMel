@@ -17,6 +17,7 @@ import type {
   SearchResult,
   ThemeStyle,
   Track,
+  UpdateInfo,
 } from "../types";
 
 export type RouteView =
@@ -118,6 +119,9 @@ interface SpotMelStore {
 
   createPlaylistModal: { open: boolean; seedTracks: Track[] };
   addToPlaylistTrack: Track | null;
+  updateInfo: UpdateInfo | null;
+  updateModalOpen: boolean;
+  checkingUpdate: boolean;
   toast: string | null;
 
   bootstrap: () => Promise<void>;
@@ -163,6 +167,8 @@ interface SpotMelStore {
   submitCreatePlaylist: (name: string, useSpotify: boolean) => Promise<void>;
   setAddToPlaylistTrack: (track: Track | null) => void;
   setDragPayload: (payload: DragPayload | null) => void;
+  checkForUpdates: (manual?: boolean) => Promise<void>;
+  closeUpdateModal: (skipThisVersion?: boolean) => void;
   showToast: (msg: string) => void;
 }
 
@@ -303,6 +309,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
 
   createPlaylistModal: { open: false, seedTracks: [] },
   addToPlaylistTrack: null,
+  updateInfo: null,
+  updateModalOpen: false,
+  checkingUpdate: false,
   toast: null,
 
   bootstrap: async () => {
@@ -647,6 +656,43 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
 
   setAddToPlaylistTrack: (addToPlaylistTrack) => set({ addToPlaylistTrack }),
   setDragPayload: (dragPayload) => set({ dragPayload }),
+  checkForUpdates: async (manual = false) => {
+    if (get().checkingUpdate) return;
+    set({ checkingUpdate: true });
+    try {
+      const info = await api.checkAppUpdate();
+      set({ updateInfo: info, checkingUpdate: false });
+      if (info.hasUpdate) {
+        let dismissed: string | null = null;
+        try {
+          dismissed = localStorage.getItem("spotmel-dismissed-update");
+        } catch {
+          dismissed = null;
+        }
+        if (manual || dismissed !== info.latestVersion) {
+          set({ updateModalOpen: true });
+        }
+      } else if (manual) {
+        get().showToast(`Ya tienes la última versión (v${info.currentVersion})`);
+      }
+    } catch (e) {
+      set({ checkingUpdate: false });
+      if (manual) {
+        get().showToast(`No se pudo comprobar actualizaciones: ${String(e)}`);
+      }
+    }
+  },
+  closeUpdateModal: (skipThisVersion = false) => {
+    const info = get().updateInfo;
+    if (skipThisVersion && info?.latestVersion) {
+      try {
+        localStorage.setItem("spotmel-dismissed-update", info.latestVersion);
+      } catch {
+        // ignore
+      }
+    }
+    set({ updateModalOpen: false });
+  },
   showToast: (raw) => {
     const toast = friendlyError(raw, raw);
     set({ toast });

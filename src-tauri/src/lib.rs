@@ -12,6 +12,7 @@ mod models;
 mod providers;
 mod resolver;
 mod state;
+mod updater;
 
 use commands::AppServices;
 use db::Database;
@@ -157,6 +158,8 @@ pub fn run() {
             commands::join_jam_room,
             commands::kick_jam_participant,
             commands::leave_jam,
+            commands::check_app_update,
+            commands::open_release_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running SpotMel");

@@ -42,6 +42,9 @@ export function SettingsView() {
     setPlayerMode,
     mp3Skin,
     setMp3Skin,
+    updateInfo,
+    checkingUpdate,
+    checkForUpdates,
     showToast,
   } = useSpotMelStore();
   const [manualCookie, setManualCookie] = useState("");
@@ -565,10 +568,28 @@ export function SettingsView() {
             <span className="muted-label">Caché</span>
             <code>{diagnostics?.cacheDir ?? ""}</code>
           </div>
+          <div>
+            <span className="muted-label">Versión</span>
+            <strong>v{updateInfo?.currentVersion ?? "1.0.2"}</strong>
+          </div>
         </div>
 
-        {diagnostics?.platform !== "android" && (
-          <div className="auth-actions">
+        <div className="auth-actions">
+          <button
+            type="button"
+            className="secondary-btn"
+            disabled={checkingUpdate}
+            onClick={() => void checkForUpdates(true)}
+          >
+            <RefreshCw size={15} className={checkingUpdate ? "spin" : ""} />
+            {checkingUpdate
+              ? "Buscando actualizaciones..."
+              : updateInfo?.hasUpdate
+                ? `Actualización disponible (v${updateInfo.latestVersion})`
+                : "Buscar actualizaciones"}
+          </button>
+
+          {diagnostics?.platform !== "android" && (
             <button
               type="button"
               className="secondary-btn"
@@ -588,8 +609,8 @@ export function SettingsView() {
               <RefreshCw size={15} className={updatingYtDlp ? "spin" : ""} />
               {updatingYtDlp ? "Actualizando yt-dlp..." : "Actualizar yt-dlp"}
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </section>
     </div>
   );

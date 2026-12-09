@@ -17,6 +17,7 @@ import type {
   ShuffleMode,
   SpotifyUserProfile,
   Track,
+  UpdateInfo,
 } from "./types";
 
 export const api = {
@@ -161,6 +162,9 @@ export const api = {
   kickJamParticipant: (participantId: string) =>
     invoke<JamState>("kick_jam_participant", { participantId }),
   leaveJam: () => invoke<JamState>("leave_jam"),
+
+  checkAppUpdate: () => invoke<UpdateInfo>("check_app_update"),
+  openReleaseUrl: (url: string) => invoke<void>("open_release_url", { url }),
 };
 
 export function trackKey(t: Track): string {

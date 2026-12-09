@@ -942,3 +942,29 @@ pub async fn kick_jam_participant(
 pub async fn leave_jam(svc: State<'_, AppServices>) -> Result<JamState, String> {
     Ok(svc.jam.leave().await)
 }
+
+#[tauri::command]
+pub async fn check_app_update(
+    svc: State<'_, AppServices>,
+) -> Result<crate::updater::UpdateInfo, String> {
+    crate::updater::check_for_updates(&svc.http).await
+}
+
+#[tauri::command]
+pub async fn open_release_url(app: AppHandle, url: String) -> Result<(), String> {
+    if !crate::updater::is_allowed_release_url(&url) {
+        return Err("URL de actualización no permitida.".to_string());
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        crate::audio::android::open_external_url(&url)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener()
+            .open_url(&url, None::<&str>)
+            .map_err(|e| format!("No se pudo abrir el enlace de actualización: {e}"))
+    }
+}
