@@ -121,6 +121,12 @@ pnpm tauri android build --target aarch64 --apk
 
 ---
 
+## Agradecimientos
+
+> Especial agradecimiento a mi amada novia Melissa, quien fue la responsable de abrir mi horizonte musical, y cada hermosa canción suena a ella.
+
+---
+
 ## Aviso
 
 SpotMel no incluye ni redistribuye contenido con derechos de autor ni almacena credenciales de usuario en servidores externos; funciona como cliente local interactuando directamente desde el dispositivo del usuario.
