@@ -470,7 +470,77 @@ h3,
 .oled-status-icons {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+}
+
+.oled-shuffle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 244, 248, 0.16);
+  background: rgba(240, 244, 248, 0.06);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  transition: transform 140ms var(--ease-spring), border-color 140ms ease, background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.oled-shuffle-btn:active {
+  transform: scale(0.93);
+}
+
+.oled-shuffle-btn[data-active="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.oled-vol-hud {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(8, 10, 14, 0.88);
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  animation: hwFadeIn 120ms ease both;
+}
+
+.oled-vol-label {
+  flex-shrink: 0;
+}
+
+.oled-vol-bar {
+  position: relative;
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(240, 244, 248, 0.14);
+  overflow: hidden;
+}
+
+.oled-vol-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.oled-vol-pct {
+  min-width: 30px;
+  text-align: right;
+  color: var(--text-primary);
 }
 
 .oled-status-pill {
@@ -632,17 +702,28 @@ h3,
 .oled-scrubber-wrap {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 3px;
+}
+
+.oled-scrubber-touch {
+  position: relative;
+  width: 100%;
+  padding: 13px 0;
+  margin: -9px 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .oled-scrubber-rail {
   position: relative;
   height: 6px;
   border-radius: 999px;
-  background: rgba(240, 244, 248, 0.12);
+  background: rgba(240, 244, 248, 0.14);
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
   border: 1px solid rgba(240, 244, 248, 0.08);
-  transition: height 140ms ease;
+  transition: height 120ms ease;
 }
 
 .oled-scrubber-wrap[data-scrubbing="true"] .oled-scrubber-rail {
@@ -673,23 +754,12 @@ h3,
     0 0 0 3px rgba(8, 9, 12, 0.45),
     0 0 12px color-mix(in srgb, var(--accent) 65%, transparent);
   pointer-events: none;
-  transition: transform 140ms var(--ease-spring), width 140ms ease, height 140ms ease;
+  transition: width 120ms ease, height 120ms ease;
 }
 
 .oled-scrubber-wrap[data-scrubbing="true"] .oled-scrubber-thumb {
   width: 18px;
   height: 18px;
-  transform: translate(-50%, -50%) scale(1.08);
-}
-
-.oled-scrubber-input {
-  position: absolute;
-  inset: -16px 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
-  margin: 0;
-  touch-action: none;
 }
 
 .oled-times {
@@ -787,16 +857,24 @@ h3,
     0 0 10px rgba(127, 179, 230, 0.25);
 }
 
+.hw-wheel-stage {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .hw-wheel {
   position: relative;
-  width: min(56vw, 214px);
-  height: min(56vw, 214px);
+  width: min(55vw, 212px);
+  height: min(55vw, 212px);
   border-radius: 50%;
   background:
     repeating-radial-gradient(
       circle at center,
-      rgba(240, 244, 248, 0.018) 0px,
-      rgba(240, 244, 248, 0.018) 1px,
+      rgba(240, 244, 248, 0.022) 0px,
+      rgba(240, 244, 248, 0.022) 1px,
       transparent 1px,
       transparent 4px
     ),
@@ -808,8 +886,19 @@ h3,
     0 16px 34px rgba(0, 0, 0, 0.72);
   display: grid;
   place-items: center;
-  touch-action: manipulation;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
   overflow: hidden;
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.hw-wheel[data-rotating="true"] {
+  border-color: color-mix(in srgb, var(--accent) 75%, white);
+  box-shadow:
+    inset 0 0 18px color-mix(in srgb, var(--accent) 26%, transparent),
+    0 0 22px color-mix(in srgb, var(--accent) 28%, transparent),
+    0 16px 34px rgba(0, 0, 0, 0.72);
 }
 
 .hw-wheel-glow {
@@ -1392,14 +1481,15 @@ h3,
 }
 
 /* ============================================================================
-   8. 8 CUSTOMIZABLE MP3 PLAYER SKINS + CASSETTE REELS + SKIN DRAWER
+   8. 8 REALISTIC HARDWARE MP3 PLAYER SKINS
    ============================================================================ */
 .hw-chassis-shell {
   position: relative;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
-.hw-chassis-shell > *:not(.atomic-pcb-bg) {
+.hw-chassis-shell > *:not(.atomic-pcb-bg):not(.hw-top-jack):not(.hw-side-crowns):not(.dmg-power-switch) {
   position: relative;
   z-index: 1;
 }
@@ -1411,49 +1501,187 @@ h3,
   height: 100%;
   z-index: 0;
   pointer-events: none;
-  opacity: 0.92;
+  opacity: 0.94;
 }
 
-/* 8.1 Atomic Purple Translucent (Retro 98 PCB) */
-.hw-chassis-shell[data-skin="atomic"] {
-  --accent: #c084fc;
+/* Flush-inlaid machined hardware trim (3.5mm gold jack & knurled side crowns) */
+.hw-top-jack {
+  position: absolute;
+  top: 0;
+  left: 34px;
+  width: 24px;
+  height: 5px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(90deg, #b8860b 0%, #f4d06f 50%, #996515 100%);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.hw-side-crowns {
+  position: absolute;
+  left: 0;
+  top: 106px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.hw-side-crown {
+  width: 5px;
+  height: 32px;
+  border-radius: 0 3px 3px 0;
+  background: repeating-linear-gradient(
+    180deg,
+    #cbd5e1 0px,
+    #cbd5e1 2px,
+    #64748b 2px,
+    #64748b 4px
+  );
+  box-shadow: 1px 0 4px rgba(0, 0, 0, 0.55);
+}
+
+.hw-side-crowns[data-skin="titanium"] .hw-side-crown {
+  height: 36px;
+  background: repeating-linear-gradient(
+    180deg,
+    #f6d67a 0px,
+    #f6d67a 2px,
+    #9f781c 2px,
+    #9f781c 4px
+  );
+}
+
+.hw-side-crowns[data-skin="cassette"] .hw-side-crown {
+  height: 22px;
+  background: repeating-linear-gradient(
+    180deg,
+    #52473c 0px,
+    #52473c 2px,
+    #241d17 2px,
+    #241d17 4px
+  );
+}
+
+.hw-side-crowns[data-skin="cassette"] .hw-side-crown.secondary {
+  height: 18px;
+}
+
+/* 8.0 Walkman Obsidian (Vertically Brushed Matte-Black Anodized Aluminum) */
+.hw-chassis-shell[data-skin="walkman"] {
+  --accent: #7fb3e6;
+  --on-accent: #071019;
   background:
-    linear-gradient(165deg, rgba(107, 45, 168, 0.72) 0%, rgba(47, 18, 82, 0.86) 55%, rgba(28, 11, 51, 0.94) 100%) !important;
-  border: 2px solid rgba(216, 180, 254, 0.36) !important;
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(172deg, #22262f 0%, #14171d 46%, #0b0d11 100%) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.14) !important;
   box-shadow:
-    inset 0 2px 10px rgba(233, 213, 255, 0.25),
-    inset 0 -8px 24px rgba(18, 6, 36, 0.85),
-    0 24px 64px rgba(0, 0, 0, 0.85) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.88),
+    0 28px 64px rgba(0, 0, 0, 0.88) !important;
+}
+
+.hw-chassis-shell[data-skin="walkman"] .oled-screen {
+  background: radial-gradient(circle at 50% 0%, #0d1624 0%, #06090f 75%);
+  border-color: rgba(127, 179, 230, 0.18);
+}
+
+.hw-chassis-shell[data-skin="walkman"] .hw-wheel {
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 1px,
+      transparent 1px,
+      transparent 3.5px
+    ),
+    radial-gradient(circle at 35% 30%, #262b36 0%, #12151b 65%, #090b0e 100%);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+/* 8.1 Atomic Purple Translucent (Retro 98 PCB + Copper Flex) */
+.hw-chassis-shell[data-skin="atomic"] {
+  --accent: #c4b5fd;
+  --on-accent: #18092c;
+  background:
+    linear-gradient(165deg, rgba(114, 52, 178, 0.78) 0%, rgba(56, 22, 98, 0.9) 55%, rgba(30, 10, 56, 0.96) 100%) !important;
+  border: 2px solid rgba(221, 214, 254, 0.42) !important;
+  box-shadow:
+    inset 0 2px 12px rgba(233, 213, 255, 0.28),
+    inset 0 -8px 24px rgba(18, 6, 36, 0.86),
+    0 26px 64px rgba(0, 0, 0, 0.86) !important;
 }
 
 .hw-chassis-shell[data-skin="atomic"] .oled-bezel {
-  background: rgba(14, 10, 24, 0.92);
-  border-color: rgba(216, 180, 254, 0.3);
-}
-
-.hw-chassis-shell[data-skin="atomic"] .hw-wheel {
-  background: radial-gradient(circle at 35% 30%, #24222c 0%, #141218 65%, #0c0a10 100%);
+  background: rgba(12, 8, 22, 0.94);
   border-color: rgba(216, 180, 254, 0.34);
 }
 
-.hw-chassis-shell[data-skin="atomic"] .hw-btn {
-  background: linear-gradient(155deg, rgba(58, 28, 92, 0.88), rgba(26, 12, 44, 0.94));
-  border-color: rgba(216, 180, 254, 0.3);
+.hw-chassis-shell[data-skin="atomic"] .hw-wheel {
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(221, 214, 254, 0.03) 0px,
+      rgba(221, 214, 254, 0.03) 1px,
+      transparent 1px,
+      transparent 3.5px
+    ),
+    radial-gradient(circle at 35% 30%, #2c2538 0%, #171320 65%, #0d0a12 100%);
+  border-color: rgba(216, 180, 254, 0.36);
 }
 
-/* 8.2 Pocket DMG (Game Boy Retro LCD) */
+.hw-chassis-shell[data-skin="atomic"] .hw-btn {
+  background: linear-gradient(155deg, rgba(74, 34, 114, 0.9), rgba(32, 14, 54, 0.95));
+  border-color: rgba(216, 180, 254, 0.32);
+}
+
+/* 8.2 Pocket DMG (Authentic Putty-Beige Shell, Magenta Buttons, Battery LED, Speaker Slots) */
 .hw-chassis-shell[data-skin="gameboy"] {
-  --accent: #306230;
-  --text-primary: #1a1c1e;
-  --text-secondary: #3f4347;
+  --accent: #0f380f;
+  --on-accent: #9bbc0f;
+  --text-primary: #1a2138;
+  --text-secondary: #374151;
   --text-muted: #52575c;
-  background: linear-gradient(170deg, #d7d9d0 0%, #c0c2b8 58%, #abada3 100%) !important;
-  border: 2px solid #8a8d83 !important;
-  border-radius: 26px 26px 46px 26px !important;
+  gap: 10px !important;
+  background: linear-gradient(172deg, #dedcd1 0%, #ccc9bc 55%, #b9b6a8 100%) !important;
+  border: 2px solid #969386 !important;
+  border-radius: 20px 20px 44px 20px !important;
   box-shadow:
-    inset 0 2px 1px rgba(255, 255, 255, 0.72),
-    inset 0 -6px 14px rgba(0, 0, 0, 0.24),
-    0 24px 60px rgba(0, 0, 0, 0.78) !important;
+    inset 0 2px 1px rgba(255, 255, 255, 0.78),
+    inset 0 -6px 14px rgba(0, 0, 0, 0.22),
+    0 24px 60px rgba(0, 0, 0, 0.8) !important;
+}
+
+.dmg-power-switch {
+  position: absolute;
+  top: 0;
+  left: 24px;
+  padding: 1px 7px 2px;
+  border-radius: 0 0 6px 6px;
+  background: rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  border-top: none;
+  font-family: var(--font-mono);
+  font-size: 0.44rem;
+  letter-spacing: 0.08em;
+  color: #5b594f;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.hw-chassis-shell[data-skin="gameboy"] .hw-brand-engraving {
+  color: #24306e;
+  letter-spacing: 0.18em;
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .hw-brand-logo {
@@ -1461,23 +1689,92 @@ h3,
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .hw-skin-pill {
-  background: rgba(15, 23, 42, 0.1);
-  border-color: rgba(15, 23, 42, 0.24);
-  color: #1f2937;
+  background: rgba(255, 255, 255, 0.34);
+  border-color: rgba(36, 48, 110, 0.26);
+  color: #24306e;
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .oled-bezel {
-  background: #4e5359;
-  border: 2px solid #35393e;
-  border-radius: 14px 14px 28px 14px;
-  padding: 12px;
+  background: #5b6068;
+  border: 2px solid #3c4047;
+  border-radius: 12px 12px 26px 12px;
+  padding: 8px 10px 11px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.48);
+}
+
+.dmg-bezel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.dmg-stripes {
+  flex: 1;
+  height: 5px;
+  background: linear-gradient(
+    180deg,
+    #9e1f4d 0%,
+    #9e1f4d 38%,
+    transparent 38%,
+    transparent 62%,
+    #27316d 62%,
+    #27316d 100%
+  );
+}
+
+.dmg-stripes.short {
+  flex: 0.35;
+}
+
+.dmg-bezel-title {
+  font-family: var(--font-mono);
+  font-size: 0.48rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #d8dce2;
+  white-space: nowrap;
+}
+
+.oled-bezel-stage[data-skin="gameboy"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oled-bezel-stage[data-skin="gameboy"] .oled-screen {
+  flex: 1;
+  min-width: 0;
+}
+
+.dmg-battery-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dmg-battery-led {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444, inset 0 1px 1px rgba(255, 255, 255, 0.5);
+}
+
+.dmg-battery-txt {
+  font-family: var(--font-mono);
+  font-size: 0.4rem;
+  letter-spacing: 0.04em;
+  color: #d1d5db;
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .oled-screen {
   background: linear-gradient(180deg, #9bbc0f 0%, #8bac0f 100%);
   color: #0f380f;
-  border-color: #306230;
-  box-shadow: inset 0 3px 10px rgba(15, 56, 15, 0.32);
+  border: 2px solid #306230;
+  box-shadow: inset 0 3px 10px rgba(15, 56, 15, 0.34);
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .oled-track-title,
@@ -1487,6 +1784,18 @@ h3,
 .hw-chassis-shell[data-skin="gameboy"] .oled-times,
 .hw-chassis-shell[data-skin="gameboy"] .oled-status-bar {
   color: #0f380f;
+  border-bottom-color: rgba(15, 56, 15, 0.2);
+}
+
+.hw-chassis-shell[data-skin="gameboy"] .oled-shuffle-btn {
+  border-color: rgba(15, 56, 15, 0.35);
+  background: rgba(15, 56, 15, 0.12);
+  color: #0f380f;
+}
+
+.hw-chassis-shell[data-skin="gameboy"] .oled-shuffle-btn[data-active="true"] {
+  background: #0f380f;
+  color: #9bbc0f;
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .oled-cover-img {
@@ -1520,8 +1829,8 @@ h3,
 }
 
 .hw-chassis-shell[data-skin="gameboy"] .hw-btn-satellite {
-  background: linear-gradient(155deg, #9d174d 0%, #6b1037 100%);
-  border-color: #be185d;
+  background: linear-gradient(155deg, #a21e54 0%, #6e1136 100%);
+  border-color: #c02664;
   color: #fdf2f8;
 }
 
@@ -1531,9 +1840,48 @@ h3,
   color: #f3f4f6;
 }
 
-/* 8.3 Classic Silver (2006 Brushed Aluminum iPod) */
+.dmg-speaker-grille {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  display: flex;
+  gap: 5px;
+  transform: rotate(-32deg);
+  pointer-events: none;
+}
+
+.dmg-speaker-grille i {
+  display: block;
+  width: 4px;
+  height: 28px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #625f55 0%, #a5a295 100%);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.55);
+}
+
+.dmg-phones-notch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: -4px;
+  pointer-events: none;
+}
+
+.dmg-phones-notch span {
+  font-family: var(--font-mono);
+  font-size: 0.46rem;
+  letter-spacing: 0.16em;
+  color: #6b685c;
+  padding: 1px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.06);
+}
+
+/* 8.3 Classic Silver (2006 Bead-Blasted Aluminum + Pure White Click Wheel) */
 .hw-chassis-shell[data-skin="classic"] {
-  --accent: #3b82f6;
+  --accent: #4f86f7;
+  --on-accent: #f8fafc;
   --text-primary: #18202c;
   --text-secondary: #475569;
   --text-muted: #64748b;
@@ -1545,11 +1893,11 @@ h3,
       transparent 1px,
       transparent 3px
     ),
-    linear-gradient(165deg, #e2e8f0 0%, #cbd5e1 55%, #94a3b8 100%) !important;
-  border: 2px solid rgba(255, 255, 255, 0.65) !important;
+    linear-gradient(165deg, #eaedf2 0%, #d1d8e2 55%, #a8b2c0 100%) !important;
+  border: 2px solid rgba(255, 255, 255, 0.72) !important;
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.85),
-    0 24px 60px rgba(0, 0, 0, 0.72) !important;
+    inset 0 2px 3px rgba(255, 255, 255, 0.9),
+    0 24px 60px rgba(0, 0, 0, 0.74) !important;
 }
 
 .hw-chassis-shell[data-skin="classic"] .hw-brand-logo {
@@ -1568,11 +1916,12 @@ h3,
 }
 
 .hw-chassis-shell[data-skin="classic"] .oled-screen {
-  background: linear-gradient(180deg, #131a26 0%, #0b0f17 100%);
+  background: linear-gradient(180deg, #121925 0%, #0a0e15 100%);
   color: #f8fafc;
 }
 
-.hw-chassis-shell[data-skin="classic"] .oled-track-title {
+.hw-chassis-shell[data-skin="classic"] .oled-track-title,
+.hw-chassis-shell[data-skin="classic"] .oled-status-bar {
   color: #f8fafc;
 }
 
@@ -1583,11 +1932,11 @@ h3,
 }
 
 .hw-chassis-shell[data-skin="classic"] .hw-wheel {
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e2e8f0 80%, #cbd5e1 100%);
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #eff2f6 78%, #d8dee6 100%);
   border: 1.5px solid rgba(100, 116, 139, 0.35);
   box-shadow:
-    inset 0 2px 6px rgba(255, 255, 255, 0.9),
-    0 10px 24px rgba(15, 23, 42, 0.26);
+    inset 0 2px 6px rgba(255, 255, 255, 0.95),
+    0 10px 24px rgba(15, 23, 42, 0.24);
 }
 
 .hw-chassis-shell[data-skin="classic"] .hw-wheel-dir {
@@ -1595,52 +1944,80 @@ h3,
 }
 
 .hw-chassis-shell[data-skin="classic"] .hw-wheel-center {
-  background: linear-gradient(155deg, #cbd5e1 0%, #94a3b8 100%);
-  border-color: rgba(255, 255, 255, 0.65);
+  background: linear-gradient(155deg, #d7dde6 0%, #a2acb8 100%);
+  border-color: rgba(255, 255, 255, 0.72);
   color: #0f172a;
 }
 
 .hw-chassis-shell[data-skin="classic"] .hw-btn {
   background: linear-gradient(155deg, #f8fafc 0%, #cbd5e1 100%);
-  border-color: rgba(71, 85, 105, 0.3);
+  border-color: rgba(71, 85, 105, 0.32);
   color: #1e293b;
   box-shadow: 0 3px 8px rgba(15, 23, 42, 0.18);
 }
 
-/* 8.4 Cyber Glass (Smoked Neon Translucent) */
+/* 8.4 Cyber Glass (Smoked Crystal Polycarbonate, Iridescent Light-Pipe Halo, Cyan Glow) */
 .hw-chassis-shell[data-skin="cyber"] {
   --accent: #22d3ee;
-  background: linear-gradient(160deg, rgba(10, 22, 42, 0.78) 0%, rgba(16, 10, 34, 0.88) 100%) !important;
+  --on-accent: #04151c;
+  background: linear-gradient(160deg, rgba(16, 20, 30, 0.84) 0%, rgba(12, 10, 24, 0.92) 100%) !important;
   backdrop-filter: blur(18px);
-  border: 1.5px solid rgba(34, 211, 238, 0.45) !important;
+  border: 1.5px solid rgba(56, 189, 248, 0.55) !important;
   box-shadow:
-    inset 0 1px 0 rgba(34, 211, 238, 0.35),
-    0 0 28px rgba(34, 211, 238, 0.18),
-    0 24px 60px rgba(0, 0, 0, 0.85) !important;
+    inset 0 0 18px rgba(34, 211, 238, 0.22),
+    inset 0 -10px 26px rgba(192, 132, 252, 0.18),
+    0 0 26px rgba(34, 211, 238, 0.2),
+    0 24px 60px rgba(0, 0, 0, 0.9) !important;
 }
 
 .hw-chassis-shell[data-skin="cyber"] .oled-bezel {
-  border-color: rgba(34, 211, 238, 0.35);
-  box-shadow: 0 0 18px rgba(34, 211, 238, 0.14);
+  background: rgba(6, 10, 18, 0.94);
+  border-color: rgba(56, 189, 248, 0.42);
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.16);
 }
 
 .hw-chassis-shell[data-skin="cyber"] .hw-wheel {
-  border-color: rgba(232, 121, 249, 0.42);
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(56, 189, 248, 0.03) 0px,
+      rgba(56, 189, 248, 0.03) 1px,
+      transparent 1px,
+      transparent 3.5px
+    ),
+    radial-gradient(circle at 35% 30%, #1d2330 0%, #10141c 65%, #090b10 100%);
+  border: 2px solid transparent;
+  background-clip: padding-box;
   box-shadow:
-    inset 0 0 16px rgba(34, 211, 238, 0.14),
-    0 0 20px rgba(232, 121, 249, 0.16);
+    inset 0 0 16px rgba(34, 211, 238, 0.18),
+    0 0 0 2px rgba(34, 211, 238, 0.55),
+    0 0 22px rgba(192, 132, 252, 0.38);
 }
 
-/* 8.5 Tape Deck 84 (Cassette with twin spinning reels) */
+.hw-chassis-shell[data-skin="cyber"] .hw-wheel-center[data-playing="true"] {
+  border-color: rgba(34, 211, 238, 0.8);
+  box-shadow: 0 0 22px rgba(34, 211, 238, 0.35);
+}
+
+/* 8.5 Tape Deck 84 (Brushed Dark Bronze-Espresso + Amber Reels & Twin Left Dials) */
 .hw-chassis-shell[data-skin="cassette"] {
   --accent: #f59e0b;
-  background: linear-gradient(165deg, #2b241d 0%, #181410 60%, #100d0a 100%) !important;
-  border: 1.5px solid rgba(245, 158, 11, 0.32) !important;
+  --on-accent: #1a1004;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.015) 0px,
+      rgba(255, 255, 255, 0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(168deg, #32281f 0%, #1d1712 58%, #110d0a 100%) !important;
+  border: 1.5px solid rgba(245, 158, 11, 0.36) !important;
 }
 
 .hw-chassis-shell[data-skin="cassette"] .oled-bezel {
   background: #14100c;
-  border-color: rgba(245, 158, 11, 0.28);
+  border-color: rgba(245, 158, 11, 0.3);
 }
 
 .cassette-window {
@@ -1648,7 +2025,7 @@ h3,
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 14px;
+  padding: 5px 14px;
   border-radius: 10px;
   background: linear-gradient(180deg, #0b0907 0%, #17130e 100%);
   border: 1px solid rgba(245, 158, 11, 0.25);
@@ -1671,7 +2048,7 @@ h3,
   font-family: var(--font-mono);
   font-size: 0.62rem;
   letter-spacing: 0.18em;
-  color: rgba(245, 158, 11, 0.8);
+  color: rgba(245, 158, 11, 0.82);
 }
 
 @keyframes cassetteSpin {
@@ -1683,11 +2060,69 @@ h3,
   }
 }
 
-/* 8.6 Studio Modern (Minimal large hero cover) */
+/* 8.6 Studio Modern (Matte Pearl-Silver CNC Aluminum + Hero OLED + Left Rotary Crown) */
 .hw-chassis-shell[data-skin="minimal"] {
-  --accent: #e2e8f0;
-  background: linear-gradient(180deg, rgba(16, 18, 24, 0.94) 0%, rgba(8, 9, 12, 0.98) 100%) !important;
-  border: 1px solid rgba(240, 244, 248, 0.1) !important;
+  --accent: #f8fafc;
+  --on-accent: #0f172a;
+  --text-primary: #1f2937;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  gap: 11px !important;
+  background: linear-gradient(170deg, #eef0f3 0%, #dbdee4 54%, #c6cbd3 100%) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.92),
+    inset 0 -4px 12px rgba(0, 0, 0, 0.14),
+    0 24px 60px rgba(0, 0, 0, 0.72) !important;
+}
+
+.hw-chassis-shell[data-skin="minimal"] .hw-brand-logo {
+  filter: invert(1);
+}
+
+.hw-chassis-shell[data-skin="minimal"] .hw-skin-pill {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.22);
+  color: #1f2937;
+}
+
+.hw-chassis-shell[data-skin="minimal"] .oled-bezel {
+  background: #0a0c10;
+  border: 1.5px solid rgba(31, 41, 55, 0.35);
+}
+
+.hw-chassis-shell[data-skin="minimal"] .oled-screen {
+  background: linear-gradient(180deg, #11141b 0%, #080a0e 100%);
+  color: #f8fafc;
+}
+
+.hw-chassis-shell[data-skin="minimal"] .oled-track-title,
+.hw-chassis-shell[data-skin="minimal"] .oled-status-bar {
+  color: #f8fafc;
+}
+
+.hw-chassis-shell[data-skin="minimal"] .oled-track-artist,
+.hw-chassis-shell[data-skin="minimal"] .oled-times,
+.hw-chassis-shell[data-skin="minimal"] .oled-counter {
+  color: #cbd5e1;
+}
+
+.hw-chassis-shell[data-skin="minimal"] .hw-wheel {
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px,
+      transparent 3.5px
+    ),
+    radial-gradient(circle at 35% 30%, #2b303a 0%, #161920 68%, #0e1015 100%);
+  border-color: rgba(17, 24, 39, 0.35);
+}
+
+.hw-chassis-shell[data-skin="minimal"] .hw-wheel-dir,
+.hw-chassis-shell[data-skin="minimal"] .hw-wheel-center {
+  color: #f8fafc;
 }
 
 .oled-body[data-layout="hero"] {
@@ -1695,15 +2130,17 @@ h3,
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .oled-body[data-layout="hero"] .oled-cover-stage {
-  width: 148px;
-  height: 148px;
+  width: 118px;
+  height: 118px;
 }
 
 .oled-body[data-layout="hero"] .oled-cover-tilt {
+  width: 118px;
+  height: 118px;
   transform: none !important;
 }
 
@@ -1716,28 +2153,98 @@ h3,
   width: 100%;
 }
 
-/* 8.7 Titanium Hi-Fi (Audiophile Graphite + Gold) */
+/* 8.7 Titanium Hi-Fi (Warm Champagne-Titanium Brushed Aluminum + Gold Crown & Center Ring) */
 .hw-chassis-shell[data-skin="titanium"] {
-  --accent: #d4af37;
+  --accent: #e8b84b;
+  --on-accent: #1c1303;
+  --text-primary: #1f1b14;
+  --text-secondary: #4a4235;
+  --text-muted: #655b4b;
   background:
     repeating-linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.025) 0px,
-      rgba(255, 255, 255, 0.025) 1px,
+      90deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 1px,
       transparent 1px,
       transparent 3px
     ),
-    linear-gradient(165deg, #2d3139 0%, #191c22 55%, #111317 100%) !important;
-  border: 1.5px solid rgba(212, 175, 55, 0.42) !important;
+    linear-gradient(168deg, #d7cec0 0%, #b5aa99 54%, #8f8474 100%) !important;
+  border: 1.5px solid rgba(232, 184, 75, 0.55) !important;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 248, 232, 0.58),
+    inset 0 -4px 12px rgba(0, 0, 0, 0.35),
+    0 24px 60px rgba(0, 0, 0, 0.78) !important;
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-brand-logo {
+  filter: invert(1);
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-skin-pill {
+  background: rgba(28, 22, 12, 0.12);
+  border-color: rgba(154, 114, 24, 0.35);
+  color: #2b2214;
 }
 
 .hw-chassis-shell[data-skin="titanium"] .oled-bezel {
-  border-color: rgba(212, 175, 55, 0.34);
+  background: #14120e;
+  border-color: rgba(232, 184, 75, 0.44);
+}
+
+.hw-chassis-shell[data-skin="titanium"] .oled-screen {
+  background: linear-gradient(180deg, #13110d 0%, #090806 100%);
+  color: #faf5ea;
+}
+
+.hw-chassis-shell[data-skin="titanium"] .oled-track-title,
+.hw-chassis-shell[data-skin="titanium"] .oled-status-bar {
+  color: #faf5ea;
+}
+
+.hw-chassis-shell[data-skin="titanium"] .oled-track-artist,
+.hw-chassis-shell[data-skin="titanium"] .oled-times,
+.hw-chassis-shell[data-skin="titanium"] .oled-counter {
+  color: #d6cdbd;
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-wheel {
+  background:
+    repeating-radial-gradient(
+      circle at center,
+      rgba(232, 184, 75, 0.03) 0px,
+      rgba(232, 184, 75, 0.03) 1px,
+      transparent 1px,
+      transparent 3.5px
+    ),
+    radial-gradient(circle at 35% 30%, #2a2824 0%, #171614 68%, #0f0e0c 100%);
+  border-color: rgba(232, 184, 75, 0.36);
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-wheel-dir {
+  color: #e7dfd1;
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-wheel-center {
+  border-color: rgba(232, 184, 75, 0.72);
+  color: #f6e3b4;
 }
 
 .hw-chassis-shell[data-skin="titanium"] .hw-wheel-center[data-playing="true"] {
-  border-color: rgba(212, 175, 55, 0.7);
-  box-shadow: 0 0 18px rgba(212, 175, 55, 0.25);
+  border-color: #f3c860;
+  box-shadow: 0 0 18px rgba(232, 184, 75, 0.32);
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-btn {
+  background: linear-gradient(155deg, #d8cfc1 0%, #a59a89 100%);
+  border-color: rgba(74, 62, 42, 0.34);
+  color: #1f1b14;
+}
+
+.hw-chassis-shell[data-skin="titanium"] .hw-btn[data-active="true"] {
+  color: #fff6df;
+  background: linear-gradient(155deg, #4b3a17 0%, #2b210d 100%);
+  border-color: #e8b84b;
+  box-shadow: 0 0 12px rgba(232, 184, 75, 0.42);
 }
 
 /* Skin Picker Grid */

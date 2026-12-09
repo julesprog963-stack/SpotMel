@@ -57,6 +57,7 @@ struct InnerState {
     sleep_until_ms: Option<u64>,
     sleep_after_track: bool,
     playback_gen: u64,
+    state_seq: u64,
 }
 
 #[derive(Clone)]
@@ -108,6 +109,7 @@ impl PlayerCoordinator {
             sleep_until_ms: None,
             sleep_after_track: false,
             playback_gen: 0,
+            state_seq: 0,
         };
 
         if let Some(raw) = db.load_queue_state() {
@@ -191,8 +193,10 @@ impl PlayerCoordinator {
     pub async fn snapshot(&self) -> PlayerStateSnapshot {
         let settings = self.db.load_app_settings();
         let jam_state = self.jam.snapshot().await;
-        let st = self.inner.lock().await;
+        let mut st = self.inner.lock().await;
+        st.state_seq = st.state_seq.wrapping_add(1);
         PlayerStateSnapshot {
+            seq: st.state_seq,
             current_track: st.current_track.clone(),
             status: st.status,
             position_ms: st.position_ms,
@@ -307,11 +311,16 @@ impl PlayerCoordinator {
             self.persist_queue(&st);
         }
 
-        if self.inner.lock().await.shuffle_mode == ShuffleMode::SmartShuffle {
-            self.inject_smart_recommendations(&chosen).await;
+        self.start_track_playback(chosen.clone()).await?;
+        if self.inner.lock().await.shuffle_mode == ShuffleMode::SmartShuffle
+            && !self.db.load_app_settings().offline_mode
+        {
+            let coord = self.clone();
+            tauri::async_runtime::spawn(async move {
+                coord.inject_smart_recommendations(&chosen).await;
+                coord.emit_state().await;
+            });
         }
-
-        self.start_track_playback(chosen).await?;
         Ok(self.snapshot().await)
     }
 
@@ -646,10 +655,16 @@ impl PlayerCoordinator {
             }
         };
 
-        if let Some(track) = current_track_opt {
-            self.inject_smart_recommendations(&track).await;
-        }
         self.emit_state().await;
+        if let Some(track) = current_track_opt {
+            if !self.db.load_app_settings().offline_mode {
+                let coord = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    coord.inject_smart_recommendations(&track).await;
+                    coord.emit_state().await;
+                });
+            }
+        }
         self.snapshot().await
     }
 
@@ -676,10 +691,16 @@ impl PlayerCoordinator {
                 None
             }
         };
-        if let Some(track) = current_track_opt {
-            self.inject_smart_recommendations(&track).await;
-        }
         self.emit_state().await;
+        if let Some(track) = current_track_opt {
+            if !self.db.load_app_settings().offline_mode {
+                let coord = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    coord.inject_smart_recommendations(&track).await;
+                    coord.emit_state().await;
+                });
+            }
+        }
         self.snapshot().await
     }
 
@@ -865,9 +886,15 @@ impl PlayerCoordinator {
     async fn handle_audio_event(&self, ev: AudioEvent) {
         match ev {
             AudioEvent::PositionMs(pos) => {
-                let (should_prefetch, sleep_expired) = {
+                let (should_prefetch, sleep_expired, promoted_playing) = {
                     let mut st = self.inner.lock().await;
                     st.position_ms = pos;
+                    let promoted = if st.status == PlaybackStatus::Loading && pos > 0 {
+                        st.status = PlaybackStatus::Playing;
+                        true
+                    } else {
+                        false
+                    };
                     let expired = st
                         .sleep_until_ms
                         .map(|until| unix_now_ms() >= until)
@@ -880,13 +907,16 @@ impl PlayerCoordinator {
                         && remaining <= 20_000
                         && st.prefetched.is_none()
                         && st.prefetching_key.is_none();
-                    (prefetch, expired)
+                    (prefetch, expired, promoted)
                 };
                 if sleep_expired {
                     let _ = self.audio.set_paused(true).await;
                     self.inner.lock().await.status = PlaybackStatus::Paused;
                     self.emit_state().await;
                     return;
+                }
+                if promoted_playing {
+                    self.emit_state().await;
                 }
                 if should_prefetch {
                     self.prefetch_upcoming().await;
@@ -902,16 +932,22 @@ impl PlayerCoordinator {
                 self.emit_state().await;
             }
             AudioEvent::Paused(paused) => {
-                let mut st = self.inner.lock().await;
-                if st.status != PlaybackStatus::Loading {
-                    st.status = if paused {
-                        PlaybackStatus::Paused
-                    } else {
-                        PlaybackStatus::Playing
-                    };
+                let mut changed = false;
+                {
+                    let mut st = self.inner.lock().await;
+                    if !paused {
+                        if st.status != PlaybackStatus::Playing {
+                            st.status = PlaybackStatus::Playing;
+                            changed = true;
+                        }
+                    } else if st.status != PlaybackStatus::Loading && st.status != PlaybackStatus::Paused {
+                        st.status = PlaybackStatus::Paused;
+                        changed = true;
+                    }
                 }
-                drop(st);
-                self.emit_state().await;
+                if changed {
+                    self.emit_state().await;
+                }
             }
             AudioEvent::TrackEnded => {
                 let stop_after = {
@@ -1181,8 +1217,8 @@ impl PlayerCoordinator {
                 return Ok((local.clone(), None));
             }
         }
-        if let Some(offline_path) = self.db.get_completed_download_path(&track.key()) {
-            return Ok((offline_path, self.db.get_track_match(track.provider, &track.id)));
+        if let Some((offline_path, match_cand)) = self.db.find_completed_download_for_track(track) {
+            return Ok((offline_path, match_cand));
         }
 
         let settings = self.db.load_app_settings();

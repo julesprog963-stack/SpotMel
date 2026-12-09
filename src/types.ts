@@ -187,6 +187,7 @@ export interface AppSettings {
 }
 
 export interface PlayerStateSnapshot {
+  seq?: number;
   currentTrack: Track | null;
   status: PlaybackStatus;
   positionMs: number;

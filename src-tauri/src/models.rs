@@ -296,6 +296,7 @@ pub struct JamState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayerStateSnapshot {
+    pub seq: u64,
     pub current_track: Option<Track>,
     pub status: PlaybackStatus,
     pub position_ms: u64,

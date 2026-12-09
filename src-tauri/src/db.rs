@@ -410,6 +410,104 @@ impl Database {
         path.filter(|p| Path::new(p).exists())
     }
 
+    pub fn find_completed_download_for_track(
+        &self,
+        track: &Track,
+    ) -> Option<(String, Option<AudioMatchCandidate>)> {
+        let match_cand = self.get_track_match(track.provider, &track.id);
+        let direct_key = track.key();
+        if let Some(path) = self.get_completed_download_path(&direct_key) {
+            return Some((path, match_cand));
+        }
+
+        let candidate_vid = track
+            .yt_video_id
+            .clone()
+            .or_else(|| {
+                if track.provider == MetadataProviderId::Ytmusic {
+                    Some(track.id.clone())
+                } else {
+                    None
+                }
+            })
+            .or_else(|| match_cand.as_ref().map(|m| m.video_id.clone()));
+
+        let conn = self.conn.lock().ok()?;
+
+        if let Some(ref vid) = candidate_vid {
+            let yt_key = format!("ytmusic:{vid}");
+            if let Some(path) = conn
+                .query_row(
+                    "SELECT file_path FROM downloads WHERE track_key = ?1 AND status = 'completed'",
+                    params![yt_key],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+                .filter(|p| Path::new(p).exists())
+            {
+                return Some((path, match_cand));
+            }
+
+            if let Some(path) = conn
+                .query_row(
+                    "SELECT d.file_path
+                     FROM downloads d
+                     JOIN track_matches tm
+                       ON d.provider = tm.provider AND d.track_id = tm.track_id
+                     WHERE tm.youtube_id = ?1 AND d.status = 'completed'
+                     LIMIT 1",
+                    params![vid],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .ok()
+                .flatten()
+                .filter(|p| Path::new(p).exists())
+            {
+                return Some((path, match_cand));
+            }
+        }
+
+        let norm_title = normalize_lookup_text(&track.title);
+        let norm_artist = normalize_lookup_text(track.primary_artist());
+        if norm_title.is_empty() || norm_artist.is_empty() {
+            return None;
+        }
+
+        let mut stmt = conn
+            .prepare("SELECT title, artist, file_path FROM downloads WHERE status = 'completed'")
+            .ok()?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .ok()?;
+
+        for row in rows.flatten() {
+            let (dl_title, dl_artist, path) = row;
+            if !Path::new(&path).exists() {
+                continue;
+            }
+            if normalize_lookup_text(&dl_title) == norm_title {
+                let norm_dl_artist = normalize_lookup_text(&dl_artist);
+                if norm_dl_artist == norm_artist
+                    || norm_dl_artist.contains(&norm_artist)
+                    || norm_artist.contains(&norm_dl_artist)
+                {
+                    return Some((path, match_cand));
+                }
+            }
+        }
+
+        None
+    }
+
     pub fn delete_download(&self, track_key: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let path: Option<String> = conn
@@ -824,4 +922,19 @@ pub fn unix_now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+fn normalize_lookup_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut prev_space = true;
+    for ch in input.trim().chars().flat_map(|c| c.to_lowercase()) {
+        if ch.is_alphanumeric() {
+            out.push(ch);
+            prev_space = false;
+        } else if !prev_space {
+            out.push(' ');
+            prev_space = true;
+        }
+    }
+    out.trim().to_string()
 }

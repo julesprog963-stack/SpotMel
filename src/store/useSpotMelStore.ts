@@ -339,7 +339,19 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     set({ downloads, syncedCollections });
   },
 
-  setPlayerState: (player) => set({ player }),
+  setPlayerState: (player) =>
+    set((s) => {
+      const cur = s.player;
+      if (
+        cur &&
+        typeof player.seq === "number" &&
+        typeof cur.seq === "number" &&
+        player.seq < cur.seq
+      ) {
+        return s;
+      }
+      return { player };
+    }),
   setPositionMs: (positionMs) =>
     set((s) => (s.player ? { player: { ...s.player, positionMs } } : s)),
   setDownloads: (downloads) => set({ downloads }),

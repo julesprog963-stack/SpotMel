@@ -189,10 +189,16 @@ object SpotMelAudioBridge {
         player.volume = if (isMuted) 0f else savedVolume
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                safeEmitEvent("paused", if (isPlaying) 0L else 1L, "")
-                mainHandler.removeCallbacks(positionTicker)
                 if (isPlaying) {
+                    safeEmitEvent("paused", 0L, "")
+                    mainHandler.removeCallbacks(positionTicker)
                     mainHandler.post(positionTicker)
+                } else {
+                    mainHandler.removeCallbacks(positionTicker)
+                    val st = player.playbackState
+                    if (st != Player.STATE_BUFFERING && st != Player.STATE_IDLE) {
+                        safeEmitEvent("paused", 1L, "")
+                    }
                 }
             }
 
@@ -202,6 +208,11 @@ object SpotMelAudioBridge {
                         val dur = player.duration
                         if (dur > 0 && dur != C.TIME_UNSET) {
                             safeEmitEvent("duration", dur, "")
+                        }
+                        if (player.isPlaying) {
+                            safeEmitEvent("paused", 0L, "")
+                            mainHandler.removeCallbacks(positionTicker)
+                            mainHandler.post(positionTicker)
                         }
                     }
                     Player.STATE_ENDED -> {
@@ -357,6 +368,7 @@ object SpotMelAudioBridge {
     ) {
         val ctx = appContext ?: return
         mainHandler.post {
+            mainHandler.removeCallbacks(positionTicker)
             val player = ensurePlayerOnMain(ctx)
             ensureMediaServiceBound(ctx)
             val uri = if (url.startsWith("/")) {
