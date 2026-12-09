@@ -2,6 +2,7 @@ import { Check, X } from "lucide-react";
 import { useSpotMelStore } from "../../store/useSpotMelStore";
 import type { Mp3SkinId } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
+import { SKIN_ARTWORK } from "./skinAssets";
 
 export interface Mp3SkinMeta {
   id: Mp3SkinId;
@@ -148,12 +149,12 @@ export function SkinDrawer() {
               >
                 <div className="skin-mini-preview" style={{ background: skin.shellBg }}>
                   <span className="skin-mini-tag">{skin.tag}</span>
-                  <div className="skin-mini-screen" style={{ background: skin.screenBg }}>
-                    <span className="skin-mini-bar" style={{ background: skin.accent }} />
-                  </div>
-                  <div className="skin-mini-wheel" style={{ background: skin.wheelBg }}>
-                    <span className="skin-mini-dot" style={{ background: skin.accent }} />
-                  </div>
+                  <img
+                    src={SKIN_ARTWORK[skin.id]}
+                    alt={skin.title}
+                    className="skin-mini-art"
+                    loading="lazy"
+                  />
                   {active && (
                     <span className="scene-card-check" aria-hidden="true">
                       <Check size={12} />

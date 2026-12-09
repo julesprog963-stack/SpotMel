@@ -1,0 +1,538 @@
+{
+  "gameboy": {
+    "aspectRatio": 0.60388,
+    "screen": {
+      "left": 18.182,
+      "top": 15.823,
+      "width": 63.815,
+      "height": 26.803,
+      "radius": 8
+    },
+    "estilo": {
+      "left": 72.906,
+      "top": 6.351,
+      "width": 17.112,
+      "height": 3.445
+    },
+    "back": {
+      "left": 14.26,
+      "top": 50.054,
+      "width": 11.408,
+      "height": 6.889
+    },
+    "option": {
+      "left": 74.332,
+      "top": 50.054,
+      "width": 11.408,
+      "height": 6.889
+    },
+    "wheel": {
+      "left": 26.916,
+      "top": 57.051,
+      "width": 46.346,
+      "height": 27.987,
+      "centerPct": 35.38
+    },
+    "micro": {
+      "home": {
+        "left": 13.725,
+        "top": 87.729,
+        "width": 9.269,
+        "height": 4.952
+      },
+      "lyrics": {
+        "left": 29.59,
+        "top": 87.729,
+        "width": 9.269,
+        "height": 4.952
+      },
+      "like": {
+        "left": 45.455,
+        "top": 87.729,
+        "width": 9.269,
+        "height": 4.952
+      },
+      "scene": {
+        "left": 61.319,
+        "top": 87.729,
+        "width": 9.269,
+        "height": 4.952
+      },
+      "src": {
+        "left": 77.184,
+        "top": 87.729,
+        "width": 9.269,
+        "height": 4.952
+      }
+    }
+  },
+  "cyber": {
+    "aspectRatio": 0.55607,
+    "screen": {
+      "left": 8.94,
+      "top": 10.289,
+      "width": 82.744,
+      "height": 29.133,
+      "radius": 10
+    },
+    "estilo": {
+      "left": 70.686,
+      "top": 4.277,
+      "width": 20.374,
+      "height": 3.931
+    },
+    "back": {
+      "left": 8.732,
+      "top": 46.127,
+      "width": 12.89,
+      "height": 7.168
+    },
+    "option": {
+      "left": 78.17,
+      "top": 46.127,
+      "width": 12.89,
+      "height": 7.168
+    },
+    "wheel": {
+      "left": 22.037,
+      "top": 54.682,
+      "width": 55.717,
+      "height": 30.983,
+      "centerPct": 34.33
+    },
+    "micro": {
+      "home": {
+        "left": 8.732,
+        "top": 87.168,
+        "width": 10.811,
+        "height": 4.855
+      },
+      "lyrics": {
+        "left": 26.611,
+        "top": 87.168,
+        "width": 10.811,
+        "height": 4.855
+      },
+      "like": {
+        "left": 44.491,
+        "top": 87.168,
+        "width": 10.811,
+        "height": 4.855
+      },
+      "scene": {
+        "left": 62.37,
+        "top": 87.168,
+        "width": 10.811,
+        "height": 4.855
+      },
+      "src": {
+        "left": 80.249,
+        "top": 87.168,
+        "width": 10.811,
+        "height": 4.855
+      }
+    }
+  },
+  "walkman": {
+    "aspectRatio": 0.54783,
+    "screen": {
+      "left": 7.937,
+      "top": 10.559,
+      "width": 84.127,
+      "height": 29.317,
+      "radius": 8
+    },
+    "estilo": {
+      "left": 71.655,
+      "top": 4.596,
+      "width": 20.408,
+      "height": 3.975
+    },
+    "back": {
+      "left": 7.937,
+      "top": 46.087,
+      "width": 13.152,
+      "height": 7.205
+    },
+    "option": {
+      "left": 79.138,
+      "top": 46.087,
+      "width": 13.152,
+      "height": 7.205
+    },
+    "wheel": {
+      "left": 23.356,
+      "top": 54.658,
+      "width": 53.515,
+      "height": 29.317,
+      "centerPct": 35.59
+    },
+    "micro": {
+      "home": {
+        "left": 8.163,
+        "top": 88.447,
+        "width": 11.791,
+        "height": 4.472
+      },
+      "lyrics": {
+        "left": 26.304,
+        "top": 88.447,
+        "width": 11.791,
+        "height": 4.472
+      },
+      "like": {
+        "left": 44.218,
+        "top": 88.447,
+        "width": 11.791,
+        "height": 4.472
+      },
+      "scene": {
+        "left": 62.358,
+        "top": 88.447,
+        "width": 11.791,
+        "height": 4.472
+      },
+      "src": {
+        "left": 80.272,
+        "top": 88.447,
+        "width": 11.791,
+        "height": 4.472
+      }
+    }
+  },
+  "minimal": {
+    "aspectRatio": 0.50451,
+    "screen": {
+      "left": 9.396,
+      "top": 8.916,
+      "width": 83.669,
+      "height": 45.034,
+      "radius": 10
+    },
+    "estilo": {
+      "left": 74.049,
+      "top": 3.499,
+      "width": 19.016,
+      "height": 3.499
+    },
+    "back": {
+      "left": 8.725,
+      "top": 57.901,
+      "width": 12.528,
+      "height": 6.321
+    },
+    "option": {
+      "left": 81.432,
+      "top": 57.901,
+      "width": 12.528,
+      "height": 6.321
+    },
+    "wheel": {
+      "left": 25.951,
+      "top": 62.641,
+      "width": 51.007,
+      "height": 25.734,
+      "centerPct": 36.84
+    },
+    "micro": {
+      "home": {
+        "left": 8.949,
+        "top": 91.196,
+        "width": 11.633,
+        "height": 4.402
+      },
+      "lyrics": {
+        "left": 27.293,
+        "top": 91.196,
+        "width": 11.633,
+        "height": 4.402
+      },
+      "like": {
+        "left": 45.638,
+        "top": 91.196,
+        "width": 11.633,
+        "height": 4.402
+      },
+      "scene": {
+        "left": 63.982,
+        "top": 91.196,
+        "width": 11.633,
+        "height": 4.402
+      },
+      "src": {
+        "left": 82.327,
+        "top": 91.196,
+        "width": 11.633,
+        "height": 4.402
+      }
+    }
+  },
+  "atomic": {
+    "aspectRatio": 0.53966,
+    "screen": {
+      "left": 6.459,
+      "top": 8.534,
+      "width": 85.969,
+      "height": 30.168,
+      "radius": 8
+    },
+    "estilo": {
+      "left": 70.824,
+      "top": 2.644,
+      "width": 20.935,
+      "height": 4.087
+    },
+    "back": {
+      "left": 6.459,
+      "top": 45.192,
+      "width": 13.363,
+      "height": 7.212
+    },
+    "option": {
+      "left": 79.287,
+      "top": 45.192,
+      "width": 13.363,
+      "height": 7.212
+    },
+    "wheel": {
+      "left": 20.045,
+      "top": 54.567,
+      "width": 58.797,
+      "height": 31.731,
+      "centerPct": 34.85
+    },
+    "micro": {
+      "home": {
+        "left": 6.682,
+        "top": 88.101,
+        "width": 11.581,
+        "height": 4.808
+      },
+      "lyrics": {
+        "left": 25.167,
+        "top": 88.101,
+        "width": 11.581,
+        "height": 4.808
+      },
+      "like": {
+        "left": 43.653,
+        "top": 88.101,
+        "width": 11.581,
+        "height": 4.808
+      },
+      "scene": {
+        "left": 62.138,
+        "top": 88.101,
+        "width": 11.581,
+        "height": 4.808
+      },
+      "src": {
+        "left": 80.624,
+        "top": 88.101,
+        "width": 11.581,
+        "height": 4.808
+      }
+    }
+  },
+  "classic": {
+    "aspectRatio": 0.53358,
+    "screen": {
+      "left": 6.865,
+      "top": 9.646,
+      "width": 85.355,
+      "height": 29.792,
+      "radius": 8
+    },
+    "estilo": {
+      "left": 71.167,
+      "top": 3.541,
+      "width": 20.595,
+      "height": 3.907
+    },
+    "back": {
+      "left": 7.094,
+      "top": 46.154,
+      "width": 13.272,
+      "height": 7.082
+    },
+    "option": {
+      "left": 78.719,
+      "top": 46.154,
+      "width": 13.272,
+      "height": 7.082
+    },
+    "wheel": {
+      "left": 20.824,
+      "top": 56.044,
+      "width": 57.666,
+      "height": 30.769,
+      "centerPct": 34.92
+    },
+    "micro": {
+      "home": {
+        "left": 7.323,
+        "top": 88.523,
+        "width": 11.899,
+        "height": 4.884
+      },
+      "lyrics": {
+        "left": 25.4,
+        "top": 88.523,
+        "width": 11.899,
+        "height": 4.884
+      },
+      "like": {
+        "left": 43.707,
+        "top": 88.523,
+        "width": 11.899,
+        "height": 4.884
+      },
+      "scene": {
+        "left": 61.785,
+        "top": 88.523,
+        "width": 11.899,
+        "height": 4.884
+      },
+      "src": {
+        "left": 79.863,
+        "top": 88.523,
+        "width": 11.899,
+        "height": 4.884
+      }
+    }
+  },
+  "cassette": {
+    "aspectRatio": 0.53571,
+    "screen": {
+      "left": 10.538,
+      "top": 9.677,
+      "width": 81.935,
+      "height": 38.134,
+      "radius": 10
+    },
+    "estilo": {
+      "left": 72.258,
+      "top": 4.032,
+      "width": 19.785,
+      "height": 3.802
+    },
+    "back": {
+      "left": 10.323,
+      "top": 49.309,
+      "width": 12.903,
+      "height": 6.912
+    },
+    "option": {
+      "left": 80.0,
+      "top": 49.309,
+      "width": 12.903,
+      "height": 6.912
+    },
+    "wheel": {
+      "left": 24.086,
+      "top": 57.604,
+      "width": 55.054,
+      "height": 29.493,
+      "centerPct": 35.16
+    },
+    "micro": {
+      "home": {
+        "left": 10.753,
+        "top": 88.825,
+        "width": 11.183,
+        "height": 4.839
+      },
+      "lyrics": {
+        "left": 28.387,
+        "top": 88.825,
+        "width": 11.183,
+        "height": 4.839
+      },
+      "like": {
+        "left": 46.022,
+        "top": 88.825,
+        "width": 11.183,
+        "height": 4.839
+      },
+      "scene": {
+        "left": 63.656,
+        "top": 88.825,
+        "width": 11.183,
+        "height": 4.839
+      },
+      "src": {
+        "left": 81.29,
+        "top": 88.825,
+        "width": 11.183,
+        "height": 4.839
+      }
+    }
+  },
+  "titanium": {
+    "aspectRatio": 0.5447,
+    "screen": {
+      "left": 10.503,
+      "top": 9.774,
+      "width": 82.276,
+      "height": 30.036,
+      "radius": 8
+    },
+    "estilo": {
+      "left": 72.21,
+      "top": 3.814,
+      "width": 19.912,
+      "height": 3.814
+    },
+    "back": {
+      "left": 10.284,
+      "top": 46.484,
+      "width": 12.691,
+      "height": 6.913
+    },
+    "option": {
+      "left": 80.088,
+      "top": 46.484,
+      "width": 12.691,
+      "height": 6.913
+    },
+    "wheel": {
+      "left": 23.851,
+      "top": 55.423,
+      "width": 54.267,
+      "height": 29.559,
+      "centerPct": 35.48
+    },
+    "micro": {
+      "home": {
+        "left": 10.503,
+        "top": 88.796,
+        "width": 11.379,
+        "height": 4.768
+      },
+      "lyrics": {
+        "left": 27.79,
+        "top": 88.796,
+        "width": 11.379,
+        "height": 4.768
+      },
+      "like": {
+        "left": 45.295,
+        "top": 88.796,
+        "width": 11.379,
+        "height": 4.768
+      },
+      "scene": {
+        "left": 63.02,
+        "top": 88.796,
+        "width": 11.379,
+        "height": 4.768
+      },
+      "src": {
+        "left": 80.306,
+        "top": 88.796,
+        "width": 11.379,
+        "height": 4.768
+      }
+    }
+  }
+}
