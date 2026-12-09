@@ -48,6 +48,7 @@ export const SKIN_LAYOUTS = rawLayouts as Record<Mp3SkinId, SkinLayout>;
 export interface SkinPalette {
   accent: string;
   onAccent: string;
+  wheelAccent: string;
   textPrimary: string;
   textSecondary: string;
   textMuted: string;
@@ -60,6 +61,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   gameboy: {
     accent: "#0f380f",
     onAccent: "#9bbc0f",
+    wheelAccent: "#9bbc0f",
     textPrimary: "#0f380f",
     textSecondary: "#1c4a1c",
     textMuted: "#306230",
@@ -70,6 +72,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   cyber: {
     accent: "#22d3ee",
     onAccent: "#04161e",
+    wheelAccent: "#22d3ee",
     textPrimary: "#f8fafc",
     textSecondary: "#cbd5e1",
     textMuted: "#94a3b8",
@@ -79,6 +82,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   walkman: {
     accent: "#7fb3e6",
     onAccent: "#071019",
+    wheelAccent: "#7fb3e6",
     textPrimary: "#f8fafc",
     textSecondary: "#cbd5e1",
     textMuted: "#94a3b8",
@@ -88,6 +92,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   minimal: {
     accent: "#f8fafc",
     onAccent: "#0f172a",
+    wheelAccent: "#f8fafc",
     textPrimary: "#f8fafc",
     textSecondary: "#cbd5e1",
     textMuted: "#94a3b8",
@@ -97,6 +102,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   atomic: {
     accent: "#c084fc",
     onAccent: "#18092c",
+    wheelAccent: "#c084fc",
     textPrimary: "#f8fafc",
     textSecondary: "#d8b4fe",
     textMuted: "#a78bfa",
@@ -106,6 +112,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   classic: {
     accent: "#4f86f7",
     onAccent: "#f8fafc",
+    wheelAccent: "#4f86f7",
     textPrimary: "#f8fafc",
     textSecondary: "#cbd5e1",
     textMuted: "#94a3b8",
@@ -115,6 +122,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   cassette: {
     accent: "#f59e0b",
     onAccent: "#1a1004",
+    wheelAccent: "#f59e0b",
     textPrimary: "#fef3c7",
     textSecondary: "#e5c99b",
     textMuted: "#b7996a",
@@ -124,6 +132,7 @@ export const SKIN_PALETTES: Record<Mp3SkinId, SkinPalette> = {
   titanium: {
     accent: "#e8b84b",
     onAccent: "#1c1303",
+    wheelAccent: "#e8b84b",
     textPrimary: "#faf5ea",
     textSecondary: "#d6cdbd",
     textMuted: "#a89d8a",

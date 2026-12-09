@@ -1922,12 +1922,22 @@ h3,
   gap: 8px;
   padding: 6px 10px;
   border-radius: 10px;
-  background: rgba(8, 10, 15, 0.92);
+  background: rgba(8, 10, 15, 0.94);
   border: 1.5px solid var(--oled-accent);
   color: var(--oled-accent);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
   pointer-events: none;
   animation: hwFadeIn 100ms ease both;
+}
+
+.hw-oled-live[data-light="true"] .hw-oled-vol-hud {
+  background: rgba(15, 56, 15, 0.96);
+  border-color: #9bbc0f;
+  color: #9bbc0f;
+}
+
+.hw-oled-live[data-light="true"] .hw-oled-vol-hud-track > span {
+  background: #9bbc0f;
 }
 
 .hw-oled-vol-hud-label {
