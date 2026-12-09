@@ -11,6 +11,7 @@ sudo apt install -y \
   libxdo-dev \
   patchelf \
   mpv \
+  yt-dlp \
   ffmpeg
 
 echo "Listo. Ahora puedes ejecutar: pnpm tauri dev"

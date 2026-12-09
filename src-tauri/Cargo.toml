@@ -1,6 +1,6 @@
 [package]
 name = "spotmel"
-version = "1.0.0"
+version = "1.0.1"
 description = "Cross-platform Spotify-style music player with dual metadata (Spotify + YouTube Music) and YouTube Music audio"
 authors = ["itadmin"]
 edition = "2021"
@@ -29,6 +29,7 @@ url = "2.5.9"
 futures-util = "0.3.34"
 thiserror = "2.0.21"
 getrandom = "0.2.15"
+aes-gcm = "0.10"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "2.13.0", features = ["tray-icon"] }

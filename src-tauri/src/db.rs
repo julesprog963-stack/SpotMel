@@ -1,3 +1,4 @@
+use crate::crypto::{is_sensitive_key, SecretStore};
 use crate::models::{
     AppSettings, AudioMatchCandidate, DownloadEntry, MetadataProviderId, PlaylistDetail,
     PlaylistSummary, ShuffleMode, Track, LyricsData,
@@ -10,6 +11,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone)]
 pub struct Database {
     conn: Arc<Mutex<Connection>>,
+    crypto: Arc<SecretStore>,
     pub default_download_dir: PathBuf,
 }
 
@@ -17,6 +19,7 @@ impl Database {
     pub fn open(app_data_dir: &Path, default_download_dir: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(app_data_dir).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&default_download_dir).map_err(|e| e.to_string())?;
+        let crypto = Arc::new(SecretStore::open_or_create(app_data_dir)?);
         let db_path = app_data_dir.join("spotmel.db");
         let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
         conn.execute_batch(
@@ -112,28 +115,51 @@ impl Database {
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
+            crypto,
             default_download_dir,
         })
     }
 
     pub fn get_setting(&self, key: &str) -> Option<String> {
         let conn = self.conn.lock().ok()?;
-        conn.query_row(
-            "SELECT value FROM settings WHERE key = ?1",
-            params![key],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        let val = raw?;
+        if !is_sensitive_key(key) {
+            return Some(val);
+        }
+        let Ok((plain, is_legacy)) = self.crypto.decrypt(&val) else {
+            return None;
+        };
+        if is_legacy && !plain.is_empty() {
+            if let Ok(enc) = self.crypto.encrypt(&plain) {
+                let _ = conn.execute(
+                    "UPDATE settings SET value = ?2 WHERE key = ?1",
+                    params![key, enc],
+                );
+            }
+        }
+        Some(plain)
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<(), String> {
+        let stored = if is_sensitive_key(key) && !value.is_empty() {
+            self.crypto.encrypt(value)?
+        } else {
+            value.to_string()
+        };
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
+            params![key, stored],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
@@ -937,4 +963,64 @@ fn normalize_lookup_text(input: &str) -> String {
         }
     }
     out.trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypts_sensitive_settings_and_migrates_legacy_plaintext() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_db_test_{}_{}",
+            std::process::id(),
+            unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let dl_dir = base.join("downloads");
+        let db = Database::open(&base, dl_dir).expect("open db");
+
+        db.set_setting("spotify_sp_dc", "secret_cookie_abc")
+            .expect("save secret");
+        db.set_setting("accent_theme", "blue")
+            .expect("save public setting");
+
+        // Verify SQLite stores ciphertext, not plaintext, for sensitive keys
+        let raw_secret: String = {
+            let conn = db.conn.lock().unwrap();
+            conn.query_row(
+                "SELECT value FROM settings WHERE key = 'spotify_sp_dc'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert!(raw_secret.starts_with("enc:v1:"));
+        assert!(!raw_secret.contains("secret_cookie_abc"));
+        assert_eq!(db.get_setting("spotify_sp_dc").as_deref(), Some("secret_cookie_abc"));
+        assert_eq!(db.get_setting("accent_theme").as_deref(), Some("blue"));
+
+        // Simulate legacy plaintext row and verify transparent migration on read
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE settings SET value = 'legacy_plain_token' WHERE key = 'spotify_sp_dc'",
+                [],
+            )
+            .unwrap();
+        }
+        assert_eq!(db.get_setting("spotify_sp_dc").as_deref(), Some("legacy_plain_token"));
+        let migrated_raw: String = {
+            let conn = db.conn.lock().unwrap();
+            conn.query_row(
+                "SELECT value FROM settings WHERE key = 'spotify_sp_dc'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert!(migrated_raw.starts_with("enc:v1:"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

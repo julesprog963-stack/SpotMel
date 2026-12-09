@@ -243,6 +243,7 @@ impl PlayerCoordinator {
                         position_ms: snap.position_ms,
                         server_time_ms: unix_now_ms(),
                         next_in_queue: snap.next_in_queue.clone(),
+                        session_token: None,
                     })
                     .await;
             }
@@ -744,18 +745,26 @@ impl PlayerCoordinator {
     }
 
     pub async fn apply_guest_jam_sync(&self, payload: JamSyncPayload) {
+        let sanitized_queue: Vec<QueueItem> = payload
+            .next_in_queue
+            .into_iter()
+            .filter_map(|mut item| {
+                item.track = crate::jam::sanitize_jam_track(item.track)?;
+                Some(item)
+            })
+            .collect();
         let current_key = {
             let st = self.inner.lock().await;
             st.current_track.as_ref().map(|t| t.key())
         };
-        if let Some(ref incoming) = payload.current_track {
+        if let Some(incoming) = payload.current_track.and_then(crate::jam::sanitize_jam_track) {
             if Some(incoming.key()) != current_key {
                 {
                     let mut st = self.inner.lock().await;
                     st.current_track = Some(incoming.clone());
-                    st.next_in_queue = payload.next_in_queue.clone();
+                    st.next_in_queue = sanitized_queue.clone();
                 }
-                let _ = self.start_track_playback(incoming.clone()).await;
+                let _ = self.start_track_playback(incoming).await;
                 if payload.position_ms > 1500 {
                     let _ = self.audio.seek_ms(payload.position_ms).await;
                 }
@@ -765,7 +774,7 @@ impl PlayerCoordinator {
             } else {
                 let (local_pos, local_status) = {
                     let mut st = self.inner.lock().await;
-                    st.next_in_queue = payload.next_in_queue.clone();
+                    st.next_in_queue = sanitized_queue;
                     (st.position_ms, st.status)
                 };
                 if payload.playing && local_status == PlaybackStatus::Paused {

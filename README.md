@@ -2,7 +2,7 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar la fluidez del diseño tipo Spotify con **metadata dual** (Spotify + YouTube Music), **reproducción offline real** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.0-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.0)
+[![Versión](https://img.shields.io/badge/version-v1.0.1--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.1)
 [![Plataformas](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#instalaci%C3%B3n)
 [![Descargar APK](https://img.shields.io/badge/Descargar-APK%20Android%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
 
@@ -10,10 +10,10 @@
 
 ## Descarga rápida (Android)
 
-> **Primera versión pública (`v1.0.0`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
+> **Versión Alfa endurecida (`v1.0.1`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
 
-1. Ve a [**Releases → Última versión (`v1.0.0`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest).
-2. Descarga el archivo **`SpotMel-v1.0.0-android-arm64.apk`**.
+1. Ve a [**Releases → Última versión (`v1.0.1`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest).
+2. Descarga el archivo **`SpotMel-v1.0.1-android-arm64.apk`**.
 3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita).
 
 ---
@@ -77,7 +77,8 @@
 ### Atmósferas Pixel Art y experiencia extra
 - **Paquetes de Atmósfera Pixel Art:** cambia entre *Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros*, con opción **Variado por pantalla** o escenario fijo e intensidad de luminancia (*Sutil*, *Normal*, *Intensa*).
 - **Cola en dos niveles + Historial + Drag & Drop:** reordena *Siguiente en la cola*, consulta tu historial y arrastra canciones directo a la cola o playlists.
-- **Letras sincronizadas, Ecualizador de 10 bandas y Jam:** soporte de letras LRC en tiempo real, crossfade, ecualizador y sesiones compartidas por WebSocket.
+- **Letras sincronizadas, Ecualizador de 10 bandas y Jam:** soporte de letras LRC en tiempo real, transición suave entre pistas, ecualizador y sesiones compartidas por HTTP local autenticado con token por invitado en red Wi-Fi.
+- **Seguridad local en reposo:** credenciales de sesión cifradas localmente con **AES-256-GCM** y **Content Security Policy (CSP)** habilitada en el WebView.
 
 ---
 

@@ -1,5 +1,6 @@
 mod audio;
 mod commands;
+mod crypto;
 mod db;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;

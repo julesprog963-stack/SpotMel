@@ -95,7 +95,7 @@ pub async fn update_settings(
     }
     if let Some(v) = crossfade_secs {
         svc.db
-            .set_setting("crossfade_secs", &v.min(12).to_string())?;
+            .set_setting("crossfade_secs", &v.min(6).to_string())?;
     }
     if let Some(v) = normalize_volume {
         svc.db
@@ -902,6 +902,7 @@ pub async fn start_jam_host(
                 position_ms: snap.position_ms,
                 server_time_ms: crate::db::unix_now_ms(),
                 next_in_queue: snap.next_in_queue,
+                session_token: None,
             })
             .await;
     }

@@ -455,17 +455,21 @@ export function SettingsView() {
 
         <div className="field crossfade-field">
           <div className="queue-section-header">
-            <span>Crossfade entre canciones</span>
-            <strong className="tabular-num">{settings.crossfadeSecs}s</strong>
+            <span>Transición suave entre canciones</span>
+            <strong className="tabular-num">
+              {settings.crossfadeSecs <= 0
+                ? "Desactivado"
+                : `${(Math.min(6, settings.crossfadeSecs) * 0.25).toFixed(2)}s`}
+            </strong>
           </div>
           <input
             type="range"
             className="spotmel-slider"
             min={0}
-            max={12}
+            max={6}
             step={1}
-            value={settings.crossfadeSecs}
-            style={{ "--slider-progress": `${(settings.crossfadeSecs / 12) * 100}%` } as CSSProperties}
+            value={Math.min(6, settings.crossfadeSecs)}
+            style={{ "--slider-progress": `${(Math.min(6, settings.crossfadeSecs) / 6) * 100}%` } as CSSProperties}
             onChange={(e) => void patchSetting({ crossfadeSecs: Number(e.target.value) })}
           />
         </div>

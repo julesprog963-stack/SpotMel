@@ -56,6 +56,12 @@ impl DownloadManager {
         }
     }
 
+    async fn rollback_queued_slot(&self, track_key: &str) {
+        self.active_keys.lock().await.remove(track_key);
+        let mut b = self.batch.lock().await;
+        b.total = b.total.saturating_sub(1);
+    }
+
     async fn push_android_notification(&self, force: bool) {
         #[cfg(target_os = "android")]
         {
@@ -177,8 +183,10 @@ impl DownloadManager {
 
         let settings = self.db.load_app_settings();
         let download_dir = PathBuf::from(&settings.download_dir);
-        std::fs::create_dir_all(&download_dir)
-            .map_err(|e| format!("No se pudo crear carpeta de descargas: {e}"))?;
+        if let Err(e) = std::fs::create_dir_all(&download_dir) {
+            self.rollback_queued_slot(&track_key).await;
+            return Err(format!("No se pudo crear carpeta de descargas: {e}"));
+        }
         let safe_name = sanitize_filename(&format!(
             "{} - {} [{}]",
             track.primary_artist(),
@@ -205,7 +213,10 @@ impl DownloadManager {
             progress: 0.0,
             created_at: unix_now(),
         };
-        self.db.upsert_download(&entry)?;
+        if let Err(err) = self.db.upsert_download(&entry) {
+            self.rollback_queued_slot(&track_key).await;
+            return Err(err);
+        }
         if emit_now {
             self.emit_downloads(&app, true);
         }

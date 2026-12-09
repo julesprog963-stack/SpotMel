@@ -1,6 +1,6 @@
 # Arquitectura de SpotMel
 
-SpotMel combina las funciones y flujos reales de Spotify (verificados con REA sobre `/usr/share/spotify/Apps/xpui.spa`) con la abstracción de **metadata dual** de Spotube (**Spotify Web API** o **YouTube Music InnerTube**) y **YouTube Music** como proveedor de audio (`yt-dlp` + `mpv` en Linux; puente Media3/NewPipeExtractor en Android).
+SpotMel combina las funciones y flujos de usuario esperados en un reproductor moderno con **metadata dual** (**Spotify Web API** o **YouTube Music InnerTube**) y **YouTube Music** como proveedor de audio (`yt-dlp` + `mpv` en Linux; puente Media3/NewPipeExtractor en Android).
 
 ## 1. Funciones reales extraídas de Spotify (`xpui.spa`)
 1. **Drag & Drop integral (`dwp-panel-section.js`, `dwp-now-playing-bar.js`, `xpui-routes-your-library-x.js`)**:
@@ -18,10 +18,11 @@ SpotMel combina las funciones y flujos reales de Spotify (verificados con REA so
    - Deduplicación de descargas (`waiting | downloading | completed`) con escritura atómica `.part` → renombrado.
    - Colecciones sincronizadas (*Canciones que te gustan* o playlists marcadas para offline) + opción de **auto-descargar automáticamente al dar Me gusta**.
    - **Modo Offline**: filtra a contenido descargado + archivos locales y marca pistas sin caché local.
-5. **Jam (`4499.js`, `dwp-panel-section.js`, `JamProtocol`)**:
-   - Sesiones Host/Invitado en red local (servidor WebSocket integrado en SpotMel) o servidor externo, compartiendo cola con etiqueta `queued_by`, `video_id` de YouTube Music y sincronización de ancla temporal.
+5. **Jam (`src-tauri/src/jam.rs`)**:
+   - Sesiones Host/Invitado en red local mediante servidor HTTP autenticado (código de sala + token `Bearer` individual por invitado + sanitización estricta de pistas y polling sincronizado), compartiendo cola con etiqueta `queued_by`, `video_id` de YouTube Music y sincronización temporal.
 
-## 2. Metadata Dual (diseño limpio inspirado en Spotube)
+## 2. Metadata Dual y seguridad local
+- **Cifrado de sesión (`src-tauri/src/crypto.rs`)**: los secretos de sesión en SQLite se almacenan cifrados con AES-256-GCM usando una clave local de 256 bits (`0600`).
 - **Modelos unificados (`src-tauri/src/models.rs`)**: `Track`, `PlaylistSummary/Detail`, `AlbumSummary/Detail`, `ArtistSummary/Detail`, `SearchResult`, `BrowseSection` etiquetados con `provider: "spotify" | "ytmusic" | "local"`.
 - **`SpotifyClient` (`src-tauri/src/providers/spotify.rs`)**: OAuth 2.0 PKCE con tu propio `Client ID` (`http://127.0.0.1:43891/callback` en Linux, `spotmel://callback` en Android).
 - **`YtMusicClient` (`src-tauri/src/providers/ytmusic.rs`)**: InnerTube (`WEB_REMIX`) en Rust para Inicio, Búsqueda, Álbumes, Playlists, Artistas y Radio/*Up Next*.
