@@ -349,7 +349,7 @@ export function HardwareChassis({
           className="hw-sprite-btn micro like"
           style={{
             ...pctStyle(layout.micro.like),
-            color: liked ? pal.accent : pal.likeIconOff,
+            color: liked ? pal.accent : undefined,
           }}
           data-active={liked}
           aria-label={liked ? "Quitar Me gusta" : "Dar Me gusta"}
@@ -358,7 +358,7 @@ export function HardwareChassis({
             onToggleLike();
           }}
         >
-          <Heart size={15} fill={liked ? "currentColor" : "none"} />
+          {liked && <Heart size={15} fill="currentColor" />}
         </button>
 
         <button
