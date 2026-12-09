@@ -141,14 +141,14 @@ export function SceneDrawer() {
           </button>
         </div>
 
-        <div className="chip-scroll-row" role="tablist" aria-label="Estilos de atmósfera">
+        <div className="scene-theme-tabs" role="tablist" aria-label="Estilos de atmósfera">
           {SCENE_GROUPS.map((g) => (
             <button
               key={g.id}
               type="button"
               role="tab"
               aria-selected={activeTab === g.id}
-              className="chip"
+              className="scene-theme-tab"
               onClick={() => {
                 triggerHaptic(6);
                 setActiveTab(g.id);
