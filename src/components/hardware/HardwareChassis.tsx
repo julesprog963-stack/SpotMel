@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import { Heart } from "lucide-react";
 import { api } from "../../api";
 import { useSpotMelStore } from "../../store/useSpotMelStore";
 import type { Mp3SkinId, PlayerStateSnapshot, Track } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
 import { OledDisplay } from "./OledDisplay";
-import { PixelArtBackdrop } from "./PixelArtBackdrop";
 import { SKIN_ARTWORK, SKIN_LAYOUTS, SKIN_PALETTES, type PctRect } from "./skinAssets";
 import { TactileWheel } from "./TactileWheel";
 
@@ -44,8 +43,6 @@ export function HardwareChassis({
   onSourcePicker,
 }: HardwareChassisProps) {
   const {
-    pixelScene,
-    sceneIntensity,
     mp3Skin,
     settings,
     history,
@@ -58,11 +55,23 @@ export function HardwareChassis({
     showToast,
   } = useSpotMelStore();
 
-  const swipeStartY = useRef<number | null>(null);
   const [volOverlayPct, setVolOverlayPct] = useState<number | null>(null);
   const volRef = useRef<number>(player?.volume ?? 85);
   const volSyncTimerRef = useRef<number | null>(null);
   const volHudTimerRef = useRef<number | null>(null);
+
+  const [dragY, setDragY] = useState(0);
+  const [entered, setEntered] = useState(false);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+  const [isClosing, setIsClosing] = useState(false);
+  const dragStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setEntered(true));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   useEffect(() => {
     if (typeof player?.volume === "number" && volOverlayPct === null) {
@@ -85,6 +94,17 @@ export function HardwareChassis({
   const upcomingLen = (player?.nextInQueue.length ?? 0) + (player?.contextQueue.length ?? 0);
   const queueIndex = historyLen + 1;
   const queueTotal = historyLen + 1 + upcomingLen;
+
+  const requestClose = (afterClose?: () => void) => {
+    if (isClosing) return;
+    setIsClosing(true);
+    setIsDraggingSheet(false);
+    setDragY(0);
+    window.setTimeout(() => {
+      onClose();
+      afterClose?.();
+    }, 260);
+  };
 
   const applyVolumeStep = (delta: number) => {
     const next = Math.max(0, Math.min(100, volRef.current + delta));
@@ -126,42 +146,92 @@ export function HardwareChassis({
     });
   };
 
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (isClosing) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest(".hw-oled-scrub-touch, .hw-wheel-hitbox")) return;
+    const t = e.touches[0];
+    if (!t) return;
+    dragStartRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const st = dragStartRef.current;
+    if (!st) return;
+    const t = e.touches[0];
+    if (!t) return;
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (!isDraggingSheet) {
+      if (dy > 10 && dy > Math.abs(dx) * 1.15) {
+        setIsDraggingSheet(true);
+      } else if (Math.abs(dx) > 16) {
+        dragStartRef.current = null;
+      }
+      return;
+    }
+    if (dy > 0) {
+      setDragY(dy);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const st = dragStartRef.current;
+    dragStartRef.current = null;
+    if (!isDraggingSheet) return;
+    setIsDraggingSheet(false);
+    const dt = Math.max(1, performance.now() - (st?.time ?? performance.now()));
+    const velocity = dragY / dt;
+    if (dragY > 110 || velocity > 0.52) {
+      requestClose();
+    } else {
+      setDragY(0);
+    }
+  };
+
+  const dismissProgress = isClosing ? 1 : !entered ? 1 : Math.min(1, dragY / 380);
+  const backdropBlurPx = Math.max(0, Math.round(14 * (1 - dismissProgress)));
+  const backdropAlpha = Math.max(0, 0.34 * (1 - dismissProgress));
+
+  const stageStyle = {
+    aspectRatio: `${layout.aspectRatio}`,
+    "--dev-ratio": layout.aspectRatio,
+    "--accent": pal.accent,
+    "--on-accent": pal.onAccent,
+    transform:
+      !entered || isClosing
+        ? "translateY(105vh) scale(0.96)"
+        : dragY > 0
+          ? `translateY(${dragY}px) scale(${1 - Math.min(0.06, dragY / 4000)})`
+          : "translateY(0) scale(1)",
+    transition: isDraggingSheet
+      ? "none"
+      : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+  } as CSSProperties;
+
   return (
     <div
       className="hw-overlay"
       role="dialog"
       aria-label="Reproductor MP3 SpotMel"
-      onTouchStart={(e) => {
-        const t = e.touches[0];
-        if (t && t.clientY < 160) swipeStartY.current = t.clientY;
+      data-closing={isClosing}
+      style={{
+        background: `rgba(6, 8, 12, ${backdropAlpha})`,
+        backdropFilter: `blur(${backdropBlurPx}px) saturate(1.16)`,
+        WebkitBackdropFilter: `blur(${backdropBlurPx}px) saturate(1.16)`,
       }}
-      onTouchEnd={(e) => {
-        const start = swipeStartY.current;
-        swipeStartY.current = null;
-        const t = e.changedTouches[0];
-        if (start !== null && t && t.clientY - start > 95) {
-          onClose();
-        }
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestClose();
       }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
     >
-      <PixelArtBackdrop
-        scene={pixelScene}
-        pageContext="player"
-        intensity={sceneIntensity}
-        className="hw-overlay-bg"
-      />
-
       <div
         className="hw-device-stage"
         data-skin={mp3Skin}
-        style={
-          {
-            aspectRatio: `${layout.aspectRatio}`,
-            "--dev-ratio": layout.aspectRatio,
-            "--accent": pal.accent,
-            "--on-accent": pal.onAccent,
-          } as CSSProperties
-        }
+        style={stageStyle}
       >
         <img
           src={artworkUrl}
@@ -218,7 +288,7 @@ export function HardwareChassis({
           aria-label="Minimizar reproductor"
           onClick={() => {
             triggerHaptic(8);
-            onClose();
+            requestClose();
           }}
         />
 
@@ -230,8 +300,7 @@ export function HardwareChassis({
           aria-label="Abrir cola e historial"
           onClick={() => {
             triggerHaptic(8);
-            onClose();
-            setRightPanel("queue");
+            requestClose(() => setRightPanel("queue"));
           }}
         />
 
@@ -259,8 +328,7 @@ export function HardwareChassis({
           aria-label="Ir a Inicio"
           onClick={() => {
             triggerHaptic(8);
-            onClose();
-            navigate({ page: "home" });
+            requestClose(() => navigate({ page: "home" }));
           }}
         />
 
@@ -272,8 +340,7 @@ export function HardwareChassis({
           aria-label="Ver letra"
           onClick={() => {
             triggerHaptic(8);
-            onClose();
-            navigate({ page: "lyrics" });
+            requestClose(() => navigate({ page: "lyrics" }));
           }}
         />
 

@@ -21,6 +21,7 @@ import { api, formatDuration, trackKey } from "../api";
 import { useSpotMelStore } from "../store/useSpotMelStore";
 import type { Track } from "../types";
 import { HardwareChassis } from "./hardware/HardwareChassis";
+import { SpotifyNowPlaying } from "./hardware/SpotifyNowPlaying";
 
 export function PlayerBar() {
   const {
@@ -37,6 +38,7 @@ export function PlayerBar() {
     setDragPayload,
     mobileNowPlayingOpen,
     setMobileNowPlayingOpen,
+    playerMode,
     showToast,
   } = useSpotMelStore();
 
@@ -44,6 +46,7 @@ export function PlayerBar() {
   const [queueDropHover, setQueueDropHover] = useState(false);
   const longDragTimer = useRef<number | null>(null);
   const swipeTouchStart = useRef<{ x: number; y: number } | null>(null);
+  const [miniDragY, setMiniDragY] = useState(0);
 
   const track = player?.currentTrack ?? null;
   const isPlaying = player?.status === "playing";
@@ -124,15 +127,32 @@ export function PlayerBar() {
     if (t) swipeTouchStart.current = { x: t.clientX, y: t.clientY };
   };
 
+  const handleMiniTouchMove = (e: TouchEvent) => {
+    const start = swipeTouchStart.current;
+    if (!start) return;
+    const t = e.touches[0];
+    if (!t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (dy < -8 && Math.abs(dy) > Math.abs(dx)) {
+      setMiniDragY(Math.max(-36, dy * 0.45));
+    }
+  };
+
   const handleMiniTouchEnd = (e: TouchEvent) => {
     const start = swipeTouchStart.current;
     swipeTouchStart.current = null;
+    setMiniDragY(0);
     if (!start) return;
     const t = e.changedTouches[0];
     if (!t) return;
     const dx = t.clientX - start.x;
-    const dy = Math.abs(t.clientY - start.y);
-    if (Math.abs(dx) > 56 && dy < 40) {
+    const dy = t.clientY - start.y;
+    if (dy < -36 && Math.abs(dy) > Math.abs(dx)) {
+      setMobileNowPlayingOpen(true);
+      return;
+    }
+    if (Math.abs(dx) > 56 && Math.abs(dy) < 40) {
       if (dx < 0) {
         void api.nextTrack().then(setPlayerState);
       } else {
@@ -432,8 +452,15 @@ export function PlayerBar() {
       {track && (
         <div
           className="mobile-mini-player"
+          style={
+            miniDragY < 0
+              ? { transform: `translateY(${miniDragY}px)`, transition: "none" }
+              : undefined
+          }
           onTouchStart={handleMiniTouchStart}
+          onTouchMove={handleMiniTouchMove}
           onTouchEnd={handleMiniTouchEnd}
+          onTouchCancel={handleMiniTouchEnd}
         >
           <button
             type="button"
@@ -476,21 +503,37 @@ export function PlayerBar() {
         </div>
       )}
 
-      {/* Mobile physical matte-black MP3 Player (Now Playing) */}
+      {/* Mobile Now Playing: Retro Hardware MP3 OR Spotify Normal */}
       {mobileNowPlayingOpen && track && (
-        <HardwareChassis
-          track={track}
-          player={player}
-          isPlaying={isPlaying}
-          isLoading={isLoading}
-          posMs={posMs}
-          durMs={durMs}
-          liked={liked}
-          onClose={() => setMobileNowPlayingOpen(false)}
-          onSeek={handleSeek}
-          onToggleLike={() => void toggleLike(track)}
-          onSourcePicker={() => void openSourcePicker(track)}
-        />
+        playerMode === "spotify" ? (
+          <SpotifyNowPlaying
+            track={track}
+            player={player}
+            isPlaying={isPlaying}
+            isLoading={isLoading}
+            posMs={posMs}
+            durMs={durMs}
+            liked={liked}
+            onClose={() => setMobileNowPlayingOpen(false)}
+            onSeek={handleSeek}
+            onToggleLike={() => void toggleLike(track)}
+            onSourcePicker={() => void openSourcePicker(track)}
+          />
+        ) : (
+          <HardwareChassis
+            track={track}
+            player={player}
+            isPlaying={isPlaying}
+            isLoading={isLoading}
+            posMs={posMs}
+            durMs={durMs}
+            liked={liked}
+            onClose={() => setMobileNowPlayingOpen(false)}
+            onSeek={handleSeek}
+            onToggleLike={() => void toggleLike(track)}
+            onSourcePicker={() => void openSourcePicker(track)}
+          />
+        )
       )}
     </>
   );

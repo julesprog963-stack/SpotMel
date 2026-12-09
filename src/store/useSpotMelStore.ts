@@ -10,6 +10,7 @@ import type {
   EnvDiagnostics,
   MetadataProviderId,
   Mp3SkinId,
+  PlayerMode,
   PlayerStateSnapshot,
   PlaylistDetail,
   PlaylistSummary,
@@ -33,6 +34,7 @@ export type RouteView =
 
 export type RightPanelTab = "queue" | "nowPlaying" | "jam" | null;
 export type LibraryFilter = "all" | "playlists" | "offline" | "local";
+export type PixelSceneThemeId = "nocturno" | "antros" | "playero" | "folkloriko";
 export type PixelSceneId =
   | "auto"
   | "lake"
@@ -40,7 +42,21 @@ export type PixelSceneId =
   | "mountains"
   | "station"
   | "lighthouse"
-  | "rooftop";
+  | "rooftop"
+  | "club_laser"
+  | "club_dj"
+  | "club_bar"
+  | "beach_sunset"
+  | "beach_bonfire"
+  | "beach_pier"
+  | "beach_palapa"
+  | "beach_biolum"
+  | "folk_plaza"
+  | "folk_altar"
+  | "folk_callejon"
+  | "folk_trajinera"
+  | "folk_hacienda"
+  | "folk_feria";
 export type SceneIntensity = "low" | "medium" | "high";
 
 export interface DragPayload {
@@ -69,7 +85,9 @@ interface SpotMelStore {
   sceneDrawerOpen: boolean;
   skinDrawerOpen: boolean;
   pixelScene: PixelSceneId;
+  sceneTheme: PixelSceneThemeId;
   sceneIntensity: SceneIntensity;
+  playerMode: PlayerMode;
   mp3Skin: Mp3SkinId;
   themeStyle: ThemeStyle;
   networkOffline: boolean;
@@ -125,7 +143,9 @@ interface SpotMelStore {
   setSceneDrawerOpen: (open: boolean) => void;
   setSkinDrawerOpen: (open: boolean) => void;
   setPixelScene: (scene: PixelSceneId) => void;
+  setSceneTheme: (theme: PixelSceneThemeId) => void;
   setSceneIntensity: (intensity: SceneIntensity) => void;
+  setPlayerMode: (mode: PlayerMode) => void;
   setMp3Skin: (skin: Mp3SkinId) => void;
   setThemeStyle: (style: ThemeStyle) => Promise<void>;
   toggleThemeStyle: () => Promise<void>;
@@ -182,17 +202,49 @@ const initialSkin: Mp3SkinId = VALID_SKINS.includes(savedSkin as Mp3SkinId)
   ? (savedSkin as Mp3SkinId)
   : "walkman";
 
+const VALID_SCENE_IDS: PixelSceneId[] = [
+  "auto",
+  "lake",
+  "rain",
+  "mountains",
+  "station",
+  "lighthouse",
+  "rooftop",
+  "club_laser",
+  "club_dj",
+  "club_bar",
+  "beach_sunset",
+  "beach_bonfire",
+  "beach_pier",
+  "beach_palapa",
+  "beach_biolum",
+  "folk_plaza",
+  "folk_altar",
+  "folk_callejon",
+  "folk_trajinera",
+  "folk_hacienda",
+  "folk_feria",
+];
+
+const VALID_SCENE_THEMES: PixelSceneThemeId[] = [
+  "nocturno",
+  "antros",
+  "playero",
+  "folkloriko",
+];
+
 const savedScene = typeof window !== "undefined" ? localStorage.getItem("spotmel-pixel-scene") : null;
-const initialScene: PixelSceneId =
-  savedScene === "lake" ||
-  savedScene === "rain" ||
-  savedScene === "mountains" ||
-  savedScene === "station" ||
-  savedScene === "lighthouse" ||
-  savedScene === "rooftop" ||
-  savedScene === "auto"
-    ? savedScene
-    : "auto";
+const initialScene: PixelSceneId = VALID_SCENE_IDS.includes(savedScene as PixelSceneId)
+  ? (savedScene as PixelSceneId)
+  : "auto";
+
+const savedSceneTheme = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-theme") : null;
+const initialSceneTheme: PixelSceneThemeId = VALID_SCENE_THEMES.includes(savedSceneTheme as PixelSceneThemeId)
+  ? (savedSceneTheme as PixelSceneThemeId)
+  : "nocturno";
+
+const savedPlayerMode = typeof window !== "undefined" ? localStorage.getItem("spotmel-player-mode") : null;
+const initialPlayerMode: PlayerMode = savedPlayerMode === "spotify" ? "spotify" : "mp3";
 
 const savedIntensity = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-intensity") : null;
 const initialIntensity: SceneIntensity =
@@ -218,7 +270,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   sceneDrawerOpen: false,
   skinDrawerOpen: false,
   pixelScene: initialScene,
+  sceneTheme: initialSceneTheme,
   sceneIntensity: initialIntensity,
+  playerMode: initialPlayerMode,
   mp3Skin: initialSkin,
   themeStyle: initialTheme,
   networkOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
@@ -430,6 +484,14 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     }
     set({ pixelScene });
   },
+  setSceneTheme: (sceneTheme) => {
+    try {
+      localStorage.setItem("spotmel-scene-theme", sceneTheme);
+    } catch {
+      // ignore
+    }
+    set({ sceneTheme });
+  },
   setSceneIntensity: (sceneIntensity) => {
     try {
       localStorage.setItem("spotmel-scene-intensity", sceneIntensity);
@@ -437,6 +499,14 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       // ignore
     }
     set({ sceneIntensity });
+  },
+  setPlayerMode: (playerMode) => {
+    try {
+      localStorage.setItem("spotmel-player-mode", playerMode);
+    } catch {
+      // ignore
+    }
+    set({ playerMode });
   },
   setMp3Skin: (mp3Skin) => {
     try {

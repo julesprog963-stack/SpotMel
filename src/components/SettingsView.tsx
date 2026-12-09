@@ -16,6 +16,7 @@ import { api, EQ_PRESETS } from "../api";
 import { useSpotMelStore } from "../store/useSpotMelStore";
 import type { AppSettings, ShuffleMode, ThemeStyle } from "../types";
 import { MP3_SKINS } from "./hardware/SkinDrawer";
+import { SKIN_ARTWORK } from "./hardware/skinAssets";
 
 const THEME_PALETTES: { id: ThemeStyle; title: string; subtitle: string }[] = [
   { id: "blue", title: "Azul hielo", subtitle: "Obsidiana · acento azul frío" },
@@ -37,6 +38,8 @@ export function SettingsView() {
     goBack,
     themeStyle,
     setThemeStyle,
+    playerMode,
+    setPlayerMode,
     mp3Skin,
     setMp3Skin,
     showToast,
@@ -258,9 +261,38 @@ export function SettingsView() {
             <Layers size={18} />
           </span>
           <div>
-            <h2>Estilo del reproductor MP3</h2>
-            <p>Elige entre 8 diseños distintos para el reproductor a pantalla completa.</p>
+            <h2>Estilo del reproductor</h2>
+            <p>Elige entre reproductor Spotify clásico o cualquiera de los 8 MP3 realistas.</p>
           </div>
+        </div>
+
+        <div className="player-mode-switch" role="tablist" aria-label="Modo de reproductor">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={playerMode === "mp3"}
+            className="player-mode-btn"
+            onClick={() => {
+              setPlayerMode("mp3");
+              showToast("Modo MP3 Retro activado");
+            }}
+          >
+            <strong>MP3 Retro</strong>
+            <span>8 carcasas con rueda táctil</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={playerMode === "spotify"}
+            className="player-mode-btn"
+            onClick={() => {
+              setPlayerMode("spotify");
+              showToast("Modo Spotify normal activado");
+            }}
+          >
+            <strong>Spotify Normal</strong>
+            <span>Reproductor clásico limpio</span>
+          </button>
         </div>
 
         <div className="skin-grid">
@@ -269,20 +301,21 @@ export function SettingsView() {
               key={skin.id}
               type="button"
               className="skin-card"
-              data-active={mp3Skin === skin.id}
+              data-active={playerMode === "mp3" && mp3Skin === skin.id}
               onClick={() => {
+                setPlayerMode("mp3");
                 setMp3Skin(skin.id);
                 showToast(`Reproductor: ${skin.title}`);
               }}
             >
               <div className="skin-mini-preview" style={{ background: skin.shellBg }}>
                 <span className="skin-mini-tag">{skin.tag}</span>
-                <div className="skin-mini-screen" style={{ background: skin.screenBg }}>
-                  <span className="skin-mini-bar" style={{ background: skin.accent }} />
-                </div>
-                <div className="skin-mini-wheel" style={{ background: skin.wheelBg }}>
-                  <span className="skin-mini-dot" style={{ background: skin.accent }} />
-                </div>
+                <img
+                  src={SKIN_ARTWORK[skin.id]}
+                  alt={skin.title}
+                  className="skin-mini-art"
+                  loading="lazy"
+                />
               </div>
               <strong>{skin.title}</strong>
               <span>{skin.subtitle}</span>

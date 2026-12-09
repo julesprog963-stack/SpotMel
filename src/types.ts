@@ -1,5 +1,6 @@
 export type MetadataProviderId = "spotify" | "ytmusic" | "local";
 export type ThemeStyle = "blue" | "pink" | "emerald" | "amber" | "violet" | "silver";
+export type PlayerMode = "mp3" | "spotify";
 export type Mp3SkinId =
   | "walkman"
   | "atomic"

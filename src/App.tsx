@@ -66,6 +66,7 @@ export default function App() {
     setSceneDrawerOpen,
     setSkinDrawerOpen,
     pixelScene,
+    sceneTheme,
     sceneIntensity,
     openCreatePlaylist,
     settings,
@@ -219,6 +220,7 @@ export default function App() {
     <div className="app-shell" data-right-open={Boolean(rightPanel)}>
       <PixelArtBackdrop
         scene={pixelScene}
+        theme={sceneTheme}
         pageContext={currentView?.page}
         intensity={sceneIntensity}
         className="app-pixel-bg"
@@ -386,7 +388,7 @@ export default function App() {
                   setSkinDrawerOpen(true);
                 }}
               >
-                <Layers size={20} /> Estilo de MP3
+                <Layers size={20} /> Reproductor y estilos
               </button>
               <button
                 type="button"

@@ -99,12 +99,21 @@ export const MP3_SKINS: Mp3SkinMeta[] = [
 ];
 
 export function SkinDrawer() {
-  const { skinDrawerOpen, setSkinDrawerOpen, mp3Skin, setMp3Skin, showToast } = useSpotMelStore();
+  const {
+    skinDrawerOpen,
+    setSkinDrawerOpen,
+    mp3Skin,
+    setMp3Skin,
+    playerMode,
+    setPlayerMode,
+    showToast,
+  } = useSpotMelStore();
 
   if (!skinDrawerOpen) return null;
 
   const pickSkin = (skin: Mp3SkinMeta) => {
     triggerHaptic(10);
+    setPlayerMode("mp3");
     setMp3Skin(skin.id);
     showToast(`Reproductor: ${skin.title}`);
   };
@@ -133,6 +142,38 @@ export function SkinDrawer() {
             onClick={() => setSkinDrawerOpen(false)}
           >
             <X size={18} />
+          </button>
+        </div>
+
+        <div className="player-mode-switch" role="tablist" aria-label="Modo de reproductor">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={playerMode === "mp3"}
+            className="player-mode-btn"
+            onClick={() => {
+              triggerHaptic(8);
+              setPlayerMode("mp3");
+              showToast("Modo MP3 Retro activo");
+            }}
+          >
+            <strong>MP3 Retro</strong>
+            <span>8 carcasas con rueda táctil</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={playerMode === "spotify"}
+            className="player-mode-btn"
+            onClick={() => {
+              triggerHaptic(8);
+              setPlayerMode("spotify");
+              setSkinDrawerOpen(false);
+              showToast("Modo Spotify normal activado");
+            }}
+          >
+            <strong>Spotify Normal</strong>
+            <span>Vista limpia clásica con portada grande</span>
           </button>
         </div>
 
