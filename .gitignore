@@ -17,6 +17,7 @@ src-tauri/gen/schemas/
 *.so
 *.jks
 *.keystore
+keystore.properties
 
 # Environment & secrets
 .env
