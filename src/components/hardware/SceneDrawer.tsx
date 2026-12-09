@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Check, Shuffle, X } from "lucide-react";
 import {
   useSpotMelStore,
   type PixelSceneId,
   type PixelSceneThemeId,
-  type SceneIntensity,
 } from "../../store/useSpotMelStore";
 import { PixelArtBackdrop, type ConcretePixelScene } from "./PixelArtBackdrop";
 import { triggerHaptic } from "./HardwareButton";
@@ -40,24 +39,28 @@ const SCENE_GROUPS: {
     id: "antros",
     label: "Fiestas / Antros",
     heading: "Fiestas y antros",
-    autoHint: "Alterna escenarios nocturnos de antro y neón según la vista",
+    autoHint: "Alterna los 6 escenarios nocturnos de antro y neón según la vista",
     scenes: [
       { id: "club_laser", title: "Pista láser", subtitle: "Rayos neón cian y magenta en pista oscura" },
       { id: "club_dj", title: "Cabina DJ", subtitle: "Tornamesas iluminadas y consola nocturna" },
       { id: "club_bar", title: "Lounge bar", subtitle: "Botellas retroiluminadas en barra de noche" },
+      { id: "club_rooftop", title: "Terraza neón", subtitle: "Lounge en azotea con horizonte y serie cálida" },
+      { id: "club_arcade", title: "Arcade nocturno", subtitle: "Cabinas CRT encendidas con reflejos neón" },
+      { id: "club_alley", title: "Callejón neón", subtitle: "Asfalto mojado y letreros bajo la lluvia" },
     ],
   },
   {
     id: "playero",
     label: "Playero",
     heading: "Estilo playero",
-    autoHint: "Alterna los 5 paisajes costeros nocturnos y de atardecer",
+    autoHint: "Alterna los 6 paisajes costeros nocturnos y de atardecer",
     scenes: [
       { id: "beach_sunset", title: "Atardecer costero", subtitle: "Palmeras oscuras y horizonte ámbar" },
       { id: "beach_bonfire", title: "Fogata en arena", subtitle: "Brasas cálidas frente a olas nocturnas" },
       { id: "beach_pier", title: "Muelle nocturno", subtitle: "Farol cálido sobre agua turquesa oscura" },
       { id: "beach_palapa", title: "Palapa cálida", subtitle: "Luces de serie bajo techo frente al mar" },
       { id: "beach_biolum", title: "Olas bioluminiscentes", subtitle: "Espuma azul neón bajo luna creciente" },
+      { id: "beach_boardwalk", title: "Malecón nocturno", subtitle: "Pasarela costera con faroles y palmeras" },
     ],
   },
   {
@@ -76,12 +79,6 @@ const SCENE_GROUPS: {
   },
 ];
 
-const INTENSITIES: { id: SceneIntensity; label: string }[] = [
-  { id: "low", label: "Sutil" },
-  { id: "medium", label: "Normal" },
-  { id: "high", label: "Intensa" },
-];
-
 export function SceneDrawer() {
   const {
     sceneDrawerOpen,
@@ -90,8 +87,8 @@ export function SceneDrawer() {
     setPixelScene,
     sceneTheme,
     setSceneTheme,
-    sceneIntensity,
-    setSceneIntensity,
+    sceneOpacity,
+    setSceneOpacity,
     showToast,
   } = useSpotMelStore();
 
@@ -197,7 +194,7 @@ export function SceneDrawer() {
                   <PixelArtBackdrop
                     scene={sc.id}
                     theme={activeTab}
-                    intensity={sceneIntensity}
+                    opacity={sceneOpacity}
                     preview
                   />
                   {active && (
@@ -213,23 +210,25 @@ export function SceneDrawer() {
           })}
         </div>
 
-        <div className="scene-intensity-bar">
-          <span className="hw-engraved-label">LUMINANCIA</span>
-          <div className="scene-intensity-pills">
-            {INTENSITIES.map((it) => (
-              <button
-                key={it.id}
-                type="button"
-                className="chip"
-                aria-selected={sceneIntensity === it.id}
-                onClick={() => {
-                  triggerHaptic(6);
-                  setSceneIntensity(it.id);
-                }}
-              >
-                {it.label}
-              </button>
-            ))}
+        <div className="scene-intensity-bar scene-opacity-control">
+          <div className="scene-opacity-head">
+            <span className="hw-engraved-label">VISIBILIDAD DEL FONDO</span>
+            <strong className="tabular-num">{sceneOpacity}%</strong>
+          </div>
+          <div className="scene-opacity-slider-row">
+            <span className="scene-opacity-end">Poco</span>
+            <input
+              type="range"
+              className="spotmel-slider"
+              min={0}
+              max={100}
+              step={1}
+              value={sceneOpacity}
+              aria-label="Visibilidad del fondo de atmósfera"
+              style={{ "--slider-progress": `${sceneOpacity}%` } as CSSProperties}
+              onChange={(e) => setSceneOpacity(Number(e.target.value))}
+            />
+            <span className="scene-opacity-end">Mucho</span>
           </div>
         </div>
       </div>

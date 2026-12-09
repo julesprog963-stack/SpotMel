@@ -138,6 +138,8 @@ pub fn run() {
             commands::previous_track,
             commands::seek_track,
             commands::set_volume,
+            commands::set_volume_fast,
+            commands::save_playback_position,
             commands::toggle_mute,
             commands::cycle_shuffle,
             commands::set_shuffle_mode,

@@ -117,6 +117,9 @@ export const api = {
     invoke<PlayerStateSnapshot>("seek_track", { positionMs }),
   setVolume: (volume: number) =>
     invoke<PlayerStateSnapshot>("set_volume", { volume }),
+  setVolumeFast: (volume: number) =>
+    invoke<number>("set_volume_fast", { volume }),
+  savePlaybackPosition: () => invoke<void>("save_playback_position"),
   toggleMute: () => invoke<PlayerStateSnapshot>("toggle_mute"),
   cycleShuffle: () => invoke<PlayerStateSnapshot>("cycle_shuffle"),
   setShuffleMode: (mode: ShuffleMode) =>

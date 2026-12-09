@@ -44,7 +44,6 @@ export function HardwareChassis({
 }: HardwareChassisProps) {
   const {
     mp3Skin,
-    settings,
     history,
     historyIndex,
     setPlayerState,
@@ -110,38 +109,28 @@ export function HardwareChassis({
     const next = Math.max(0, Math.min(100, volRef.current + delta));
     volRef.current = next;
     setVolOverlayPct(next);
-    if (player) {
-      setPlayerState({ ...player, volume: next });
-    }
 
     if (volHudTimerRef.current !== null) window.clearTimeout(volHudTimerRef.current);
     volHudTimerRef.current = window.setTimeout(() => {
       setVolOverlayPct(null);
-    }, 1800);
+    }, 1500);
 
-    if (volSyncTimerRef.current !== null) window.clearTimeout(volSyncTimerRef.current);
+    if (volSyncTimerRef.current !== null) return;
     volSyncTimerRef.current = window.setTimeout(() => {
-      void api.setVolume(volRef.current).then(setPlayerState);
-    }, 55);
+      volSyncTimerRef.current = null;
+      void api.setVolumeFast(volRef.current);
+    }, 75);
   };
 
   const handleToggleShuffle = () => {
-    const current = player?.shuffleMode ?? "off";
-    const pref = settings?.shufflePreference;
-    const targetMode =
-      current === "off"
-        ? pref && pref !== "off"
-          ? pref
-          : "classic"
-        : "off";
-    void api.setShuffleMode(targetMode).then((snap) => {
+    void api.cycleShuffle().then((snap) => {
       setPlayerState(snap);
       showToast(
-        targetMode === "off"
-          ? "Aleatorio desactivado"
-          : targetMode === "smart_shuffle"
-            ? "Smart Shuffle activado"
-            : "Aleatorio activado",
+        snap.shuffleMode === "off"
+          ? "Orden normal"
+          : snap.shuffleMode === "smart_shuffle"
+            ? "Aleatorio + Recomendaciones"
+            : "Aleatorio (lista actual)",
       );
     });
   };

@@ -45,11 +45,11 @@ impl AudioEngine {
         }
     }
 
-    pub async fn load_track(&self, url: &str, track: &Track) -> Result<(), String> {
+    pub async fn load_track_at(&self, url: &str, track: &Track, start_pos_ms: u64) -> Result<(), String> {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let _ = track;
-            self.inner.load_url(url).await
+            self.inner.load_url(url, start_pos_ms).await
         }
         #[cfg(target_os = "android")]
         {
@@ -66,11 +66,11 @@ impl AudioEngine {
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
             let artwork = track.cover_url.clone().unwrap_or_default();
-            android::load_track(url, &title, &artist, &album, &artwork)
+            android::load_track(url, &title, &artist, &album, &artwork, start_pos_ms)
         }
         #[cfg(target_os = "ios")]
         {
-            let _ = (url, track);
+            let _ = (url, track, start_pos_ms);
             Ok(())
         }
     }

@@ -441,6 +441,9 @@ impl SpotifyClient {
             .post(SPOTIFY_GQL_URL)
             .bearer_auth(&token)
             .header("User-Agent", WEB_PLAYER_UA)
+            .header("Origin", "https://open.spotify.com")
+            .header("Referer", "https://open.spotify.com/")
+            .header("app-platform", "WebPlayer")
             .header("Accept", "application/json")
             .json(&payload)
             .send()
@@ -454,6 +457,9 @@ impl SpotifyClient {
                 .post(SPOTIFY_GQL_URL)
                 .bearer_auth(&fresh)
                 .header("User-Agent", WEB_PLAYER_UA)
+                .header("Origin", "https://open.spotify.com")
+                .header("Referer", "https://open.spotify.com/")
+                .header("app-platform", "WebPlayer")
                 .header("Accept", "application/json")
                 .json(&payload)
                 .send()
@@ -467,7 +473,12 @@ impl SpotifyClient {
         }
         let val: Value = resp.json().await.map_err(|e| e.to_string())?;
         if let Some(errs) = val["errors"].as_array() {
-            if !errs.is_empty() && val["data"].is_null() {
+            let data_empty = val["data"].is_null()
+                || val["data"]
+                    .as_object()
+                    .map(|m| m.is_empty())
+                    .unwrap_or(false);
+            if !errs.is_empty() && data_empty {
                 let msg = errs[0]["message"]
                     .as_str()
                     .unwrap_or("Error en consulta GraphQL de Spotify");
@@ -550,6 +561,8 @@ impl SpotifyClient {
             .request(method.clone(), &url)
             .bearer_auth(&token)
             .header("User-Agent", WEB_PLAYER_UA)
+            .header("Origin", "https://open.spotify.com")
+            .header("Referer", "https://open.spotify.com/")
             .json(&body)
             .send()
             .await
@@ -561,6 +574,8 @@ impl SpotifyClient {
                 .request(method, &url)
                 .bearer_auth(&fresh)
                 .header("User-Agent", WEB_PLAYER_UA)
+                .header("Origin", "https://open.spotify.com")
+                .header("Referer", "https://open.spotify.com/")
                 .json(&body)
                 .send()
                 .await
@@ -887,32 +902,74 @@ impl SpotifyClient {
     }
 
     pub async fn set_track_liked(&self, track_id: &str, liked: bool) -> Result<(), String> {
+        let clean_id = track_id
+            .trim()
+            .strip_prefix("spotify:track:")
+            .unwrap_or(track_id.trim());
+        if clean_id.is_empty() {
+            return Err("ID de canción Spotify vacío".to_string());
+        }
+
         let op = if liked {
             "addToLibrary"
         } else {
             "removeFromLibrary"
         };
-        let uri = if track_id.starts_with("spotify:track:") {
-            track_id.to_string()
-        } else {
-            format!("spotify:track:{track_id}")
-        };
-        if self
+        let uri = format!("spotify:track:{clean_id}");
+
+        let gql_res = self
             .gql_post(op, HASH_MUTATE_LIBRARY, json!({ "uris": [uri] }))
-            .await
-            .is_ok()
-        {
+            .await;
+        let gql_ok = match &gql_res {
+            Ok(val) => {
+                let has_errs = val["errors"]
+                    .as_array()
+                    .map(|a| !a.is_empty())
+                    .unwrap_or(false);
+                let has_op_data = !val["data"][op].is_null()
+                    || val["data"]
+                        .as_object()
+                        .map(|m| !m.is_empty())
+                        .unwrap_or(false);
+                !has_errs && has_op_data
+            }
+            Err(_) => false,
+        };
+        if gql_ok {
             return Ok(());
         }
+
         let method = if liked {
             reqwest::Method::PUT
         } else {
             reqwest::Method::DELETE
         };
-        let _ = self
-            .api_json(method, "/me/tracks", json!({ "ids": [track_id] }))
-            .await?;
-        Ok(())
+        let path_with_query = format!("/me/tracks?ids={clean_id}");
+        if self
+            .api_json(method, &path_with_query, json!({ "ids": [clean_id] }))
+            .await
+            .is_ok()
+        {
+            return Ok(());
+        }
+
+        Err(gql_res
+            .err()
+            .unwrap_or_else(|| "Spotify rechazó actualizar tus Me gusta".to_string()))
+    }
+
+    pub async fn resolve_track_for_library(&self, track: &Track) -> Option<Track> {
+        if track.provider == MetadataProviderId::Spotify {
+            return Some(track.clone());
+        }
+        let q = format!("{} {}", track.title, track.primary_artist());
+        let res = self.search(&q).await.ok()?;
+        let target_title = track.title.trim().to_lowercase();
+        res.tracks
+            .iter()
+            .find(|t| t.title.trim().to_lowercase() == target_title)
+            .cloned()
+            .or_else(|| res.tracks.into_iter().next())
     }
 
     pub async fn get_user_playlists(&self) -> Result<Vec<PlaylistSummary>, String> {

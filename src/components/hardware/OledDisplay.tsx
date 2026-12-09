@@ -122,9 +122,16 @@ export function OledDisplay({
             type="button"
             className="hw-oled-shuffle-btn"
             data-active={isShuffleOn}
-            aria-label={isShuffleOn ? "Desactivar aleatorio" : "Activar aleatorio"}
+            data-smart={shuffleMode === "smart_shuffle"}
+            aria-label={
+              shuffleMode === "smart_shuffle"
+                ? "Aleatorio con recomendaciones (toca para apagar)"
+                : isShuffleOn
+                  ? "Aleatorio activado (toca para pasar a recomendaciones)"
+                  : "Activar modo aleatorio"
+            }
             aria-pressed={isShuffleOn}
-            title={isShuffleOn ? "Aleatorio activado (toca para apagar)" : "Activar modo aleatorio"}
+            title="Cambiar modo: Normal / Aleatorio / Aleatorio + Recomendaciones"
             onClick={(e) => {
               e.stopPropagation();
               triggerHaptic(8);
@@ -132,7 +139,13 @@ export function OledDisplay({
             }}
           >
             {shuffleMode === "smart_shuffle" ? <Sparkles size={12} /> : <Shuffle size={12} />}
-            <span>{isShuffleOn ? "Aleatorio ON" : "Aleatorio"}</span>
+            <span>
+              {shuffleMode === "smart_shuffle"
+                ? "Recs"
+                : isShuffleOn
+                  ? "Aleatorio"
+                  : "Normal"}
+            </span>
           </button>
 
           {repeatMode !== "off" && (

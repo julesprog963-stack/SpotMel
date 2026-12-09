@@ -47,11 +47,15 @@ export type PixelSceneId =
   | "club_laser"
   | "club_dj"
   | "club_bar"
+  | "club_rooftop"
+  | "club_arcade"
+  | "club_alley"
   | "beach_sunset"
   | "beach_bonfire"
   | "beach_pier"
   | "beach_palapa"
   | "beach_biolum"
+  | "beach_boardwalk"
   | "folk_plaza"
   | "folk_altar"
   | "folk_callejon"
@@ -87,7 +91,7 @@ interface SpotMelStore {
   skinDrawerOpen: boolean;
   pixelScene: PixelSceneId;
   sceneTheme: PixelSceneThemeId;
-  sceneIntensity: SceneIntensity;
+  sceneOpacity: number;
   playerMode: PlayerMode;
   mp3Skin: Mp3SkinId;
   themeStyle: ThemeStyle;
@@ -148,7 +152,7 @@ interface SpotMelStore {
   setSkinDrawerOpen: (open: boolean) => void;
   setPixelScene: (scene: PixelSceneId) => void;
   setSceneTheme: (theme: PixelSceneThemeId) => void;
-  setSceneIntensity: (intensity: SceneIntensity) => void;
+  setSceneOpacity: (opacity: number) => void;
   setPlayerMode: (mode: PlayerMode) => void;
   setMp3Skin: (skin: Mp3SkinId) => void;
   setThemeStyle: (style: ThemeStyle) => Promise<void>;
@@ -219,11 +223,15 @@ const VALID_SCENE_IDS: PixelSceneId[] = [
   "club_laser",
   "club_dj",
   "club_bar",
+  "club_rooftop",
+  "club_arcade",
+  "club_alley",
   "beach_sunset",
   "beach_bonfire",
   "beach_pier",
   "beach_palapa",
   "beach_biolum",
+  "beach_boardwalk",
   "folk_plaza",
   "folk_altar",
   "folk_callejon",
@@ -252,9 +260,16 @@ const initialSceneTheme: PixelSceneThemeId = VALID_SCENE_THEMES.includes(savedSc
 const savedPlayerMode = typeof window !== "undefined" ? localStorage.getItem("spotmel-player-mode") : null;
 const initialPlayerMode: PlayerMode = savedPlayerMode === "spotify" ? "spotify" : "mp3";
 
-const savedIntensity = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-intensity") : null;
-const initialIntensity: SceneIntensity =
-  savedIntensity === "low" || savedIntensity === "high" ? savedIntensity : "medium";
+const savedOpacityRaw = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-opacity") : null;
+const savedIntensityLegacy = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-intensity") : null;
+const initialSceneOpacity: number =
+  savedOpacityRaw !== null && !Number.isNaN(Number(savedOpacityRaw))
+    ? Math.max(0, Math.min(100, Math.round(Number(savedOpacityRaw))))
+    : savedIntensityLegacy === "low"
+      ? 28
+      : savedIntensityLegacy === "high"
+        ? 88
+        : 55;
 
 export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   initialized: false,
@@ -277,7 +292,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   skinDrawerOpen: false,
   pixelScene: initialScene,
   sceneTheme: initialSceneTheme,
-  sceneIntensity: initialIntensity,
+  sceneOpacity: initialSceneOpacity,
   playerMode: initialPlayerMode,
   mp3Skin: initialSkin,
   themeStyle: initialTheme,
@@ -501,13 +516,14 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     }
     set({ sceneTheme });
   },
-  setSceneIntensity: (sceneIntensity) => {
+  setSceneOpacity: (raw) => {
+    const sceneOpacity = Math.max(0, Math.min(100, Math.round(raw)));
     try {
-      localStorage.setItem("spotmel-scene-intensity", sceneIntensity);
+      localStorage.setItem("spotmel-scene-opacity", String(sceneOpacity));
     } catch {
       // ignore
     }
-    set({ sceneIntensity });
+    set({ sceneOpacity });
   },
   setPlayerMode: (playerMode) => {
     try {

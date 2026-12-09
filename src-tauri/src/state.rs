@@ -9,7 +9,7 @@ use crate::models::{
 use crate::providers::ytmusic::YtMusicClient;
 use crate::resolver::AudioResolver;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
@@ -31,6 +31,8 @@ struct PersistedQueue {
     repeat_mode: RepeatMode,
     shuffle_seed: u64,
     volume: u8,
+    #[serde(default)]
+    position_ms: u64,
 }
 
 struct InnerState {
@@ -40,6 +42,8 @@ struct InnerState {
     duration_ms: u64,
     volume: u8,
     muted: bool,
+    audio_loaded: bool,
+    last_pos_persist_ms: u64,
     shuffle_mode: ShuffleMode,
     repeat_mode: RepeatMode,
     shuffle_seed: u64,
@@ -92,6 +96,8 @@ impl PlayerCoordinator {
             duration_ms: 0,
             volume: 85,
             muted: false,
+            audio_loaded: false,
+            last_pos_persist_ms: 0,
             shuffle_mode: ShuffleMode::Off,
             repeat_mode: RepeatMode::Off,
             shuffle_seed: unix_now_ms().max(1),
@@ -128,8 +134,24 @@ impl PlayerCoordinator {
                 if let Some(ref ct) = initial.current_track {
                     initial.duration_ms = ct.duration_ms;
                     initial.status = PlaybackStatus::Paused;
+                    let saved_pos = db
+                        .get_setting("last_position_ms")
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .unwrap_or(p.position_ms);
+                    initial.position_ms = if ct.duration_ms > 0 {
+                        saved_pos.min(ct.duration_ms.saturating_sub(1500))
+                    } else {
+                        saved_pos
+                    };
+                    initial.last_pos_persist_ms = initial.position_ms;
                 }
             }
+        }
+        if let Some(vol) = db
+            .get_setting("player_volume")
+            .and_then(|s| s.parse::<u8>().ok())
+        {
+            initial.volume = vol.min(100);
         }
 
         let coord = Self {
@@ -263,6 +285,7 @@ impl PlayerCoordinator {
             repeat_mode: st.repeat_mode,
             shuffle_seed: st.shuffle_seed,
             volume: st.volume,
+            position_ms: st.position_ms,
         };
         if let Ok(json) = serde_json::to_string(&persisted) {
             self.db.save_queue_state(&json);
@@ -282,12 +305,6 @@ impl PlayerCoordinator {
         }
         let idx = start_index.min(tracks.len() - 1);
         let chosen = tracks[idx].clone();
-        let remaining: Vec<Track> = tracks
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != idx)
-            .map(|(_, t)| t.clone())
-            .collect();
 
         {
             let mut st = self.inner.lock().await;
@@ -307,7 +324,13 @@ impl PlayerCoordinator {
 
             let mode = st.shuffle_mode;
             let seed = st.shuffle_seed;
-            st.context_queue = self.build_context_queue(remaining, mode, seed);
+            let chosen_key = chosen.key();
+            st.context_queue = self.build_context_from_current(
+                &st.original_context,
+                Some(chosen_key.as_str()),
+                mode,
+                seed,
+            );
             st.current_track = Some(chosen.clone());
             self.persist_queue(&st);
         }
@@ -519,13 +542,22 @@ impl PlayerCoordinator {
         match status {
             PlaybackStatus::Playing => {
                 self.audio.set_paused(true).await?;
-                self.inner.lock().await.status = PlaybackStatus::Paused;
+                let pos = {
+                    let mut st = self.inner.lock().await;
+                    st.status = PlaybackStatus::Paused;
+                    self.persist_queue(&st);
+                    st.position_ms
+                };
+                let _ = self.db.set_setting("last_position_ms", &pos.to_string());
             }
             PlaybackStatus::Paused => {
                 if let Some(track) = cur {
-                    let pos = self.inner.lock().await.position_ms;
-                    if pos == 0 {
-                        self.start_track_playback(track).await?;
+                    let (pos, loaded) = {
+                        let st = self.inner.lock().await;
+                        (st.position_ms, st.audio_loaded)
+                    };
+                    if !loaded {
+                        self.start_track_playback_at(track, pos).await?;
                     } else {
                         self.audio.set_paused(false).await?;
                         self.inner.lock().await.status = PlaybackStatus::Playing;
@@ -534,7 +566,8 @@ impl PlayerCoordinator {
             }
             PlaybackStatus::Stopped | PlaybackStatus::Error => {
                 if let Some(track) = cur {
-                    self.start_track_playback(track).await?;
+                    let pos = self.inner.lock().await.position_ms;
+                    self.start_track_playback_at(track, pos).await?;
                 }
             }
             PlaybackStatus::Loading => {}
@@ -588,13 +621,33 @@ impl PlayerCoordinator {
     }
 
     pub async fn seek(&self, position_ms: u64) -> Result<PlayerStateSnapshot, String> {
-        self.audio.seek_ms(position_ms).await?;
-        self.inner.lock().await.position_ms = position_ms;
+        let loaded = self.inner.lock().await.audio_loaded;
+        if loaded {
+            self.audio.seek_ms(position_ms).await?;
+        }
+        {
+            let mut st = self.inner.lock().await;
+            st.position_ms = position_ms;
+            st.last_pos_persist_ms = position_ms;
+            self.persist_queue(&st);
+        }
+        let _ = self
+            .db
+            .set_setting("last_position_ms", &position_ms.to_string());
         self.emit_state().await;
         Ok(self.snapshot().await)
     }
 
-    pub async fn set_volume(&self, volume: u8) -> Result<PlayerStateSnapshot, String> {
+    pub async fn save_playback_position(&self) {
+        let pos = {
+            let st = self.inner.lock().await;
+            self.persist_queue(&st);
+            st.position_ms
+        };
+        let _ = self.db.set_setting("last_position_ms", &pos.to_string());
+    }
+
+    pub async fn set_volume_fast(&self, volume: u8) -> Result<u8, String> {
         let clamped = volume.min(100);
         self.audio.set_volume(clamped).await?;
         {
@@ -603,9 +656,20 @@ impl PlayerCoordinator {
             if clamped > 0 {
                 st.muted = false;
             }
+        }
+        let _ = self.db.set_setting("player_volume", &clamped.to_string());
+        let _ = self.app.emit("player-volume", clamped);
+        Ok(clamped)
+    }
+
+    pub async fn set_volume(&self, volume: u8) -> Result<PlayerStateSnapshot, String> {
+        let clamped = self.set_volume_fast(volume).await?;
+        {
+            let st = self.inner.lock().await;
             self.persist_queue(&st);
         }
         self.emit_state().await;
+        let _ = clamped;
         Ok(self.snapshot().await)
     }
 
@@ -626,10 +690,10 @@ impl PlayerCoordinator {
             let mut st = self.inner.lock().await;
             let next_mode = match st.shuffle_mode {
                 ShuffleMode::Off => {
-                    if pref == ShuffleMode::Off {
-                        ShuffleMode::Classic
+                    if pref == ShuffleMode::FewerRepeats {
+                        ShuffleMode::FewerRepeats
                     } else {
-                        pref
+                        ShuffleMode::Classic
                     }
                 }
                 ShuffleMode::Classic | ShuffleMode::FewerRepeats => ShuffleMode::SmartShuffle,
@@ -640,14 +704,15 @@ impl PlayerCoordinator {
                 st.shuffle_seed = unix_now_ms().max(1);
             }
             let current_key = st.current_track.as_ref().map(|t| t.key());
-            let base: Vec<Track> = st
-                .original_context
-                .iter()
-                .filter(|t| Some(t.key()) != current_key)
-                .cloned()
-                .collect();
             let seed = st.shuffle_seed;
-            st.context_queue = self.build_context_queue(base, next_mode, seed);
+            st.context_queue = self.build_context_from_current(
+                &st.original_context,
+                current_key.as_deref(),
+                next_mode,
+                seed,
+            );
+            st.prefetched = None;
+            st.prefetching_key = None;
             self.persist_queue(&st);
             if next_mode == ShuffleMode::SmartShuffle {
                 st.current_track.clone()
@@ -677,14 +742,15 @@ impl PlayerCoordinator {
                 st.shuffle_seed = unix_now_ms().max(1);
             }
             let current_key = st.current_track.as_ref().map(|t| t.key());
-            let base: Vec<Track> = st
-                .original_context
-                .iter()
-                .filter(|t| Some(t.key()) != current_key)
-                .cloned()
-                .collect();
             let seed = st.shuffle_seed;
-            st.context_queue = self.build_context_queue(base, mode, seed);
+            st.context_queue = self.build_context_from_current(
+                &st.original_context,
+                current_key.as_deref(),
+                mode,
+                seed,
+            );
+            st.prefetched = None;
+            st.prefetching_key = None;
             self.persist_queue(&st);
             if mode == ShuffleMode::SmartShuffle {
                 st.current_track.clone()
@@ -895,7 +961,7 @@ impl PlayerCoordinator {
     async fn handle_audio_event(&self, ev: AudioEvent) {
         match ev {
             AudioEvent::PositionMs(pos) => {
-                let (should_prefetch, sleep_expired, promoted_playing) = {
+                let (should_prefetch, sleep_expired, promoted_playing, persist_pos) = {
                     let mut st = self.inner.lock().await;
                     st.position_ms = pos;
                     let promoted = if st.status == PlaybackStatus::Loading && pos > 0 {
@@ -916,8 +982,17 @@ impl PlayerCoordinator {
                         && remaining <= 20_000
                         && st.prefetched.is_none()
                         && st.prefetching_key.is_none();
-                    (prefetch, expired, promoted)
+                    let persist = if st.audio_loaded && pos.abs_diff(st.last_pos_persist_ms) >= 4000 {
+                        st.last_pos_persist_ms = pos;
+                        true
+                    } else {
+                        false
+                    };
+                    (prefetch, expired, promoted, persist)
                 };
+                if persist_pos {
+                    let _ = self.db.set_setting("last_position_ms", &pos.to_string());
+                }
                 if sleep_expired {
                     let _ = self.audio.set_paused(true).await;
                     self.inner.lock().await.status = PlaybackStatus::Paused;
@@ -955,6 +1030,8 @@ impl PlayerCoordinator {
                     }
                 }
                 if changed {
+                    let pos = self.inner.lock().await.position_ms;
+                    let _ = self.db.set_setting("last_position_ms", &pos.to_string());
                     self.emit_state().await;
                 }
             }
@@ -1115,28 +1192,38 @@ impl PlayerCoordinator {
     }
 
     async fn start_track_playback(&self, track: Track) -> Result<(), String> {
+        self.start_track_playback_at(track, 0).await
+    }
+
+    async fn start_track_playback_at(&self, track: Track, start_pos_ms: u64) -> Result<(), String> {
         let key = track.key();
         let my_gen = {
             let mut st = self.inner.lock().await;
             st.playback_gen = st.playback_gen.wrapping_add(1);
             st.status = PlaybackStatus::Loading;
-            st.position_ms = 0;
+            st.audio_loaded = true;
+            st.position_ms = start_pos_ms;
+            st.last_pos_persist_ms = start_pos_ms;
             st.duration_ms = track.duration_ms;
             st.error = None;
+            self.persist_queue(&st);
             st.playback_gen
         };
+        let _ = self
+            .db
+            .set_setting("last_position_ms", &start_pos_ms.to_string());
         // Emit immediately so title, artist, cover art & queue counter update in 0ms!
         self.emit_state().await;
         self.db.record_play(&key);
 
         let coord = self.clone();
         tauri::async_runtime::spawn(async move {
-            coord.finish_track_playback(track, my_gen).await;
+            coord.finish_track_playback(track, my_gen, start_pos_ms).await;
         });
         Ok(())
     }
 
-    async fn finish_track_playback(&self, track: Track, my_gen: u64) {
+    async fn finish_track_playback(&self, track: Track, my_gen: u64, start_pos_ms: u64) {
         let key = track.key();
         let prefetched_url = {
             let mut st = self.inner.lock().await;
@@ -1167,7 +1254,7 @@ impl PlayerCoordinator {
                     let cur_vol = self.inner.lock().await.volume;
                     let _ = self.audio.set_volume((cur_vol / 3).max(5)).await;
                 }
-                if let Err(err) = self.audio.load_track(&target, &track).await {
+                if let Err(err) = self.audio.load_track_at(&target, &track, start_pos_ms).await {
                     let mut st = self.inner.lock().await;
                     if st.playback_gen != my_gen {
                         return;
@@ -1274,34 +1361,31 @@ impl PlayerCoordinator {
         Ok((stream_url, Some(cand)))
     }
 
-    fn build_context_queue(
+    fn build_context_from_current(
         &self,
-        mut tracks: Vec<Track>,
+        original_context: &[Track],
+        current_key: Option<&str>,
         mode: ShuffleMode,
         seed: u64,
     ) -> Vec<QueueItem> {
-        match mode {
-            ShuffleMode::Off => tracks
-                .into_iter()
-                .map(|t| make_queue_item(t, None, false))
-                .collect(),
-            ShuffleMode::Classic | ShuffleMode::SmartShuffle => {
-                seeded_shuffle(&mut tracks, seed);
-                tracks
-                    .into_iter()
-                    .map(|t| make_queue_item(t, None, false))
-                    .collect()
-            }
-            ShuffleMode::FewerRepeats => {
-                let recency = self.db.get_play_recency_map();
-                seeded_shuffle(&mut tracks, seed);
-                tracks.sort_by_key(|t| recency.get(&t.key()).copied().unwrap_or(0));
-                tracks
-                    .into_iter()
-                    .map(|t| make_queue_item(t, None, false))
-                    .collect()
-            }
-        }
+        let recency = if mode == ShuffleMode::FewerRepeats {
+            Some(self.db.get_play_recency_map())
+        } else {
+            None
+        };
+        compute_context_queue_tracks(original_context, current_key, mode, seed, recency.as_ref())
+            .into_iter()
+            .map(|t| make_queue_item(t, None, false))
+            .collect()
+    }
+
+    fn build_context_queue(
+        &self,
+        tracks: Vec<Track>,
+        mode: ShuffleMode,
+        seed: u64,
+    ) -> Vec<QueueItem> {
+        self.build_context_from_current(&tracks, None, mode, seed)
     }
 
     async fn inject_smart_recommendations(&self, seed_track: &Track) {
@@ -1403,5 +1487,87 @@ fn seeded_shuffle<T>(items: &mut [T], mut seed: u64) {
         z ^= z >> 31;
         let j = (z as usize) % (i + 1);
         items.swap(i, j);
+    }
+}
+
+pub fn compute_context_queue_tracks(
+    original_context: &[Track],
+    current_key: Option<&str>,
+    mode: ShuffleMode,
+    seed: u64,
+    recency: Option<&HashMap<String, i64>>,
+) -> Vec<Track> {
+    if mode == ShuffleMode::Off {
+        if let Some(cur) = current_key {
+            if let Some(pos) = original_context.iter().position(|t| t.key() == cur) {
+                return original_context[pos + 1..].to_vec();
+            }
+        }
+        return original_context.to_vec();
+    }
+
+    let mut tracks: Vec<Track> = original_context
+        .iter()
+        .filter(|t| current_key.map(|k| t.key() != k).unwrap_or(true))
+        .cloned()
+        .collect();
+    seeded_shuffle(&mut tracks, seed);
+    if mode == ShuffleMode::FewerRepeats {
+        if let Some(rec) = recency {
+            tracks.sort_by_key(|t| rec.get(&t.key()).copied().unwrap_or(0));
+        }
+    }
+    tracks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{ArtistRef, MetadataProviderId};
+
+    fn mk_track(id: &str) -> Track {
+        Track {
+            id: id.to_string(),
+            provider: MetadataProviderId::Spotify,
+            title: format!("Track {id}"),
+            artists: vec![ArtistRef {
+                id: "a1".to_string(),
+                name: "Artist".to_string(),
+            }],
+            album: None,
+            duration_ms: 180_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            yt_video_id: None,
+        }
+    }
+
+    #[test]
+    fn toggling_shuffle_off_resumes_next_track_in_list_not_start() {
+        let ctx: Vec<Track> = ["0", "1", "2", "3", "4", "5"].into_iter().map(mk_track).collect();
+        // Currently playing track "2"
+        let shuffled = compute_context_queue_tracks(
+            &ctx,
+            Some("spotify:2"),
+            ShuffleMode::Classic,
+            42,
+            None,
+        );
+        assert_eq!(shuffled.len(), 5);
+        assert!(!shuffled.iter().any(|t| t.id == "2"));
+
+        // Disable shuffle while on track "2": next must be "3", "4", "5" (never "0")
+        let restored = compute_context_queue_tracks(
+            &ctx,
+            Some("spotify:2"),
+            ShuffleMode::Off,
+            42,
+            None,
+        );
+        let ids: Vec<&str> = restored.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, vec!["3", "4", "5"]);
     }
 }

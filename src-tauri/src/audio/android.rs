@@ -284,6 +284,7 @@ pub fn load_track(
     artist: &str,
     album: &str,
     artwork_url: &str,
+    start_pos_ms: u64,
 ) -> Result<(), String> {
     with_bridge(|env, cls| {
         let j_url = env.new_string(url).map_err(|e| e.to_string())?;
@@ -294,13 +295,14 @@ pub fn load_track(
         env.call_static_method(
             cls,
             "loadTrack",
-            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V",
             &[
                 JValue::Object(&j_url),
                 JValue::Object(&j_title),
                 JValue::Object(&j_artist),
                 JValue::Object(&j_album),
                 JValue::Object(&j_art),
+                JValue::Long(start_pos_ms as jlong),
             ],
         )
         .map_err(|e| format!("JNI loadTrack: {e}"))?;

@@ -1039,16 +1039,44 @@ export function MainView() {
             <button
               type="button"
               className="icon-btn"
-              title="Smart Shuffle"
-              aria-label="Reproducir en Smart Shuffle"
+              title="Aleatorio (Lista actual / Con recomendaciones / Normal)"
+              aria-label="Cambiar modo aleatorio en Tus me gusta"
               disabled={filtered.length === 0}
-              onClick={() =>
-                void api
-                  .playContext(filtered, 0, "Tus me gusta", "liked", "smart_shuffle")
-                  .then(setPlayerState)
-              }
+              onClick={() => {
+                if (player?.contextUri === "liked" && player?.currentTrack) {
+                  void api.cycleShuffle().then((snap) => {
+                    setPlayerState(snap);
+                    showToast(
+                      snap.shuffleMode === "off"
+                        ? "Orden normal"
+                        : snap.shuffleMode === "smart_shuffle"
+                          ? "Aleatorio + Recomendaciones"
+                          : "Aleatorio (lista actual)",
+                    );
+                  });
+                } else {
+                  const startIdx = Math.floor(Math.random() * filtered.length);
+                  void api
+                    .playContext(filtered, startIdx, "Tus me gusta", "liked", "classic")
+                    .then((snap) => {
+                      setPlayerState(snap);
+                      showToast("Aleatorio (lista actual)");
+                    });
+                }
+              }}
             >
-              <Shuffle size={20} className={player?.shuffleMode !== "off" ? "accent-text" : ""} />
+              {player?.contextUri === "liked" && player?.shuffleMode === "smart_shuffle" ? (
+                <Sparkles size={20} className="accent-text" />
+              ) : (
+                <Shuffle
+                  size={20}
+                  className={
+                    player?.contextUri === "liked" && player?.shuffleMode !== "off"
+                      ? "accent-text"
+                      : ""
+                  }
+                />
+              )}
             </button>
 
             <input
@@ -1173,13 +1201,44 @@ export function MainView() {
             <button
               type="button"
               className="icon-btn"
-              title="Aleatorio"
+              title="Aleatorio (Lista actual / Con recomendaciones / Normal)"
+              aria-label="Cambiar modo aleatorio en playlist"
               disabled={filtered.length === 0}
-              onClick={() =>
-                void api.playContext(filtered, 0, summary.name, colKey, "fewer_repeats").then(setPlayerState)
-              }
+              onClick={() => {
+                if (player?.contextUri === colKey && player?.currentTrack) {
+                  void api.cycleShuffle().then((snap) => {
+                    setPlayerState(snap);
+                    showToast(
+                      snap.shuffleMode === "off"
+                        ? "Orden normal"
+                        : snap.shuffleMode === "smart_shuffle"
+                          ? "Aleatorio + Recomendaciones"
+                          : "Aleatorio (lista actual)",
+                    );
+                  });
+                } else {
+                  const startIdx = Math.floor(Math.random() * filtered.length);
+                  void api
+                    .playContext(filtered, startIdx, summary.name, colKey, "classic")
+                    .then((snap) => {
+                      setPlayerState(snap);
+                      showToast("Aleatorio (lista actual)");
+                    });
+                }
+              }}
             >
-              <Shuffle size={20} />
+              {player?.contextUri === colKey && player?.shuffleMode === "smart_shuffle" ? (
+                <Sparkles size={20} className="accent-text" />
+              ) : (
+                <Shuffle
+                  size={20}
+                  className={
+                    player?.contextUri === colKey && player?.shuffleMode !== "off"
+                      ? "accent-text"
+                      : ""
+                  }
+                />
+              )}
             </button>
 
             {summary.isLocal && (

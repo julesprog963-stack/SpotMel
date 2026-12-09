@@ -366,6 +366,18 @@ object SpotMelAudioBridge {
         album: String,
         artworkUrl: String
     ) {
+        loadTrack(url, title, artist, album, artworkUrl, 0L)
+    }
+
+    @JvmStatic
+    fun loadTrack(
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: String,
+        startPositionMs: Long
+    ) {
         val ctx = appContext ?: return
         mainHandler.post {
             mainHandler.removeCallbacks(positionTicker)
@@ -388,7 +400,7 @@ object SpotMelAudioBridge {
                 .setUri(uri)
                 .setMediaMetadata(meta)
                 .build()
-            player.setMediaItem(item)
+            player.setMediaItem(item, startPositionMs.coerceAtLeast(0L))
             player.prepare()
             player.play()
         }

@@ -1,6 +1,6 @@
 [package]
 name = "spotmel"
-version = "1.0.2"
+version = "1.0.3"
 description = "Cross-platform Spotify-style music player with dual metadata (Spotify + YouTube Music) and YouTube Music audio"
 authors = ["itadmin"]
 edition = "2021"

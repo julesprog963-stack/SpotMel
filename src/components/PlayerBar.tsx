@@ -100,12 +100,12 @@ export function PlayerBar() {
     setPlayerState(snap);
     const label =
       snap.shuffleMode === "smart_shuffle"
-        ? "Aleatorio inteligente (con recomendaciones)"
+        ? "Aleatorio + Recomendaciones"
         : snap.shuffleMode === "fewer_repeats"
           ? "Aleatorio (menos repeticiones)"
           : snap.shuffleMode === "classic"
-            ? "Aleatorio clásico"
-            : "Aleatorio desactivado";
+            ? "Aleatorio (lista actual)"
+            : "Orden normal";
     showToast(label);
   };
 
@@ -119,7 +119,7 @@ export function PlayerBar() {
   };
 
   const handleVolume = (val: number) => {
-    void api.setVolume(val).then(setPlayerState);
+    void api.setVolumeFast(val);
   };
 
   const handleMiniTouchStart = (e: TouchEvent) => {

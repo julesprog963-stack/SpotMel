@@ -6,12 +6,15 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 
 class MainActivity : TauriActivity() {
+  private var activeWebView: WebView? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -21,6 +24,30 @@ class MainActivity : TauriActivity() {
     SpotMelAudioBridge.initialize(applicationContext)
     requestNotificationPermissionIfNeeded()
     handleSpotifyIntent(intent)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    activeWebView = webView
+    webView.setBackgroundColor(Color.parseColor("#08090C"))
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      runCatching {
+        webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+      }
+    }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    activeWebView?.let { wv ->
+      wv.onResume()
+      wv.resumeTimers()
+      wv.post {
+        wv.requestLayout()
+        wv.invalidate()
+        wv.evaluateJavascript("window.dispatchEvent(new Event('spotmel-resume'))", null)
+      }
+    }
   }
 
   private fun requestNotificationPermissionIfNeeded() {

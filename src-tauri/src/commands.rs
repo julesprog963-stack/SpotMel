@@ -596,19 +596,32 @@ pub async fn toggle_like_track(
         let _ = svc.db.toggle_local_like(&track)?;
     }
 
-    if track.provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode {
-        if let Err(e) = svc.spotify.set_track_liked(&track.id, liked_now).await {
-            eprintln!("Spotify sync like failed: {e}");
-        }
-        if liked_now {
-            if !cached.iter().any(|t| t.key() == key) {
-                cached.insert(0, track.clone());
-            }
+    if settings.spotify_logged_in && !settings.offline_mode {
+        let remote_track = if track.provider == MetadataProviderId::Spotify {
+            Some(track.clone())
         } else {
-            cached.retain(|t| t.key() != key);
-        }
-        if let Ok(raw) = serde_json::to_string(&cached) {
-            let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+            svc.spotify.resolve_track_for_library(&track).await
+        };
+
+        if let Some(sp_track) = remote_track {
+            if let Err(e) = svc.spotify.set_track_liked(&sp_track.id, liked_now).await {
+                eprintln!("Spotify sync like failed: {e}");
+                let _ = app.emit(
+                    "spotify-sync-warning",
+                    format!("Guardado localmente, pero Spotify no sincronizó el Me gusta: {e}"),
+                );
+            }
+            let sp_key = sp_track.key();
+            if liked_now {
+                if !cached.iter().any(|t| t.key() == sp_key) {
+                    cached.insert(0, sp_track);
+                }
+            } else {
+                cached.retain(|t| t.key() != key && t.key() != sp_key);
+            }
+            if let Ok(raw) = serde_json::to_string(&cached) {
+                let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+            }
         }
     }
     if liked_now {
@@ -758,6 +771,17 @@ pub async fn seek_track(
     position_ms: u64,
 ) -> Result<PlayerStateSnapshot, String> {
     svc.player.seek(position_ms).await
+}
+
+#[tauri::command]
+pub async fn set_volume_fast(svc: State<'_, AppServices>, volume: u8) -> Result<u8, String> {
+    svc.player.set_volume_fast(volume).await
+}
+
+#[tauri::command]
+pub async fn save_playback_position(svc: State<'_, AppServices>) -> Result<(), String> {
+    svc.player.save_playback_position().await;
+    Ok(())
 }
 
 #[tauri::command]

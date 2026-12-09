@@ -1074,7 +1074,11 @@
 
   .swipe-queue-hint {
     position: absolute;
-    inset: 0;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0;
+    opacity: 0;
     background: var(--accent);
     color: var(--on-accent);
     display: flex;
@@ -1083,6 +1087,8 @@
     padding-left: 14px;
     font-size: 0.82rem;
     font-weight: 800;
+    pointer-events: none;
+    overflow: hidden;
   }
 
   .track-row {
@@ -1093,10 +1099,15 @@
     padding: 7px 10px;
     border-radius: var(--radius-sm);
     background: transparent;
+    touch-action: pan-y;
     transition:
       background-color 110ms ease,
-      transform 120ms ease;
+      transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
     position: relative;
+  }
+
+  .track-row[data-swiping="true"] {
+    will-change: transform;
   }
 
   .track-row[data-show-album="false"] {

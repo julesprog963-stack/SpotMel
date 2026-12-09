@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent, type TouchEvent } from "react";
+import { useMemo, useRef, useState, type DragEvent, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowDown,
@@ -52,10 +52,21 @@ export function TrackList({
   } = useSpotMelStore();
 
   const [menuTrack, setMenuTrack] = useState<Track | null>(null);
-  const [swipeOffsets, setSwipeOffsets] = useState<Record<string, number>>({});
-  const touchStartRef = useRef<{ x: number; y: number; key: string; vibed: boolean } | null>(null);
+  const swipeStateRef = useRef<{
+    x: number;
+    y: number;
+    key: string;
+    dx: number;
+    swiping: boolean;
+    vibed: boolean;
+    rowEl: HTMLDivElement | null;
+    hintEl: HTMLDivElement | null;
+  } | null>(null);
 
-  const downloadMap = new Map(downloads.map((d) => [d.trackKey, d]));
+  const downloadMap = useMemo(
+    () => new Map(downloads.map((d) => [d.trackKey, d])),
+    [downloads],
+  );
   const currentKey = player?.currentTrack ? trackKey(player.currentTrack) : null;
   const isPlaying = player?.status === "playing";
   const isOffline = Boolean(networkOffline || settings?.offlineMode);
@@ -85,48 +96,84 @@ export function TrackList({
     e.dataTransfer.setData("text/plain", `${track.title} - ${track.artists.map((a) => a.name).join(", ")}`);
   };
 
-  const handleTouchStart = (e: TouchEvent, key: string) => {
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>, key: string) => {
     const t = e.touches[0];
     if (!t) return;
-    touchStartRef.current = { x: t.clientX, y: t.clientY, key, vibed: false };
+    const rowEl = e.currentTarget;
+    const hintEl = rowEl.parentElement?.querySelector(".swipe-queue-hint") as HTMLDivElement | null;
+    swipeStateRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+      key,
+      dx: 0,
+      swiping: false,
+      vibed: false,
+      rowEl,
+      hintEl,
+    };
   };
 
-  const handleTouchMove = (e: TouchEvent, key: string) => {
-    const start = touchStartRef.current;
-    if (!start || start.key !== key) return;
+  const handleTouchMove = (e: TouchEvent<HTMLDivElement>, key: string) => {
+    const st = swipeStateRef.current;
+    if (!st || st.key !== key) return;
     const t = e.touches[0];
     if (!t) return;
-    const dx = t.clientX - start.x;
-    const dy = Math.abs(t.clientY - start.y);
-    if (dx > 14 && dx > dy * 1.4) {
-      const clamped = Math.min(dx, 92);
-      if (clamped >= 56 && !start.vibed) {
-        start.vibed = true;
-        try {
-          navigator.vibrate?.(10);
-        } catch {
-          // ignore
-        }
+    const dx = t.clientX - st.x;
+    const dy = Math.abs(t.clientY - st.y);
+
+    if (!st.swiping) {
+      if (dy > 12 && dy > Math.abs(dx)) {
+        swipeStateRef.current = null;
+        return;
       }
-      setSwipeOffsets((prev) => ({ ...prev, [key]: clamped }));
-    } else if (dx <= 6 && swipeOffsets[key]) {
-      setSwipeOffsets((prev) => {
-        const next = { ...prev };
-        delete next[key];
-        return next;
-      });
+      if (dx > 10 && dx > dy * 1.25) {
+        st.swiping = true;
+        if (st.rowEl) {
+          st.rowEl.dataset.swiping = "true";
+          st.rowEl.style.transition = "none";
+        }
+      } else {
+        return;
+      }
+    }
+
+    const clamped = Math.max(0, Math.min(dx, 92));
+    st.dx = clamped;
+    if (st.rowEl) {
+      st.rowEl.style.transform = `translate3d(${clamped}px, 0, 0)`;
+    }
+    if (st.hintEl) {
+      st.hintEl.style.opacity = clamped > 4 ? "1" : "0";
+      st.hintEl.style.width = `${clamped}px`;
+      st.hintEl.dataset.ready = clamped >= 56 ? "true" : "false";
+    }
+    if (clamped >= 56 && !st.vibed) {
+      st.vibed = true;
+      try {
+        navigator.vibrate?.(10);
+      } catch {
+        // ignore
+      }
     }
   };
 
   const handleTouchEnd = async (track: Track, key: string) => {
-    const offset = swipeOffsets[key] ?? 0;
-    touchStartRef.current = null;
-    setSwipeOffsets((prev) => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    if (offset >= 56) {
+    const st = swipeStateRef.current;
+    swipeStateRef.current = null;
+    if (!st || st.key !== key) return;
+
+    const committed = st.dx >= 56;
+    if (st.rowEl) {
+      st.rowEl.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+      st.rowEl.style.transform = "translate3d(0, 0, 0)";
+      delete st.rowEl.dataset.swiping;
+    }
+    if (st.hintEl) {
+      st.hintEl.style.opacity = "0";
+      st.hintEl.style.width = "0px";
+      st.hintEl.dataset.ready = "false";
+    }
+    if (committed) {
       const snap = await api.addToQueue([track]);
       setPlayerState(snap);
       showToast(`Añadida a la cola: ${track.title}`);
@@ -162,7 +209,6 @@ export function TrackList({
         const isDownloaded = dl?.status === "completed";
         const isDownloading = dl?.status === "downloading" || dl?.status === "waiting";
         const offlineUnavailable = isOffline && !isDownloaded && !track.localPath;
-        const swipeX = swipeOffsets[key] ?? 0;
 
         return (
           <div
@@ -171,29 +217,21 @@ export function TrackList({
             className="track-row-wrap"
             style={{ animationDelay: `${Math.min(idx * 22, 220)}ms` }}
           >
-            {swipeX > 0 && (
-              <div
-                className="swipe-queue-hint"
-                data-ready={swipeX >= 56}
-                style={{ width: `${swipeX}px` }}
-                aria-hidden="true"
-              >
-                <ListPlus size={19} />
-              </div>
-            )}
+            <div className="swipe-queue-hint" aria-hidden="true">
+              <ListPlus size={19} />
+            </div>
             <div
               className="track-row"
               data-active={active}
-              data-swiping={swipeX > 0}
               data-show-album={showAlbum}
               data-offline-disabled={offlineUnavailable}
-              style={swipeX > 0 ? { transform: `translateX(${swipeX}px)` } : undefined}
               draggable
               onDragStart={(e) => handleDragStart(e, track)}
               onDragEnd={() => setDragPayload(null)}
               onTouchStart={(e) => handleTouchStart(e, key)}
               onTouchMove={(e) => handleTouchMove(e, key)}
               onTouchEnd={() => void handleTouchEnd(track, key)}
+              onTouchCancel={() => void handleTouchEnd(track, key)}
               onDoubleClick={() => void handlePlayRow(idx, track)}
             >
               <button

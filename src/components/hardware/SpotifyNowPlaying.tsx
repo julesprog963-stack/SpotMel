@@ -70,7 +70,6 @@ export function SpotifyNowPlaying({
   onSourcePicker,
 }: SpotifyNowPlayingProps) {
   const {
-    settings,
     downloads,
     setPlayerState,
     setRightPanel,
@@ -257,11 +256,11 @@ export function SpotifyNowPlaying({
 
   const commitVolume = (nextVol: number) => {
     setLocalVol(nextVol);
-    if (player) setPlayerState({ ...player, volume: nextVol });
-    if (volSyncTimerRef.current !== null) window.clearTimeout(volSyncTimerRef.current);
+    if (volSyncTimerRef.current !== null) return;
     volSyncTimerRef.current = window.setTimeout(() => {
-      void api.setVolume(nextVol).then(setPlayerState);
-    }, 45);
+      volSyncTimerRef.current = null;
+      void api.setVolumeFast(nextVol);
+    }, 65);
   };
 
   const shuffleMode = player?.shuffleMode ?? "off";
@@ -275,17 +274,16 @@ export function SpotifyNowPlaying({
   );
 
   const handleToggleShuffle = () => {
-    const pref = settings?.shufflePreference;
-    const nextMode =
-      shuffleMode === "off"
-        ? pref && pref !== "off"
-          ? pref
-          : "classic"
-        : "off";
     triggerHaptic(8);
-    void api.setShuffleMode(nextMode).then((snap) => {
+    void api.cycleShuffle().then((snap) => {
       setPlayerState(snap);
-      showToast(nextMode === "off" ? "Aleatorio desactivado" : "Aleatorio activado");
+      showToast(
+        snap.shuffleMode === "off"
+          ? "Orden normal"
+          : snap.shuffleMode === "smart_shuffle"
+            ? "Aleatorio + Recomendaciones"
+            : "Aleatorio (lista actual)",
+      );
     });
   };
 
@@ -453,12 +451,20 @@ export function SpotifyNowPlaying({
         <div className="sp-transport">
           <button
             type="button"
-            className="sp-ctrl-btn"
+            className="sp-ctrl-btn sp-shuffle-btn"
             data-active={isShuffleOn}
-            aria-label={isShuffleOn ? "Desactivar aleatorio" : "Activar aleatorio"}
+            data-smart={shuffleMode === "smart_shuffle"}
+            aria-label={
+              shuffleMode === "smart_shuffle"
+                ? "Aleatorio con recomendaciones"
+                : isShuffleOn
+                  ? "Aleatorio en lista actual"
+                  : "Orden normal"
+            }
             onClick={handleToggleShuffle}
           >
             {shuffleMode === "smart_shuffle" ? <Sparkles size={22} /> : <Shuffle size={22} />}
+            {shuffleMode === "smart_shuffle" && <span className="sp-recs-tag">Recs</span>}
             {isShuffleOn && <span className="sp-active-dot" />}
           </button>
 

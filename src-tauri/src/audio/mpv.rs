@@ -158,9 +158,12 @@ impl MpvController {
         }
     }
 
-    pub async fn load_url(&self, url: &str) -> Result<(), String> {
+    pub async fn load_url(&self, url: &str, start_pos_ms: u64) -> Result<(), String> {
         self.send_cmd(json!({ "command": ["loadfile", url, "replace"] }))
             .await?;
+        if start_pos_ms > 0 {
+            let _ = self.seek_ms(start_pos_ms).await;
+        }
         self.send_cmd(json!({ "command": ["set_property", "pause", false] }))
             .await
     }

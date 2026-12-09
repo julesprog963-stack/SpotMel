@@ -68,7 +68,7 @@ export default function App() {
     setSkinDrawerOpen,
     pixelScene,
     sceneTheme,
-    sceneIntensity,
+    sceneOpacity,
     openCreatePlaylist,
     settings,
     themeStyle,
@@ -174,6 +174,18 @@ export default function App() {
           showToast(e.payload);
         }
       }),
+      listen<number>("player-volume", (e) => {
+        if (typeof e.payload === "number") {
+          useSpotMelStore.setState((s) =>
+            s.player ? { player: { ...s.player, volume: e.payload, muted: e.payload === 0 ? s.player.muted : false } } : s,
+          );
+        }
+      }),
+      listen<string>("spotify-sync-warning", (e) => {
+        if (e.payload) {
+          showToast(e.payload);
+        }
+      }),
     ]).then((fns) => {
       unlisteners.push(...fns);
     });
@@ -200,6 +212,28 @@ export default function App() {
       window.removeEventListener("online", handleOnline);
     };
   }, [setNetworkOffline, refreshHome, refreshLibrary, showToast]);
+
+  useEffect(() => {
+    const onHidden = () => {
+      void api.savePlaybackPosition();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") {
+        onHidden();
+        return;
+      }
+      document.documentElement.dataset.resumed = String(Date.now());
+      void api.getPlayerState().then(setPlayerState).catch(() => {});
+    };
+    window.addEventListener("pagehide", onHidden);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("spotmel-resume", onVisible);
+    return () => {
+      window.removeEventListener("pagehide", onHidden);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("spotmel-resume", onVisible);
+    };
+  }, [setPlayerState]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -233,7 +267,7 @@ export default function App() {
         scene={pixelScene}
         theme={sceneTheme}
         pageContext={currentView?.page}
-        intensity={sceneIntensity}
+        opacity={sceneOpacity}
         className="app-pixel-bg"
       />
       <TopBar />
