@@ -6,6 +6,14 @@ import cyberArt from "../../assets/skins/cyber.webp";
 import cassetteArt from "../../assets/skins/cassette.webp";
 import minimalArt from "../../assets/skins/minimal.webp";
 import titaniumArt from "../../assets/skins/titanium.webp";
+import walkmanLikedArt from "../../assets/skins/walkman_liked.webp";
+import atomicLikedArt from "../../assets/skins/atomic_liked.webp";
+import gameboyLikedArt from "../../assets/skins/gameboy_liked.webp";
+import classicLikedArt from "../../assets/skins/classic_liked.webp";
+import cyberLikedArt from "../../assets/skins/cyber_liked.webp";
+import cassetteLikedArt from "../../assets/skins/cassette_liked.webp";
+import minimalLikedArt from "../../assets/skins/minimal_liked.webp";
+import titaniumLikedArt from "../../assets/skins/titanium_liked.webp";
 import rawLayouts from "./skinLayouts.json";
 import type { Mp3SkinId } from "../../types";
 
@@ -41,6 +49,17 @@ export const SKIN_ARTWORK: Record<Mp3SkinId, string> = {
   cassette: cassetteArt,
   minimal: minimalArt,
   titanium: titaniumArt,
+};
+
+export const SKIN_ARTWORK_LIKED: Record<Mp3SkinId, string> = {
+  walkman: walkmanLikedArt,
+  atomic: atomicLikedArt,
+  gameboy: gameboyLikedArt,
+  classic: classicLikedArt,
+  cyber: cyberLikedArt,
+  cassette: cassetteLikedArt,
+  minimal: minimalLikedArt,
+  titanium: titaniumLikedArt,
 };
 
 export const SKIN_LAYOUTS = rawLayouts as Record<Mp3SkinId, SkinLayout>;

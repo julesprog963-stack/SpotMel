@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
-import { Heart } from "lucide-react";
 import { api } from "../../api";
 import { useSpotMelStore } from "../../store/useSpotMelStore";
 import type { Mp3SkinId, PlayerStateSnapshot, Track } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
 import { OledDisplay } from "./OledDisplay";
-import { SKIN_ARTWORK, SKIN_LAYOUTS, SKIN_PALETTES, type PctRect } from "./skinAssets";
+import { SKIN_ARTWORK, SKIN_ARTWORK_LIKED, SKIN_LAYOUTS, SKIN_PALETTES, type PctRect } from "./skinAssets";
 import { TactileWheel } from "./TactileWheel";
 
 interface HardwareChassisProps {
@@ -63,7 +62,12 @@ export function HardwareChassis({
   const [entered, setEntered] = useState(false);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
+  const [likePressing, setLikePressing] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+
+  useEffect(() => {
+    setLikePressing(false);
+  }, [liked, track.id, mp3Skin]);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
@@ -88,6 +92,8 @@ export function HardwareChassis({
   const layout = SKIN_LAYOUTS[mp3Skin as Mp3SkinId] ?? SKIN_LAYOUTS.walkman;
   const pal = SKIN_PALETTES[mp3Skin as Mp3SkinId] ?? SKIN_PALETTES.walkman;
   const artworkUrl = SKIN_ARTWORK[mp3Skin as Mp3SkinId] ?? SKIN_ARTWORK.walkman;
+  const artworkLikedUrl = SKIN_ARTWORK_LIKED[mp3Skin as Mp3SkinId] ?? SKIN_ARTWORK_LIKED.walkman;
+  const showLikedArtwork = likePressing ? !liked : liked;
 
   const historyLen = player?.history.length ?? 0;
   const upcomingLen = (player?.nextInQueue.length ?? 0) + (player?.contextQueue.length ?? 0);
@@ -229,6 +235,15 @@ export function HardwareChassis({
           draggable={false}
         />
 
+        <img
+          src={artworkLikedUrl}
+          alt=""
+          aria-hidden="true"
+          className="hw-device-artwork hw-device-artwork-liked"
+          data-visible={showLikedArtwork}
+          draggable={false}
+        />
+
         {/* ESTILO hitbox over rendered top-right pill */}
         <button
           type="button"
@@ -336,19 +351,17 @@ export function HardwareChassis({
         <button
           type="button"
           className="hw-sprite-btn micro like"
-          style={{
-            ...pctStyle(layout.micro.like),
-            color: liked ? pal.accent : undefined,
-          }}
-          data-active={liked}
+          style={pctStyle(layout.micro.like)}
           aria-label={liked ? "Quitar Me gusta" : "Dar Me gusta"}
+          onPointerDown={() => setLikePressing(true)}
+          onPointerUp={() => setLikePressing(false)}
+          onPointerLeave={() => setLikePressing(false)}
+          onPointerCancel={() => setLikePressing(false)}
           onClick={() => {
             triggerHaptic(10);
             onToggleLike();
           }}
-        >
-          {liked && <Heart size={15} fill="currentColor" />}
-        </button>
+        />
 
         <button
           type="button"
