@@ -88,9 +88,11 @@ object SpotMelAudioBridge {
 
     private val positionTicker = object : Runnable {
         override fun run() {
-            val player = exoPlayer
-            if (player != null && player.isPlaying) {
+            val player = exoPlayer ?: return
+            if (player.isPlaying) {
                 safeEmitEvent("position", player.currentPosition.coerceAtLeast(0L), "")
+                mainHandler.postDelayed(this, 250L)
+            } else if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
                 mainHandler.postDelayed(this, 450L)
             }
         }
@@ -191,10 +193,13 @@ object SpotMelAudioBridge {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
                     safeEmitEvent("paused", 0L, "")
+                    safeEmitEvent("position", player.currentPosition.coerceAtLeast(0L), "")
                     mainHandler.removeCallbacks(positionTicker)
                     mainHandler.post(positionTicker)
                 } else {
-                    mainHandler.removeCallbacks(positionTicker)
+                    if (!player.playWhenReady || player.playbackState != Player.STATE_BUFFERING) {
+                        mainHandler.removeCallbacks(positionTicker)
+                    }
                     val st = player.playbackState
                     if (st != Player.STATE_BUFFERING && st != Player.STATE_IDLE) {
                         safeEmitEvent("paused", 1L, "")
@@ -209,8 +214,11 @@ object SpotMelAudioBridge {
                         if (dur > 0 && dur != C.TIME_UNSET) {
                             safeEmitEvent("duration", dur, "")
                         }
-                        if (player.isPlaying) {
-                            safeEmitEvent("paused", 0L, "")
+                        safeEmitEvent("position", player.currentPosition.coerceAtLeast(0L), "")
+                        if (player.isPlaying || player.playWhenReady) {
+                            if (player.isPlaying) {
+                                safeEmitEvent("paused", 0L, "")
+                            }
                             mainHandler.removeCallbacks(positionTicker)
                             mainHandler.post(positionTicker)
                         }
@@ -220,6 +228,14 @@ object SpotMelAudioBridge {
                         safeEmitEvent("ended", 0L, "")
                     }
                 }
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                safeEmitEvent("position", newPosition.positionMs.coerceAtLeast(0L), "")
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -425,7 +441,14 @@ object SpotMelAudioBridge {
     @JvmStatic
     fun seekMs(positionMs: Long) {
         mainHandler.post {
-            exoPlayer?.seekTo(positionMs.coerceAtLeast(0L))
+            val player = exoPlayer ?: return@post
+            val target = positionMs.coerceAtLeast(0L)
+            player.seekTo(target)
+            safeEmitEvent("position", target, "")
+            if (player.isPlaying || player.playWhenReady) {
+                mainHandler.removeCallbacks(positionTicker)
+                mainHandler.post(positionTicker)
+            }
         }
     }
 

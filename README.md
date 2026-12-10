@@ -1,23 +1,23 @@
 # SpotMel
 
-**Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar la fluidez del diseño tipo Spotify con **metadata dual** (Spotify + YouTube Music), **reproducción offline real** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
+**Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **conexión OAuth opcional** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.5--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.5)
+[![Versión](https://img.shields.io/badge/version-v1.0.6--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.6)
 [![Plataformas](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#instalaci%C3%B3n)
 [![Descargar APK](https://img.shields.io/badge/Descargar-APK%20Android%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
 
 <p align="center">
-  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.5 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="310" />
+  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.6 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="310" />
 </p>
 
 ---
 
 ## Descarga rápida (Android)
 
-> **Versión Alfa endurecida (`v1.0.5`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
+> **Versión Alfa endurecida (`v1.0.6`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
 
-1. Ve a [**Releases → Última versión (`v1.0.5`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
-2. Descarga el archivo **`SpotMel-v1.0.5-android-arm64.apk`**.
+1. Ve a [**Releases → Última versión (`v1.0.6`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
+2. Descarga el archivo **`SpotMel-v1.0.6-android-arm64.apk`**.
 3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ---
@@ -28,8 +28,8 @@
   <tr>
     <td align="center" width="33%">
       <img src="docs/screenshots/home.webp" alt="Inicio de SpotMel con Atmósfera Nocturna" width="230" /><br />
-      <b>Inicio &amp; Catálogo Dual</b><br />
-      <sub>Metadata Spotify + YouTube Music</sub>
+      <b>Inicio &amp; Catálogo</b><br />
+      <sub>Playlists, mixes y descargas</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/mp3-dmg.webp" alt="Reproductor MP3 SpotMel DMG sobre app difuminada" width="230" /><br />
@@ -39,7 +39,7 @@
     <td align="center" width="33%">
       <img src="docs/screenshots/mp3-atomic.webp" alt="Reproductor Atomic Purple 98" width="230" /><br />
       <b>Carcasa Atomic // 98</b><br />
-      <sub>8 estilos fotorrealistas + modo Spotify</sub>
+      <sub>8 estilos fotorrealistas + vista moderna</sub>
     </td>
   </tr>
   <tr>
@@ -66,24 +66,23 @@
 ## Características principales
 
 ### Reproducción híbrida y modos visuales
-- **8 Reproductores MP3 Fotorrealistas + Modo Spotify Normal:** alterna al instante desde el botón **Estilo** o en **Ajustes** entre un reproductor moderno estilo Spotify y 8 carcasas físicas interactivas con **botón físico `LIKE` de dos estados reales** (apagado en contorno y presionado con retroiluminación LED):
+- **8 Reproductores MP3 Fotorrealistas + Vista Moderna:** alterna al instante desde el botón **Estilo** o en **Ajustes** entre una vista moderna de portada grande y 8 carcasas físicas interactivas con **botón físico `LIKE` de dos estados reales** (apagado en contorno y presionado con retroiluminación LED):
   - *SpotMel DMG* · *Cyber Glass* · *Walkman Obsidian* · *Studio Modern* · *Atomic // 98* · *Classic Silver* · *Tape Deck 84* · *Titanium Hi-Fi*
 - **12 estilos de color nocturnos:** personaliza el acento de toda la app entre *Azul hielo*, *Rosa neón*, *Esmeralda*, *Ámbar cálido*, *Violeta*, *Plata mono*, *Carmesí*, *Cian eléctrico*, *Coral fuego*, *Lima ácida*, *Índigo* y *Oro rosa*.
 - **Rueda giratoria táctil de volumen:** gira el anillo central del MP3 para subir o bajar el volumen con indicador visual progresivo (`VOL XX%`).
-- **Scrubber fluido y Aleatorio en 3 modos:** arrastra la barra sin tirones y alterna entre **Normal** (continúa exactamente en la siguiente pista de tu lista), **Aleatorio** (mezcla estrictamente dentro de la lista actual) y **Aleatorio + Recomendaciones** (`Recs`).
+- **Barra de progreso fluida y Aleatorio en 3 modos:** adelanta o retrocede sin tirones y alterna entre **Normal** (continúa exactamente en la siguiente pista de tu lista), **Aleatorio** (mezcla estrictamente dentro de la lista actual) y **Aleatorio + Recomendaciones** (`Recs`).
 - **Reanudación exacta y gestos nativos:** recuerda el segundo exacto donde dejaste la canción incluso al cerrar la app, desliza horizontalmente a 120 FPS para añadir canciones a la cola y arrastra para abrir/minimizar el reproductor con fondo difuminado de tu app.
 
-### Metadata dual, Offline Local-First y sesión Spotify
-- **Sincronización bidireccional con Spotify y YouTube Music:** accede a tus playlists, artistas y recomendaciones, y sincroniza tus *Me gusta* en ambos sentidos con tu biblioteca de Spotify.
-- **Prioridad Local-First real:** cualquier canción ya descargada se reproduce de inmediato desde almacenamiento local sin esperar red, incluso estando en modo online.
+### Conexión OAuth, descargas offline y biblioteca
+- **Inicio de sesión OAuth y sincronización de Me gusta:** conecta tu cuenta de Spotify mediante OAuth desde Ajustes para traer tus playlists y sincronizar tus *Me gusta* en ambos sentidos.
+- **Reproducción offline instantánea:** cualquier canción ya descargada o archivo local se reproduce al instante desde tu dispositivo sin esperar la red.
 - **Modo Offline automático:** detecta pérdida de conexión y filtra instantáneamente a tus descargas y archivos locales disponibles.
-- **Descargas en segundo plano (`SpotMelDownloadService`):** escritura atómica (`.part` → pista final) registrada en SQLite con indicadores visuales claros en cada fila.
+- **Descargas en segundo plano:** escritura atómica (`.part` → pista final) con indicadores visuales claros en cada fila.
 
 ### Atmósferas Pixel Art y experiencia extra
 - **24 escenarios Pixel Art en 4 colecciones:** *Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros* (6 escenas únicas por tema), con opción **Variado por pantalla** o escenario fijo y **deslizador continuo de visibilidad del fondo (`0%–100%`)**.
-- **Cola en dos niveles + Historial + Drag & Drop:** reordena *Siguiente en la cola*, consulta tu historial y desliza canciones directo a la cola o playlists.
-- **Letras sincronizadas, Ecualizador de 10 bandas y Jam:** soporte de letras LRC en tiempo real, ecualizador de 10 bandas y sesiones compartidas por HTTP local autenticado con token por invitado en red Wi-Fi.
-- **Seguridad local en reposo y actualizaciones OTA:** credenciales cifradas localmente con **AES-256-GCM**, **Content Security Policy (CSP)** en WebView y aviso instantáneo de nuevas versiones al iniciar con descarga directa desde GitHub Releases.
+- **Letras sincronizadas con auto-seguimiento, Ecualizador de 10 bandas y Jam:** letras en tiempo real que avanzan y resaltan automáticamente con la canción, ecualizador de 10 bandas y sesiones compartidas por HTTP local con token por invitado en red Wi-Fi.
+- **Seguridad y actualizaciones automáticas:** credenciales guardadas cifradas en el dispositivo, política CSP en WebView y aviso instantáneo al abrir cuando existe una nueva versión en GitHub Releases.
 
 ---
 
@@ -93,9 +92,9 @@ SpotMel separa claramente la interfaz, el motor de estado/datos en Rust y los ba
 
 | Capa | Tecnología | Responsabilidad |
 | :--- | :--- | :--- |
-| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Navegación móvil/escritorio, skins MP3 interactivos, reproductor Spotify y atmósferas |
-| **Core & Estado** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Cola determinista, shuffle, caché SQLite (`spotmel.db`), letras y sesiones Jam |
-| **Metadata & Audio** | Spotify API/Web + YouTube Music InnerTube | Catálogo dual y emparejamiento inteligente de pistas |
+| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Navegación móvil/escritorio, carcasas MP3 interactivas, vista moderna y atmósferas |
+| **Core & Estado** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Cola determinista, aleatorio, caché SQLite (`spotmel.db`), letras y sesiones Jam |
+| **Catálogo & Audio** | OAuth (Spotify) + YouTube Music | Catálogo unificado y emparejamiento inteligente de pistas |
 | **Backend Android** | Kotlin, Media3 / ExoPlayer, NewPipeExtractor, JNI | Reproducción nativa en segundo plano, controles multimedia y descargas |
 | **Backend Linux** | `mpv` (IPC socket), `yt-dlp`, MPRIS v2 D-Bus | Reproducción gapless, tray icon y teclas multimedia |
 

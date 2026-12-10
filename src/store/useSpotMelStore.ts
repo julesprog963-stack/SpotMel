@@ -188,7 +188,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const APP_VERSION = "1.0.5";
+const APP_VERSION = "1.0.6";
 
 function parseSemverTuple(raw: string): [number, number, number] | null {
   const clean = raw.trim().replace(/^[vV]/, "").split(/[-+]/)[0] ?? "";

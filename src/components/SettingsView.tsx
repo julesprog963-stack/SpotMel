@@ -132,7 +132,7 @@ export function SettingsView() {
         <h1>Ajustes de SpotMel</h1>
       </div>
 
-      {/* Spotify Account — Spotube-style 1-tap login */}
+      {/* Spotify OAuth Login */}
       <section className="settings-group spotify-hero-group">
         <div className="settings-group-head">
           <span className="settings-icon-badge accent">
@@ -271,7 +271,7 @@ export function SettingsView() {
           </span>
           <div>
             <h2>Estilo del reproductor</h2>
-            <p>Elige entre reproductor Spotify clásico o cualquiera de los 8 MP3 realistas.</p>
+            <p>Elige entre la vista moderna de portada grande o cualquiera de los 8 MP3 realistas.</p>
           </div>
         </div>
 
@@ -296,11 +296,11 @@ export function SettingsView() {
             className="player-mode-btn"
             onClick={() => {
               setPlayerMode("spotify");
-              showToast("Modo Spotify normal activado");
+              showToast("Vista moderna activada");
             }}
           >
-            <strong>Spotify Normal</strong>
-            <span>Reproductor clásico limpio</span>
+            <strong>Vista Moderna</strong>
+            <span>Portada grande limpia</span>
           </button>
         </div>
 
@@ -576,7 +576,7 @@ export function SettingsView() {
           </div>
           <div>
             <span className="muted-label">Versión</span>
-            <strong>v{updateInfo?.currentVersion ?? "1.0.5"}</strong>
+            <strong>v{updateInfo?.currentVersion ?? "1.0.6"}</strong>
           </div>
         </div>
 

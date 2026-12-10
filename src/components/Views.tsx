@@ -1,4 +1,4 @@
-import { useEffect, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   ArrowDown,
   CheckCircle2,
@@ -185,8 +185,13 @@ export function MainView() {
   const [filterText, setFilterText] = useState("");
   const [libSearchOpen, setLibSearchOpen] = useState(false);
   const [lyrics, setLyrics] = useState<{ synced: boolean; lines: { timeMs: number | null; text: string }[]; plain: string | null } | null>(null);
+  const [lyricsLoading, setLyricsLoading] = useState(false);
+  const activeLyricRef = useRef<HTMLButtonElement | null>(null);
+  const lyricsFirstScrollRef = useRef(true);
+  const manualLyricScrollUntilRef = useRef(0);
 
   const currentTrack = player?.currentTrack ?? null;
+  const activeTrackKey = currentTrack ? trackKey(currentTrack) : null;
 
   useEffect(() => {
     setFilterText("");
@@ -199,18 +204,51 @@ export function MainView() {
   useEffect(() => {
     if (view.page !== "lyrics" || !currentTrack) return;
     let cancelled = false;
+    lyricsFirstScrollRef.current = true;
+    setLyrics(null);
+    setLyricsLoading(true);
     api
       .getLyrics(currentTrack)
       .then((res) => {
-        if (!cancelled) setLyrics(res);
+        if (!cancelled) {
+          setLyrics(res);
+          setLyricsLoading(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setLyrics(null);
+        if (!cancelled) {
+          setLyrics(null);
+          setLyricsLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [view.page, currentTrack ? trackKey(currentTrack) : null]);
+  }, [view.page, activeTrackKey]);
+
+  const lyricsPosMs = player?.positionMs ?? 0;
+  const hasTimedLyrics = Boolean(
+    lyrics && (lyrics.synced || lyrics.lines.some((l) => l.timeMs !== null)),
+  );
+  let activeLyricIdx = -1;
+  if (hasTimedLyrics && lyrics?.lines.length) {
+    for (let i = 0; i < lyrics.lines.length; i++) {
+      const tm = lyrics.lines[i].timeMs;
+      if (tm !== null && tm <= lyricsPosMs + 220) activeLyricIdx = i;
+    }
+  }
+
+  useEffect(() => {
+    if (view.page !== "lyrics" || activeLyricIdx < 0) return;
+    if (performance.now() < manualLyricScrollUntilRef.current) return;
+    const el = activeLyricRef.current;
+    if (!el) return;
+    el.scrollIntoView({
+      behavior: lyricsFirstScrollRef.current ? "auto" : "smooth",
+      block: "center",
+    });
+    lyricsFirstScrollRef.current = false;
+  }, [view.page, activeLyricIdx, lyrics?.lines?.length]);
 
   const handleDragTracks = (e: DragEvent, tracks: Track[], label: string) => {
     setDragPayload({ kind: "tracks", tracks });
@@ -1425,16 +1463,17 @@ export function MainView() {
   /* ===========================================================
      7. LETRAS
      =========================================================== */
-  const posMs = player?.positionMs ?? 0;
-  let activeIdx = -1;
-  if (lyrics?.synced && lyrics.lines.length) {
-    for (let i = 0; i < lyrics.lines.length; i++) {
-      const tm = lyrics.lines[i].timeMs;
-      if (tm !== null && tm <= posMs + 150) activeIdx = i;
-    }
-  }
+  const activeIdx = activeLyricIdx;
   return (
-    <div className="lyrics-cinema">
+    <div
+      className="lyrics-cinema"
+      onTouchStart={() => {
+        manualLyricScrollUntilRef.current = performance.now() + 4000;
+      }}
+      onWheel={() => {
+        manualLyricScrollUntilRef.current = performance.now() + 4000;
+      }}
+    >
       <div className="mobile-subpage-bar">
         <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
           <ChevronLeft size={22} />
@@ -1450,23 +1489,32 @@ export function MainView() {
       </div>
       {!currentTrack ? (
         <p className="muted-text">Reproduce una canción para cargar letras sincronizadas.</p>
+      ) : lyricsLoading ? (
+        <div className="loading-row">
+          <div className="spinner-xs" /> Buscando letra sincronizada...
+        </div>
       ) : lyrics?.lines?.length ? (
         <div className="lyrics-lines">
-          {lyrics.lines.map((line, idx) => (
-            <button
-              key={idx}
-              type="button"
-              className="lyric-line"
-              data-active={idx === activeIdx}
-              onClick={() => {
-                if (line.timeMs !== null) {
-                  void api.seekTrack(line.timeMs).then(setPlayerState);
-                }
-              }}
-            >
-              {line.text || "♪"}
-            </button>
-          ))}
+          {lyrics.lines.map((line, idx) => {
+            const isActive = idx === activeIdx;
+            return (
+              <button
+                key={idx}
+                ref={isActive ? activeLyricRef : undefined}
+                type="button"
+                className="lyric-line"
+                data-active={isActive}
+                onClick={() => {
+                  manualLyricScrollUntilRef.current = 0;
+                  if (line.timeMs !== null) {
+                    void api.seekTrack(line.timeMs).then(setPlayerState);
+                  }
+                }}
+              >
+                {line.text || "♪"}
+              </button>
+            );
+          })}
         </div>
       ) : (
         <pre className="lyrics-plain">{lyrics?.plain ?? "No se encontró letra para esta canción."}</pre>

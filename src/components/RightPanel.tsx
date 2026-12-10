@@ -495,13 +495,37 @@ export function RightPanel() {
                     Pantalla completa
                   </button>
                 </div>
-                {lyrics?.lines?.length ? (
-                  <div className="lyrics-mini-scroll">
-                    {lyrics.lines.slice(0, 12).map((line, i) => (
-                      <p key={i}>{line.text}</p>
-                    ))}
-                  </div>
-                ) : (
+                {lyrics?.lines?.length ? (() => {
+                  const pMs = player?.positionMs ?? 0;
+                  let miniActive = -1;
+                  if (lyrics.synced || lyrics.lines.some((l) => l.timeMs !== null)) {
+                    for (let i = 0; i < lyrics.lines.length; i++) {
+                      const tm = lyrics.lines[i].timeMs;
+                      if (tm !== null && tm <= pMs + 220) miniActive = i;
+                    }
+                  }
+                  const start = Math.max(0, miniActive - 3);
+                  const slice = lyrics.lines.slice(start, start + 12);
+                  return (
+                    <div className="lyrics-mini-scroll">
+                      {slice.map((line, idx) => {
+                        const globalIdx = start + idx;
+                        return (
+                          <p
+                            key={globalIdx}
+                            style={
+                              globalIdx === miniActive
+                                ? { color: "var(--accent)", fontWeight: 700 }
+                                : undefined
+                            }
+                          >
+                            {line.text || "♪"}
+                          </p>
+                        );
+                      })}
+                    </div>
+                  );
+                })() : (
                   <p className="muted-text">
                     {lyrics?.plain ? lyrics.plain.slice(0, 280) : "Sin letra disponible aún."}
                   </p>

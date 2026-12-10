@@ -306,7 +306,7 @@ export function SpotifyNowPlaying({
     <div
       className="hw-overlay sp-overlay"
       role="dialog"
-      aria-label="Reproductor Spotify SpotMel"
+      aria-label="Reproductor SpotMel"
       data-closing={isClosing}
       style={{
         background: `rgba(6, 8, 12, ${backdropAlpha})`,
@@ -383,7 +383,7 @@ export function SpotifyNowPlaying({
             <p>{track.artists.map((a) => a.name).join(", ") || "Artista desconocido"}</p>
             {isDownloaded && (
               <span className="sp-offline-badge">
-                <CheckCircle2 size={12} /> Descargada · Local-first
+                <CheckCircle2 size={12} /> Descargada
               </span>
             )}
           </div>

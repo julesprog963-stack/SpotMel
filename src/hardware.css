@@ -2387,7 +2387,7 @@ h3,
   transform: scale(0.9);
 }
 
-/* Player Mode Switch (MP3 Retro vs Spotify Normal) */
+/* Player Mode Switch (MP3 Retro vs Vista Moderna) */
 .player-mode-switch {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2429,7 +2429,7 @@ h3,
 }
 
 /* ============================================================================
-   8B. SPOTIFY CLASSIC NOW PLAYING (NON-MP3 MODE)
+   8B. MODERN FULLSCREEN NOW PLAYING (NON-MP3 MODE)
    ============================================================================ */
 .sp-overlay {
   padding: 0 !important;

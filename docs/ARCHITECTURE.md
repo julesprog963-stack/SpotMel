@@ -1,9 +1,9 @@
 # Arquitectura de SpotMel
 
-SpotMel combina las funciones y flujos de usuario esperados en un reproductor moderno con **metadata dual** (**Spotify Web API** o **YouTube Music InnerTube**) y **YouTube Music** como proveedor de audio (`yt-dlp` + `mpv` en Linux; puente Media3/NewPipeExtractor en Android).
+SpotMel combina los flujos modernos de reproducción con **múltiples fuentes de catálogo** (**conexión OAuth** o **YouTube Music**) y reproducción nativa optimizada (`yt-dlp` + `mpv` en Linux; puente Media3/NewPipeExtractor en Android).
 
-## 1. Funciones reales extraídas de Spotify (`xpui.spa`)
-1. **Drag & Drop integral (`dwp-panel-section.js`, `dwp-now-playing-bar.js`, `xpui-routes-your-library-x.js`)**:
+## 1. Comportamiento y flujos clave
+1. **Drag & Drop y gestos de cola**:
    - Arrastrar pistas o álbumes sobre el **botón de Cola** abre el panel tras pausa breve (`onLongDragOver`) y las añade a *Siguiente en la cola*.
    - Soltar entre filas de la Cola inserta en esa posición exacta; arrastrar dentro de *Siguiente en la cola* reordena (`reorderQueue`).
    - Arrastrar pistas o álbumes sobre **`+ Crear playlist`** crea una nueva playlist con ese contenido; soltar sobre una playlist existente o *Me gusta* las añade.

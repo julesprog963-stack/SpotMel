@@ -169,11 +169,11 @@ export function SkinDrawer() {
               triggerHaptic(8);
               setPlayerMode("spotify");
               setSkinDrawerOpen(false);
-              showToast("Modo Spotify normal activado");
+              showToast("Vista moderna activada");
             }}
           >
-            <strong>Spotify Normal</strong>
-            <span>Vista limpia clásica con portada grande</span>
+            <strong>Vista Moderna</strong>
+            <span>Portada grande y controles limpios</span>
           </button>
         </div>
 
