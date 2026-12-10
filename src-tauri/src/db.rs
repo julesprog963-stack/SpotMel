@@ -260,6 +260,12 @@ impl Database {
             Some("amber") => "amber".to_string(),
             Some("violet") => "violet".to_string(),
             Some("silver") => "silver".to_string(),
+            Some("crimson") => "crimson".to_string(),
+            Some("cyan") => "cyan".to_string(),
+            Some("coral") => "coral".to_string(),
+            Some("lime") => "lime".to_string(),
+            Some("indigo") => "indigo".to_string(),
+            Some("rosegold") => "rosegold".to_string(),
             _ => "blue".to_string(),
         };
 

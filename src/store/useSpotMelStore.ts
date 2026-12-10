@@ -126,6 +126,7 @@ interface SpotMelStore {
   updateInfo: UpdateInfo | null;
   updateModalOpen: boolean;
   checkingUpdate: boolean;
+  updateCheckedThisSession: boolean;
   toast: string | null;
 
   bootstrap: () => Promise<void>;
@@ -187,7 +188,64 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const VALID_THEMES: ThemeStyle[] = ["blue", "pink", "emerald", "amber", "violet", "silver"];
+const APP_VERSION = "1.0.5";
+
+function parseSemverTuple(raw: string): [number, number, number] | null {
+  const clean = raw.trim().replace(/^[vV]/, "").split(/[-+]/)[0] ?? "";
+  const parts = clean.split(".");
+  const major = Number.parseInt(parts[0] ?? "", 10);
+  const minor = Number.parseInt(parts[1] ?? "0", 10);
+  const patch = Number.parseInt(parts[2] ?? "0", 10);
+  if (!Number.isFinite(major) || !Number.isFinite(minor) || !Number.isFinite(patch)) {
+    return null;
+  }
+  return [major, minor, patch];
+}
+
+function isNewerSemver(current: string, latest: string): boolean {
+  const c = parseSemverTuple(current);
+  const l = parseSemverTuple(latest);
+  if (!c || !l) return false;
+  if (l[0] !== c[0]) return l[0] > c[0];
+  if (l[1] !== c[1]) return l[1] > c[1];
+  return l[2] > c[2];
+}
+
+function readCachedPendingUpdate(): UpdateInfo | null {
+  try {
+    const raw = localStorage.getItem("spotmel-cached-update");
+    if (!raw) return null;
+    const info = JSON.parse(raw) as UpdateInfo;
+    if (!info || !info.latestVersion || !isNewerSemver(APP_VERSION, info.latestVersion)) {
+      localStorage.removeItem("spotmel-cached-update");
+      return null;
+    }
+    const dismissed = localStorage.getItem("spotmel-dismissed-update");
+    if (dismissed === info.latestVersion) return null;
+    return {
+      ...info,
+      currentVersion: APP_VERSION,
+      hasUpdate: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const VALID_THEMES: ThemeStyle[] = [
+  "blue",
+  "pink",
+  "emerald",
+  "amber",
+  "violet",
+  "silver",
+  "crimson",
+  "cyan",
+  "coral",
+  "lime",
+  "indigo",
+  "rosegold",
+];
 const VALID_SKINS: Mp3SkinId[] = [
   "walkman",
   "atomic",
@@ -327,14 +385,26 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   updateInfo: null,
   updateModalOpen: false,
   checkingUpdate: false,
+  updateCheckedThisSession: false,
   toast: null,
 
   bootstrap: async () => {
     try {
+      const settingsPromise = api.getSettings();
+      void settingsPromise
+        .then((s) => {
+          if (!s.offlineMode) {
+            void get().checkForUpdates(false);
+          }
+        })
+        .catch(() => {
+          // ignore
+        });
+
       const [diagnostics, settings, player, downloads, syncedCollections, localTracks, recentSearches] =
         await Promise.all([
           api.checkEnvironment(),
-          api.getSettings(),
+          settingsPromise,
           api.getPlayerState(),
           api.listDownloads(),
           api.listSyncedCollections(),
@@ -343,6 +413,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         ]);
       const syncedStyle: ThemeStyle = parseTheme(settings.themeStyle);
       applyThemeDom(syncedStyle);
+      const cachedUpdate = !settings.offlineMode ? readCachedPendingUpdate() : null;
       set({
         initialized: true,
         diagnostics,
@@ -353,6 +424,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         localTracks,
         recentSearches,
         themeStyle: syncedStyle,
+        ...(cachedUpdate ? { updateInfo: cachedUpdate, updateModalOpen: true } : {}),
       });
       await Promise.all([get().refreshHome(), get().refreshLibrary()]);
     } catch (e) {
@@ -677,8 +749,13 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     set({ checkingUpdate: true });
     try {
       const info = await api.checkAppUpdate();
-      set({ updateInfo: info, checkingUpdate: false });
+      set({ updateInfo: info, checkingUpdate: false, updateCheckedThisSession: true });
       if (info.hasUpdate) {
+        try {
+          localStorage.setItem("spotmel-cached-update", JSON.stringify(info));
+        } catch {
+          // ignore
+        }
         let dismissed: string | null = null;
         try {
           dismissed = localStorage.getItem("spotmel-dismissed-update");
@@ -688,8 +765,15 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         if (manual || dismissed !== info.latestVersion) {
           set({ updateModalOpen: true });
         }
-      } else if (manual) {
-        get().showToast(`Ya tienes la última versión (v${info.currentVersion})`);
+      } else {
+        try {
+          localStorage.removeItem("spotmel-cached-update");
+        } catch {
+          // ignore
+        }
+        if (manual) {
+          get().showToast(`Ya tienes la última versión (v${info.currentVersion})`);
+        }
       }
     } catch (e) {
       set({ checkingUpdate: false });

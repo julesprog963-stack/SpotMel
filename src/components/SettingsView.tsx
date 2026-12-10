@@ -25,6 +25,12 @@ const THEME_PALETTES: { id: ThemeStyle; title: string; subtitle: string }[] = [
   { id: "amber", title: "Ámbar cálido", subtitle: "Obsidiana · acento dorado retro" },
   { id: "violet", title: "Violeta", subtitle: "Obsidiana · acento lavanda" },
   { id: "silver", title: "Plata mono", subtitle: "Obsidiana · acento titanio claro" },
+  { id: "crimson", title: "Carmesí", subtitle: "Obsidiana · acento rojo rubí" },
+  { id: "cyan", title: "Cian eléctrico", subtitle: "Obsidiana · acento neón cian" },
+  { id: "coral", title: "Coral fuego", subtitle: "Obsidiana · acento naranja coral" },
+  { id: "lime", title: "Lima ácida", subtitle: "Obsidiana · acento verde lima" },
+  { id: "indigo", title: "Índigo", subtitle: "Obsidiana · acento azul índigo" },
+  { id: "rosegold", title: "Oro rosa", subtitle: "Obsidiana · acento champán rosa" },
 ];
 
 const EQ_FREQS = ["31Hz", "62Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz"];
@@ -570,7 +576,7 @@ export function SettingsView() {
           </div>
           <div>
             <span className="muted-label">Versión</span>
-            <strong>v{updateInfo?.currentVersion ?? "1.0.4"}</strong>
+            <strong>v{updateInfo?.currentVersion ?? "1.0.5"}</strong>
           </div>
         </div>
 

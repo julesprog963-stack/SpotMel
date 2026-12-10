@@ -7,11 +7,13 @@ export function UpdateModal() {
   const { updateInfo, updateModalOpen, closeUpdateModal, showToast } =
     useSpotMelStore();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const openedAtRef = useRef<number>(0);
 
   useEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
     if (updateModalOpen && updateInfo && !dlg.open) {
+      openedAtRef.current = performance.now();
       dlg.showModal();
     } else if (!updateModalOpen && dlg.open) {
       dlg.close();
@@ -34,10 +36,8 @@ export function UpdateModal() {
       className="spotmel-dialog update-dialog"
       onCancel={(e) => {
         e.preventDefault();
+        if (performance.now() - openedAtRef.current < 450) return;
         closeUpdateModal(false);
-      }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) closeUpdateModal(false);
       }}
     >
       <div className="dialog-header">
@@ -82,19 +82,28 @@ export function UpdateModal() {
       </div>
 
       <div className="update-actions">
-        <button
-          type="button"
-          className="primary-btn update-download-btn"
-          onClick={() => void handleOpen(updateInfo.downloadUrl)}
-        >
-          <Download size={16} />
-          Descargar actualización
-        </button>
+        <div className="update-primary-row">
+          <button
+            type="button"
+            className="primary-btn update-download-btn"
+            onClick={() => void handleOpen(updateInfo.downloadUrl)}
+          >
+            <Download size={16} />
+            Descargar actualización
+          </button>
+          <button
+            type="button"
+            className="secondary-btn update-later-btn"
+            onClick={() => closeUpdateModal(false)}
+          >
+            Más tarde
+          </button>
+        </div>
 
         <div className="update-secondary-row">
           <button
             type="button"
-            className="secondary-btn"
+            className="ghost-btn"
             onClick={() => void handleOpen(updateInfo.releaseUrl)}
           >
             <ExternalLink size={14} />
@@ -106,13 +115,6 @@ export function UpdateModal() {
             onClick={() => closeUpdateModal(true)}
           >
             Omitir esta versión
-          </button>
-          <button
-            type="button"
-            className="ghost-btn"
-            onClick={() => closeUpdateModal(false)}
-          >
-            Más tarde
           </button>
         </div>
       </div>

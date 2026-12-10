@@ -42,6 +42,12 @@ const DRAWER_THEMES: { id: ThemeStyle; label: string }[] = [
   { id: "amber", label: "Ámbar" },
   { id: "violet", label: "Violeta" },
   { id: "silver", label: "Plata" },
+  { id: "crimson", label: "Carmesí" },
+  { id: "cyan", label: "Cian" },
+  { id: "coral", label: "Coral" },
+  { id: "lime", label: "Lima" },
+  { id: "indigo", label: "Índigo" },
+  { id: "rosegold", label: "Oro rosa" },
 ];
 
 export default function App() {
@@ -73,6 +79,7 @@ export default function App() {
     settings,
     themeStyle,
     networkOffline,
+    updateCheckedThisSession,
     checkForUpdates,
     showToast,
   } = useSpotMelStore();
@@ -84,12 +91,9 @@ export default function App() {
   }, [bootstrap]);
 
   useEffect(() => {
-    if (!initialized || networkOffline || settings?.offlineMode) return;
-    const timer = window.setTimeout(() => {
-      void checkForUpdates(false);
-    }, 3000);
-    return () => window.clearTimeout(timer);
-  }, [initialized, networkOffline, settings?.offlineMode, checkForUpdates]);
+    if (!initialized || networkOffline || settings?.offlineMode || updateCheckedThisSession) return;
+    void checkForUpdates(false);
+  }, [initialized, networkOffline, settings?.offlineMode, updateCheckedThisSession, checkForUpdates]);
 
   useEffect(() => {
     const unlisteners: (() => void)[] = [];

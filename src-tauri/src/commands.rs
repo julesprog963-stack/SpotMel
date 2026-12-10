@@ -116,7 +116,8 @@ pub async fn update_settings(
     }
     if let Some(style) = theme_style {
         let normalized = match style.as_str() {
-            "pink" | "emerald" | "amber" | "violet" | "silver" => style.as_str(),
+            "pink" | "emerald" | "amber" | "violet" | "silver" | "crimson" | "cyan" | "coral"
+            | "lime" | "indigo" | "rosegold" => style.as_str(),
             _ => "blue",
         };
         svc.db.set_setting("theme_style", normalized)?;

@@ -2688,7 +2688,21 @@
       width: 100%;
     }
 
-    .theme-choice-grid,
+    .theme-choice-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .theme-choice-card {
+      padding: 10px 11px;
+      gap: 10px;
+    }
+
+    .theme-swatch {
+      width: 28px;
+      height: 28px;
+    }
+
     .provider-toggle-cards {
       grid-template-columns: 1fr;
     }
@@ -3257,14 +3271,25 @@
   gap: 10px;
 }
 
+.update-primary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .update-download-btn {
-  width: 100%;
+  flex: 1 1 200px;
+  justify-content: center;
+}
+
+.update-later-btn {
+  flex: 0 0 auto;
   justify-content: center;
 }
 
 .update-secondary-row {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
 }
