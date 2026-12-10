@@ -6,15 +6,19 @@
 [![Plataformas](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#instalaci%C3%B3n)
 [![Descargar APK](https://img.shields.io/badge/Descargar-APK%20Android%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
 
+<p align="center">
+  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.5 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="310" />
+</p>
+
 ---
 
 ## Descarga rápida (Android)
 
 > **Versión Alfa endurecida (`v1.0.5`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
 
-1. Ve a [**Releases → Última versión (`v1.0.5`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest).
+1. Ve a [**Releases → Última versión (`v1.0.5`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
 2. Descarga el archivo **`SpotMel-v1.0.5-android-arm64.apk`**.
-3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita).
+3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ---
 
@@ -62,24 +66,24 @@
 ## Características principales
 
 ### Reproducción híbrida y modos visuales
-- **8 Reproductores MP3 Fotorrealistas + Modo Spotify Normal:** alterna al instante desde el botón **Estilo** o en **Ajustes** entre un reproductor moderno estilo Spotify (con color dinámico de portada) y 8 carcasas físicas interactivas:
-  - *SpotMel DMG* · *Cyber Glass* · *Walkman Obsidian* · *Studio Modern* · *Atomic // 98* · *Classic Silver* · *Tape Deck* · *Titanium Hi-Fi*
+- **8 Reproductores MP3 Fotorrealistas + Modo Spotify Normal:** alterna al instante desde el botón **Estilo** o en **Ajustes** entre un reproductor moderno estilo Spotify y 8 carcasas físicas interactivas con **botón físico `LIKE` de dos estados reales** (apagado en contorno y presionado con retroiluminación LED):
+  - *SpotMel DMG* · *Cyber Glass* · *Walkman Obsidian* · *Studio Modern* · *Atomic // 98* · *Classic Silver* · *Tape Deck 84* · *Titanium Hi-Fi*
+- **12 estilos de color nocturnos:** personaliza el acento de toda la app entre *Azul hielo*, *Rosa neón*, *Esmeralda*, *Ámbar cálido*, *Violeta*, *Plata mono*, *Carmesí*, *Cian eléctrico*, *Coral fuego*, *Lima ácida*, *Índigo* y *Oro rosa*.
 - **Rueda giratoria táctil de volumen:** gira el anillo central del MP3 para subir o bajar el volumen con indicador visual progresivo (`VOL XX%`).
-- **Scrubber fluido y botón Aleatorio directo:** adelanta o retrocede arrastrando la barra sin bloqueos, con interruptor rápido **Aleatorio ON / OFF** integrado.
-- **Gestos nativos y fondo difuminado:** desliza el mini-reproductor hacia arriba para abrir y arrastra hacia abajo para minimizar suavemente viendo tu app real difuminada detrás.
+- **Scrubber fluido y Aleatorio en 3 modos:** arrastra la barra sin tirones y alterna entre **Normal** (continúa exactamente en la siguiente pista de tu lista), **Aleatorio** (mezcla estrictamente dentro de la lista actual) y **Aleatorio + Recomendaciones** (`Recs`).
+- **Reanudación exacta y gestos nativos:** recuerda el segundo exacto donde dejaste la canción incluso al cerrar la app, desliza horizontalmente a 120 FPS para añadir canciones a la cola y arrastra para abrir/minimizar el reproductor con fondo difuminado de tu app.
 
 ### Metadata dual, Offline Local-First y sesión Spotify
-- **Inicio de sesión directo con Spotify y YouTube Music:** accede a tus *Me gusta*, playlists, artistas y recomendaciones sin configuración complicada.
+- **Sincronización bidireccional con Spotify y YouTube Music:** accede a tus playlists, artistas y recomendaciones, y sincroniza tus *Me gusta* en ambos sentidos con tu biblioteca de Spotify.
 - **Prioridad Local-First real:** cualquier canción ya descargada se reproduce de inmediato desde almacenamiento local sin esperar red, incluso estando en modo online.
 - **Modo Offline automático:** detecta pérdida de conexión y filtra instantáneamente a tus descargas y archivos locales disponibles.
 - **Descargas en segundo plano (`SpotMelDownloadService`):** escritura atómica (`.part` → pista final) registrada en SQLite con indicadores visuales claros en cada fila.
 
 ### Atmósferas Pixel Art y experiencia extra
-- **Paquetes de Atmósfera Pixel Art:** cambia entre *Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros*, con opción **Variado por pantalla** o escenario fijo e intensidad de luminancia (*Sutil*, *Normal*, *Intensa*).
-- **Cola en dos niveles + Historial + Drag & Drop:** reordena *Siguiente en la cola*, consulta tu historial y arrastra canciones directo a la cola o playlists.
-- **Letras sincronizadas, Ecualizador de 10 bandas y Jam:** soporte de letras LRC en tiempo real, transición suave entre pistas, ecualizador y sesiones compartidas por HTTP local autenticado con token por invitado en red Wi-Fi.
-- **Seguridad local en reposo:** credenciales de sesión cifradas localmente con **AES-256-GCM** y **Content Security Policy (CSP)** habilitada en el WebView.
-- **Notificaciones de actualización:** comprobación automática contra GitHub Releases con detalle de mejoras y bugs corregidos, descarga directa y botón manual en **Ajustes**.
+- **24 escenarios Pixel Art en 4 colecciones:** *Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros* (6 escenas únicas por tema), con opción **Variado por pantalla** o escenario fijo y **deslizador continuo de visibilidad del fondo (`0%–100%`)**.
+- **Cola en dos niveles + Historial + Drag & Drop:** reordena *Siguiente en la cola*, consulta tu historial y desliza canciones directo a la cola o playlists.
+- **Letras sincronizadas, Ecualizador de 10 bandas y Jam:** soporte de letras LRC en tiempo real, ecualizador de 10 bandas y sesiones compartidas por HTTP local autenticado con token por invitado en red Wi-Fi.
+- **Seguridad local en reposo y actualizaciones OTA:** credenciales cifradas localmente con **AES-256-GCM**, **Content Security Policy (CSP)** en WebView y aviso instantáneo de nuevas versiones al iniciar con descarga directa desde GitHub Releases.
 
 ---
 
@@ -129,6 +133,6 @@ pnpm tauri android build --target aarch64 --apk
 
 ---
 
-## Aviso
+## Aviso legal y naturaleza del proyecto
 
-SpotMel no incluye ni redistribuye contenido con derechos de autor ni almacena credenciales de usuario en servidores externos; funciona como cliente local interactuando directamente desde el dispositivo del usuario.
+SpotMel es un proyecto **open-source de carácter personal y educativo** construido con fines de estudio e interoperabilidad multiplataforma. **No aloja, redistribuye ni comercializa archivos protegidos por derechos de autor**, no incluye contenido multimedia integrado, no almacena credenciales en servidores externos y no elude sistemas DRM: funciona estrictamente como cliente local en el dispositivo del usuario conectándose directamente con flujos públicos y bibliotecas propias del usuario.
