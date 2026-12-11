@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b13">
+  <meta name="description" content="SpotMel is an Android music player with eight retro skins, synced lyrics, and offline playback. Download the official APK.">
+  <title>SpotMel · Retro MP3 player for Android</title>
+  <link rel="canonical" href="https://julesprog963-stack.github.io/SpotMel/en/">
+  <link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/">
+  <link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/">
+  <link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/">
+  <link rel="icon" href="../assets/logo.png" type="image/png">
+  <link rel="preload" href="../assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../site.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="play-icon" viewBox="0 0 24 24"><path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="pause-icon" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3"/></symbol>
+    <symbol id="left-icon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="right-icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="external-icon" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+    <symbol id="star-icon" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.9L6.6 20l1-6L3.2 9.4l6.1-.9z" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+  <a class="skip" href="#contenido">Skip to content</a>
+  <header class="container header" id="inicio">
+    <a class="brand" href="#inicio"><img src="../assets/logo.png" width="32" height="32" alt=""><span>SpotMel</span></a>
+    <nav aria-label="Main navigation">
+      <a href="#atmosferas">Backgrounds</a>
+      <a href="#reproductores">Player skins</a>
+      <a href="#demo">Demo</a>
+      <a href="#instalar">Install</a>
+      <a href="https://github.com/julesprog963-stack/SpotMel">GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+      <a class="language-switch" href="../" lang="es" hreflang="es" aria-label="Leer en español">ES</a>
+    </nav>
+  </header>
+  <main id="contenido">
+    <section class="hero" aria-labelledby="portada">
+      <div class="container hero-layout">
+        <div class="hero-copy">
+          <h1 id="portada">SpotMel<span>Music player for Android</span></h1>
+          <p class="intro">Switch player skins while a song is playing. Pick a pixel-art background and play downloaded tracks in airplane mode.</p>
+          <div class="actions">
+            <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Download APK</a>
+            <a class="button button-outline" href="#demo"><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg> Watch demo</a>
+          </div>
+          <p class="release" id="release-info">Latest release on GitHub</p>
+        </div>
+        <figure class="player-panel" aria-label="Interactive SpotMel player">
+          <div class="player-display">
+            <div class="player-device">
+              <img id="player-photo" src="../assets/skins/atomic.webp" alt="Atomic // 98 player skin">
+              <div class="player-lcd">
+                <span class="lcd-state" id="audio-state">Paused</span>
+                <strong>SpotMel Pulse</strong>
+                <span class="lcd-note">Audio preview</span>
+                <progress id="audio-progress" value="0" max="16" aria-label="Preview playback progress"></progress>
+              </div>
+              <button class="wheel-play" type="button" aria-label="Play audio preview" hidden>
+                <svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg>
+              </button>
+            </div>
+          </div>
+          <figcaption class="player-caption">
+            <div class="player-label" role="status"><span id="skin-count">01 / 08</span><span id="skin-name">Atomic // 98</span></div>
+            <div class="carousel-controls" hidden>
+              <button type="button" data-direction="-1" aria-label="Previous skin"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg></button>
+              <button type="button" data-direction="1" aria-label="Next skin"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
+            </div>
+          </figcaption>
+          <audio id="player-audio" src="../assets/preview.mp3" preload="none"></audio>
+        </figure>
+      </div>
+    </section>
+
+    <section class="atmospheres" id="atmosferas" aria-labelledby="atmos-title">
+      <div class="container">
+        <div class="section-heading">
+          <h2 id="atmos-title">Pixel-art backgrounds</h2>
+          <p>SpotMel comes with 24 backgrounds. Stick with one or set it to change as you move between Home, Search, and Library.</p>
+        </div>
+        <div class="atmos-layout">
+          <figure class="scene">
+            <img id="scene-photo" src="../assets/rain.webp" width="768" height="1376" alt="A streetlamp lights an empty street in the rain" loading="lazy">
+            <figcaption id="scene-name" role="status">Rainy street</figcaption>
+          </figure>
+          <div class="atmos-rail">
+            <div class="scene-options" hidden aria-label="SpotMel backgrounds">
+              <button type="button" data-scene="rain" aria-pressed="true"><img src="../assets/rain.webp" alt="" loading="lazy"><span>Rainy night</span></button>
+              <button type="button" data-scene="plaza" aria-pressed="false"><img src="../assets/plaza.webp" alt="" loading="lazy"><span>Folk scenes</span></button>
+              <button type="button" data-scene="beach_boardwalk" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt="" loading="lazy"><span>By the coast</span></button>
+              <button type="button" data-scene="club_arcade" aria-pressed="false"><img src="../assets/club_arcade.webp" alt="" loading="lazy"><span>Nightlife</span></button>
+            </div>
+            <figure class="app-detail">
+              <img src="../assets/atmosphere-night.webp" width="540" height="1170" alt="SpotMel backgrounds menu showing all four collections" loading="lazy">
+              <figcaption>In the app, open <strong>Atmospheres</strong> to adjust the background or pick a collection.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="container hardware" id="reproductores" aria-labelledby="carcasas-title">
+      <div class="hardware-copy">
+        <h2 id="carcasas-title">Eight skins and a volume wheel</h2>
+        <p>Try the translucent Atomic, the dark Walkman, or the Tape Deck. In SpotMel, tap <strong>Style</strong> to switch skins, then turn the wheel to adjust the volume.</p>
+        <ul class="skin-strip" aria-label="Available player skins">
+          <li><button type="button" class="skin-thumb" data-skin="atomic" aria-label="Atomic // 98" aria-pressed="true" disabled><img src="../assets/skins/atomic.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="walkman" aria-label="Walkman Obsidian" aria-pressed="false" disabled><img src="../assets/skins/walkman.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="cassette" aria-label="Tape Deck 84" aria-pressed="false" disabled><img src="../assets/skins/cassette.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="classic" aria-label="Classic Silver" aria-pressed="false" disabled><img src="../assets/skins/classic.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="cyber" aria-label="Cyber Glass" aria-pressed="false" disabled><img src="../assets/skins/cyber.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="minimal" aria-label="Studio Modern" aria-pressed="false" disabled><img src="../assets/skins/minimal.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="titanium" aria-label="Titanium Hi-Fi" aria-pressed="false" disabled><img src="../assets/skins/titanium.webp" alt="" loading="lazy"></button></li>
+          <li><button type="button" class="skin-thumb" data-skin="dmg" aria-label="SpotMel DMG" aria-pressed="false" disabled><img src="../assets/skins/dmg.webp" alt="" loading="lazy"></button></li>
+        </ul>
+      </div>
+      <figure class="gallery-preview" aria-label="Selected player skin">
+        <div class="gallery-display">
+          <img id="gallery-photo" src="../assets/skins/atomic.webp" alt="Atomic // 98 player skin" loading="lazy">
+        </div>
+        <figcaption class="player-caption">
+          <div class="player-label" role="status"><span id="gallery-count">01 / 08</span><span id="gallery-name">Atomic // 98</span></div>
+          <div class="carousel-controls" hidden>
+            <button type="button" data-direction="-1" aria-label="Previous skin in the gallery"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg></button>
+            <button type="button" data-direction="1" aria-label="Next skin in the gallery"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
+          </div>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section class="container demo" id="demo" aria-labelledby="demo-title">
+      <div>
+        <h2 id="demo-title">Playback in airplane mode</h2>
+        <p>At 0:10 the phone is already offline. Tap a downloaded track and its title appears in the mini player as it starts playing. The demo also shows skin switching and synced lyrics.</p>
+        <p class="video-meta">32 sec · English audio · Spanish subtitles available</p>
+      <figure class="hardware-screens" aria-label="App screenshots">
+        <img src="../assets/home.webp" width="540" height="1170" alt="SpotMel library with playlists and the mini player" loading="lazy">
+        <img src="../assets/mp3-atomic.webp" width="472" height="1024" alt="Translucent Atomic skin with the player open" loading="lazy">
+        <figcaption>Library and Atomic // 98 player</figcaption>
+      </figure>
+      </div>
+      <video controls playsinline preload="none" poster="../assets/demo-poster.webp" width="540" height="960" aria-label="SpotMel demo">
+        <source src="../assets/spotmel-showcase.mp4" type="video/mp4">
+        <track src="../assets/demo-es.vtt" kind="subtitles" srclang="es" label="Español">
+        <a href="../assets/spotmel-showcase.mp4">Open the SpotMel video</a>
+      </video>
+    </section>
+
+    <section class="container install" id="instalar" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Install on Android</h2>
+        <p>The APK on this page is for Android devices with a 64-bit ARM processor.</p>
+        <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Download APK</a>
+      </div>
+      <div class="install-steps">
+        <ol>
+          <li>Download the APK from GitHub and open it on your phone.</li>
+          <li>If Android prompts you, allow installs from the browser or file manager you used.</li>
+          <li>Tap <strong>Install</strong> and open SpotMel.</li>
+        </ol>
+        <a data-latest-release href="https://github.com/julesprog963-stack/SpotMel/releases/latest">View release on GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <a class="brand" href="#inicio"><img src="../assets/logo.png" width="32" height="32" alt=""><span>SpotMel</span></a>
+    <a class="star-link" href="https://github.com/julesprog963-stack/SpotMel"><svg class="icon" aria-hidden="true"><use href="#star-icon"/></svg> Like SpotMel? Give it a star on GitHub.</a>
+  </footer>
+</body>
+</html>
