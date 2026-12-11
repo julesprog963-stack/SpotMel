@@ -214,6 +214,9 @@ export function friendlyError(raw: unknown, fallback = "Ocurrió un problema. In
   if (low.includes("401") || low.includes("caducada") || low.includes("expiró")) {
     return "Tu sesión expiró. Vuelve a iniciar sesión desde Configuración.";
   }
+  if (low.includes("age_restricted") || low.includes("restricción de edad")) {
+    return "Esta canción tiene restricción de edad (+18) en YouTube. Prueba otra fuente desde Opciones de audio.";
+  }
   if (low.includes("no está descargada") || low.includes("offline")) {
     return "Esta canción no está descargada para escuchar sin conexión.";
   }

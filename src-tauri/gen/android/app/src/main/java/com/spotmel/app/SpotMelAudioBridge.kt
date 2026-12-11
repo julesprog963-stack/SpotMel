@@ -102,6 +102,9 @@ object SpotMelAudioBridge {
     external fun nativeInit()
 
     @JvmStatic
+    external fun nativeSetForeground(foreground: Boolean)
+
+    @JvmStatic
     external fun nativeOnAudioEvent(kind: String, numValue: Long, textValue: String)
 
     @JvmStatic
@@ -146,6 +149,11 @@ object SpotMelAudioBridge {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         ctx.startActivity(intent)
+    }
+
+    @JvmStatic
+    fun setForeground(foreground: Boolean) {
+        runCatching { nativeSetForeground(foreground) }
     }
 
     @JvmStatic

@@ -136,6 +136,7 @@ interface SpotMelStore {
   setPlayerState: (snap: PlayerStateSnapshot) => void;
   setPositionMs: (pos: number) => void;
   setDownloads: (entries: DownloadEntry[]) => void;
+  upsertDownloadEntries: (entries: DownloadEntry[]) => void;
 
   navigate: (view: RouteView) => void;
   goBack: () => void;
@@ -188,7 +189,14 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const APP_VERSION = "1.0.6";
+const APP_VERSION = "1.0.7";
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return await Promise.race([
+    promise,
+    new Promise<T>((resolve) => window.setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
 
 function parseSemverTuple(raw: string): [number, number, number] | null {
   const clean = raw.trim().replace(/^[vV]/, "").split(/[-+]/)[0] ?? "";
@@ -390,43 +398,44 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
 
   bootstrap: async () => {
     try {
-      const settingsPromise = api.getSettings();
-      void settingsPromise
-        .then((s) => {
-          if (!s.offlineMode) {
-            void get().checkForUpdates(false);
-          }
-        })
-        .catch(() => {
-          // ignore
-        });
+      const settingsPromise = withTimeout<AppSettings | null>(
+        api.getSettings().catch(() => null),
+        3500,
+        null,
+      );
+      const playerPromise = withTimeout<PlayerStateSnapshot | null>(
+        api.getPlayerState().catch(() => null),
+        3500,
+        null,
+      );
 
-      const [diagnostics, settings, player, downloads, syncedCollections, localTracks, recentSearches] =
-        await Promise.all([
-          api.checkEnvironment(),
-          settingsPromise,
-          api.getPlayerState(),
-          api.listDownloads(),
-          api.listSyncedCollections(),
-          api.listLocalFiles(),
-          api.listRecentSearches(),
-        ]);
-      const syncedStyle: ThemeStyle = parseTheme(settings.themeStyle);
+      const [settings, player] = await Promise.all([settingsPromise, playerPromise]);
+      const syncedStyle: ThemeStyle = parseTheme(settings?.themeStyle ?? initialTheme);
       applyThemeDom(syncedStyle);
-      const cachedUpdate = !settings.offlineMode ? readCachedPendingUpdate() : null;
+      const cachedUpdate = settings && !settings.offlineMode ? readCachedPendingUpdate() : null;
+
       set({
         initialized: true,
-        diagnostics,
-        settings,
-        player,
-        downloads,
-        syncedCollections,
-        localTracks,
-        recentSearches,
+        ...(settings ? { settings } : {}),
+        ...(player ? { player } : {}),
         themeStyle: syncedStyle,
         ...(cachedUpdate ? { updateInfo: cachedUpdate, updateModalOpen: true } : {}),
       });
-      await Promise.all([get().refreshHome(), get().refreshLibrary()]);
+
+      if (settings && !settings.offlineMode) {
+        void get().checkForUpdates(false);
+      }
+
+      // Hydrate heavier collections & local indexes after UI mounts so boot never freezes on splash
+      void Promise.allSettled([
+        api.checkEnvironment().then((diagnostics) => set({ diagnostics })),
+        api.listDownloads().then((downloads) => set({ downloads })),
+        api.listSyncedCollections().then((syncedCollections) => set({ syncedCollections })),
+        api.listLocalFiles().then((localTracks) => set({ localTracks })),
+        api.listRecentSearches().then((recentSearches) => set({ recentSearches })),
+        get().refreshHome(),
+        get().refreshLibrary(),
+      ]);
     } catch (e) {
       get().showToast(`Error inicializando SpotMel: ${String(e)}`);
       set({ initialized: true });
@@ -505,6 +514,16 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   setPositionMs: (positionMs) =>
     set((s) => (s.player ? { player: { ...s.player, positionMs } } : s)),
   setDownloads: (downloads) => set({ downloads }),
+  upsertDownloadEntries: (entries) => {
+    if (entries.length === 0) return;
+    set((s) => {
+      const map = new Map(s.downloads.map((d) => [d.trackKey, d]));
+      for (const e of entries) {
+        map.set(e.trackKey, e);
+      }
+      return { downloads: Array.from(map.values()) };
+    });
+  },
 
   navigate: (view) => {
     const { history, historyIndex } = get();

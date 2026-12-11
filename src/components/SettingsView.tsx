@@ -576,7 +576,7 @@ export function SettingsView() {
           </div>
           <div>
             <span className="muted-label">Versión</span>
-            <strong>v{updateInfo?.currentVersion ?? "1.0.6"}</strong>
+            <strong>v{updateInfo?.currentVersion ?? "1.0.7"}</strong>
           </div>
         </div>
 

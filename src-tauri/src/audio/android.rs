@@ -2,6 +2,7 @@ use crate::audio::AudioEvent;
 use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jlong};
 use jni::{JNIEnv, JavaVM};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex as StdMutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
@@ -17,6 +18,11 @@ static APP_HANDLE: StdMutex<Option<AppHandle>> = StdMutex::new(None);
 static PENDING_OAUTH_CODE: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_OAUTH_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_SP_DC: StdMutex<Option<String>> = StdMutex::new(None);
+static WEBVIEW_FOREGROUND: AtomicBool = AtomicBool::new(true);
+
+pub fn is_foreground() -> bool {
+    WEBVIEW_FOREGROUND.load(Ordering::Relaxed)
+}
 
 pub fn register_event_sender(tx: mpsc::UnboundedSender<AudioEvent>) {
     if let Ok(mut guard) = EVENT_TX.lock() {
@@ -87,6 +93,15 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeInit(
         vm,
         bridge_class: global,
     });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeSetForeground(
+    _env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    foreground: jboolean,
+) {
+    WEBVIEW_FOREGROUND.store(foreground != 0, Ordering::Relaxed);
 }
 
 #[no_mangle]

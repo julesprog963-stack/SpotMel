@@ -1005,7 +1005,13 @@ impl PlayerCoordinator {
                 if should_prefetch {
                     self.prefetch_upcoming().await;
                 }
-                let _ = self.app.emit("player-position", pos);
+                #[cfg(target_os = "android")]
+                let should_emit_pos = crate::audio::android::is_foreground();
+                #[cfg(not(target_os = "android"))]
+                let should_emit_pos = true;
+                if should_emit_pos {
+                    let _ = self.app.emit("player-position", pos);
+                }
             }
             AudioEvent::DurationMs(dur) => {
                 let mut st = self.inner.lock().await;
@@ -1340,25 +1346,67 @@ impl PlayerCoordinator {
                 e
             }
         })?;
-        let (stream_url, _) = self
+
+        let primary_vid = cand.video_id.clone();
+        match self
             .resolver
-            .extract_stream_url(&cand.video_id, &settings.audio_quality)
+            .extract_stream_url(&primary_vid, &settings.audio_quality)
             .await
-            .map_err(|e| {
-                let lower = e.to_lowercase();
+        {
+            Ok((stream_url, _)) => return Ok((stream_url, Some(cand))),
+            Err(first_err) => {
+                let lower = first_err.to_lowercase();
                 if lower.contains("unable to resolve host")
                     || lower.contains("no address associated")
                     || lower.contains("network")
                 {
-                    format!(
+                    return Err(format!(
                         "Sin conexión a internet. '{}' no está descargada para uso offline.",
                         track.title
-                    )
-                } else {
-                    e
+                    ));
                 }
-            })?;
-        Ok((stream_url, Some(cand)))
+
+                // Primary video was unusable (e.g. age-restricted / geo / no stream):
+                // try alternative public audio/lyric sources automatically.
+                let mut last_err = first_err;
+                if let Ok(alts) = self.resolver.search_candidates(track).await {
+                    let mut tried = 0usize;
+                    for alt in alts {
+                        if alt.video_id == primary_vid {
+                            continue;
+                        }
+                        tried += 1;
+                        if tried > 5 {
+                            break;
+                        }
+                        match self
+                            .resolver
+                            .extract_stream_url(&alt.video_id, &settings.audio_quality)
+                            .await
+                        {
+                            Ok((stream_url, _)) => {
+                                return Ok((stream_url, Some(alt)));
+                            }
+                            Err(e) => {
+                                last_err = e;
+                            }
+                        }
+                    }
+                }
+                let l_err = last_err.to_lowercase();
+                if l_err.contains("age")
+                    || l_err.contains("edad")
+                    || l_err.contains("18")
+                    || l_err.contains("inappropriate")
+                {
+                    return Err(
+                        "AGE_RESTRICTED: Esta canción tiene restricción de edad (+18) en YouTube."
+                            .to_string(),
+                    );
+                }
+                Err(last_err)
+            }
+        }
     }
 
     fn build_context_from_current(

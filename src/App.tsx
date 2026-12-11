@@ -57,6 +57,8 @@ export default function App() {
     setPlayerState,
     setPositionMs,
     setDownloads,
+    upsertDownloadEntries,
+    refreshDownloads,
     refreshLibrary,
     refreshHome,
     setNetworkOffline,
@@ -87,6 +89,14 @@ export default function App() {
   const currentView = history[historyIndex];
 
   useEffect(() => {
+    if (typeof document !== "undefined" && typeof navigator !== "undefined") {
+      const nav = navigator as Navigator & { deviceMemory?: number };
+      const lowMem = typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4;
+      const lowCpu = typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 4;
+      if (lowMem || lowCpu) {
+        document.documentElement.dataset.lowSpec = "true";
+      }
+    }
     void bootstrap();
   }, [bootstrap]);
 
@@ -97,6 +107,16 @@ export default function App() {
 
   useEffect(() => {
     const unlisteners: (() => void)[] = [];
+    const pendingItems = new Map<string, DownloadEntry>();
+    let flushTimer: number | null = null;
+    const flushItems = () => {
+      flushTimer = null;
+      if (pendingItems.size === 0) return;
+      const batch = Array.from(pendingItems.values());
+      pendingItems.clear();
+      upsertDownloadEntries(batch);
+    };
+
     void Promise.all([
       listen<PlayerStateSnapshot>("player-state", (e) => {
         setPlayerState(e.payload);
@@ -108,7 +128,19 @@ export default function App() {
         setPositionMs(e.payload);
       }),
       listen<DownloadEntry[]>("downloads-updated", (e) => {
+        pendingItems.clear();
+        if (flushTimer !== null) {
+          window.clearTimeout(flushTimer);
+          flushTimer = null;
+        }
         setDownloads(e.payload);
+      }),
+      listen<DownloadEntry>("download-item-updated", (e) => {
+        if (!e.payload) return;
+        pendingItems.set(e.payload.trackKey, e.payload);
+        if (flushTimer === null) {
+          flushTimer = window.setTimeout(flushItems, 400);
+        }
       }),
       listen<string>("download-error", (e) => {
         if (e.payload) {
@@ -194,9 +226,10 @@ export default function App() {
       unlisteners.push(...fns);
     });
     return () => {
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [setPlayerState, setPositionMs, setDownloads, refreshLibrary, showToast]);
+  }, [setPlayerState, setPositionMs, setDownloads, upsertDownloadEntries, refreshLibrary, showToast]);
 
   useEffect(() => {
     const handleOffline = () => {
@@ -228,6 +261,7 @@ export default function App() {
       }
       document.documentElement.dataset.resumed = String(Date.now());
       void api.getPlayerState().then(setPlayerState).catch(() => {});
+      void refreshDownloads().catch(() => {});
     };
     window.addEventListener("pagehide", onHidden);
     document.addEventListener("visibilitychange", onVisible);
@@ -237,7 +271,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("spotmel-resume", onVisible);
     };
-  }, [setPlayerState]);
+  }, [setPlayerState, refreshDownloads]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

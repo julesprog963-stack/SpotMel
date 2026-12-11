@@ -1453,12 +1453,29 @@ h3,
     text-overflow: ellipsis;
   }
 
-  /* Spotify-style clean Swipe-to-Queue (opaque sliding row + crisp left reveal) */
+  /* Clean Swipe-to-Queue (opaque sliding row + crisp left reveal) */
   .track-row-wrap {
     position: relative;
     overflow: hidden;
     border-radius: 10px;
     animation: hwRowEnter 200ms var(--ease-hw) both;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 62px;
+  }
+
+  .track-row-wrap[data-bulk="true"] {
+    animation: none;
+  }
+
+  html[data-low-spec="true"] .pixel-ambient-rain,
+  html[data-low-spec="true"] .pixel-ambient-mist {
+    animation: none !important;
+    display: none;
+  }
+
+  html[data-low-spec="true"] .hw-overlay {
+    backdrop-filter: blur(5px) !important;
+    -webkit-backdrop-filter: blur(5px) !important;
   }
 
   .swipe-queue-hint {

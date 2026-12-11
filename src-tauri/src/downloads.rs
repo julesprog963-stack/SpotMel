@@ -3,18 +3,19 @@ use crate::models::{ArtistRef, DownloadEntry, MetadataProviderId, Track};
 use crate::resolver::AudioResolver;
 use futures_util::StreamExt;
 use reqwest::{Client, StatusCode};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, Notify};
 
 const CHUNK_SIZE: u64 = 1024 * 1024; // 1 MB HTTP Range chunks
 const DL_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+const WORKER_COUNT: usize = 2;
 
 #[derive(Default)]
 struct BatchProgress {
@@ -26,14 +27,27 @@ struct BatchProgress {
 }
 
 #[derive(Clone)]
+struct QueueJob {
+    app: AppHandle,
+    track: Track,
+    entry: DownloadEntry,
+    download_dir: PathBuf,
+    safe_name: String,
+    notify_errors: bool,
+}
+
+#[derive(Clone)]
 pub struct DownloadManager {
     db: Database,
     resolver: AudioResolver,
     dl_http: Client,
-    semaphore: Arc<Semaphore>,
     active_keys: Arc<Mutex<HashSet<String>>>,
+    queue: Arc<Mutex<VecDeque<QueueJob>>>,
+    queue_notify: Arc<Notify>,
+    workers_started: Arc<AtomicBool>,
     batch: Arc<Mutex<BatchProgress>>,
     last_emit_ms: Arc<AtomicI64>,
+    last_item_emit_ms: Arc<AtomicI64>,
     last_notif_ms: Arc<AtomicI64>,
 }
 
@@ -48,18 +62,108 @@ impl DownloadManager {
             db,
             resolver,
             dl_http,
-            semaphore: Arc::new(Semaphore::new(2)),
             active_keys: Arc::new(Mutex::new(HashSet::new())),
+            queue: Arc::new(Mutex::new(VecDeque::new())),
+            queue_notify: Arc::new(Notify::new()),
+            workers_started: Arc::new(AtomicBool::new(false)),
             batch: Arc::new(Mutex::new(BatchProgress::default())),
             last_emit_ms: Arc::new(AtomicI64::new(0)),
+            last_item_emit_ms: Arc::new(AtomicI64::new(0)),
             last_notif_ms: Arc::new(AtomicI64::new(0)),
         }
     }
 
-    async fn rollback_queued_slot(&self, track_key: &str) {
-        self.active_keys.lock().await.remove(track_key);
-        let mut b = self.batch.lock().await;
-        b.total = b.total.saturating_sub(1);
+    fn ensure_workers_started(&self) {
+        if self.workers_started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        for _ in 0..WORKER_COUNT {
+            let mgr = self.clone();
+            tokio::spawn(async move {
+                mgr.worker_loop().await;
+            });
+        }
+    }
+
+    async fn worker_loop(&self) {
+        loop {
+            let next_job = {
+                let mut q = self.queue.lock().await;
+                q.pop_front()
+            };
+            let Some(mut job) = next_job else {
+                self.queue_notify.notified().await;
+                continue;
+            };
+
+            let track_key = job.entry.track_key.clone();
+            {
+                let mut b = self.batch.lock().await;
+                b.current_title = job.track.title.clone();
+                b.current_track_progress = 0.02;
+            }
+            self.push_android_notification(true).await;
+
+            let mut res = self
+                .execute_download(
+                    &job.app,
+                    &job.track,
+                    &mut job.entry,
+                    &job.download_dir,
+                    &job.safe_name,
+                )
+                .await;
+            if res.is_err() {
+                let err_low = res.as_ref().err().map(|e| e.to_lowercase()).unwrap_or_default();
+                let non_transient = err_low.contains("age")
+                    || err_low.contains("edad")
+                    || err_low.contains("18")
+                    || err_low.contains("inappropriate");
+                if !non_transient {
+                    tokio::time::sleep(Duration::from_millis(1200)).await;
+                    res = self
+                        .execute_download(
+                            &job.app,
+                            &job.track,
+                            &mut job.entry,
+                            &job.download_dir,
+                            &job.safe_name,
+                        )
+                        .await;
+                }
+            }
+
+            if let Err(err) = res {
+                job.entry.status = "failed".to_string();
+                let _ = self.db.upsert_download(&job.entry);
+                self.emit_item(&job.app, &job.entry, true);
+                {
+                    let mut b = self.batch.lock().await;
+                    b.failed += 1;
+                    b.current_track_progress = 0.0;
+                }
+                if job.notify_errors {
+                    let _ = job.app.emit(
+                        "download-error",
+                        format!("No se pudo descargar \"{}\": {err}", job.track.title),
+                    );
+                }
+            } else {
+                let mut b = self.batch.lock().await;
+                b.completed += 1;
+                b.current_track_progress = 0.0;
+            }
+
+            let remaining_active = {
+                let mut active = self.active_keys.lock().await;
+                active.remove(&track_key);
+                active.len()
+            };
+            if remaining_active == 0 {
+                self.emit_downloads(&job.app, true);
+            }
+            self.push_android_notification(remaining_active == 0).await;
+        }
     }
 
     async fn push_android_notification(&self, force: bool) {
@@ -67,7 +171,7 @@ impl DownloadManager {
         {
             let now = unix_now_ms() as i64;
             let prev = self.last_notif_ms.load(Ordering::Relaxed);
-            if !force && now - prev < 850 {
+            if !force && now - prev < 950 {
                 return;
             }
             self.last_notif_ms.store(now, Ordering::Relaxed);
@@ -131,144 +235,164 @@ impl DownloadManager {
         }
     }
 
+    fn should_emit_ui(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            crate::audio::android::is_foreground()
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            true
+        }
+    }
+
     fn emit_downloads(&self, app: &AppHandle, force: bool) {
+        if !self.should_emit_ui() {
+            return;
+        }
         let now = unix_now_ms() as i64;
         let prev = self.last_emit_ms.load(Ordering::Relaxed);
-        if !force && now - prev < 750 {
+        if !force && now - prev < 1800 {
             return;
         }
         self.last_emit_ms.store(now, Ordering::Relaxed);
         let _ = app.emit("downloads-updated", self.db.list_downloads());
     }
 
+    fn emit_item(&self, app: &AppHandle, entry: &DownloadEntry, force: bool) {
+        if !self.should_emit_ui() {
+            return;
+        }
+        let now = unix_now_ms() as i64;
+        let prev = self.last_item_emit_ms.load(Ordering::Relaxed);
+        if !force && now - prev < 450 {
+            return;
+        }
+        self.last_item_emit_ms.store(now, Ordering::Relaxed);
+        let _ = app.emit("download-item-updated", entry);
+    }
+
     pub async fn enqueue_track(&self, app: AppHandle, track: Track) -> Result<(), String> {
-        let res = self.enqueue_internal(app, track, true, true).await;
-        self.push_android_notification(true).await;
-        res
+        self.enqueue_many_internal(app, vec![track], true).await
     }
 
     pub async fn enqueue_many(&self, app: AppHandle, tracks: Vec<Track>) {
         let is_bulk = tracks.len() > 2;
-        for track in tracks {
-            let _ = self.enqueue_internal(app.clone(), track, false, !is_bulk).await;
-        }
-        self.emit_downloads(&app, true);
-        self.push_android_notification(true).await;
+        let _ = self.enqueue_many_internal(app, tracks, !is_bulk).await;
     }
 
-    async fn enqueue_internal(
+    async fn enqueue_many_internal(
         &self,
         app: AppHandle,
-        track: Track,
-        emit_now: bool,
+        tracks: Vec<Track>,
         notify_errors: bool,
     ) -> Result<(), String> {
-        let track_key = track.key();
-        if self.db.get_completed_download_path(&track_key).is_some() {
+        if tracks.is_empty() {
             return Ok(());
         }
-        {
-            let mut active = self.active_keys.lock().await;
-            if !active.insert(track_key.clone()) {
-                return Ok(());
-            }
-        }
-        {
-            let mut b = self.batch.lock().await;
-            b.total += 1;
-            if b.current_title.is_empty() {
-                b.current_title = track.title.clone();
-            }
-        }
+        self.ensure_workers_started();
 
         let settings = self.db.load_app_settings();
         let download_dir = PathBuf::from(&settings.download_dir);
-        if let Err(e) = std::fs::create_dir_all(&download_dir) {
-            self.rollback_queued_slot(&track_key).await;
-            return Err(format!("No se pudo crear carpeta de descargas: {e}"));
-        }
-        let safe_name = sanitize_filename(&format!(
-            "{} - {} [{}]",
-            track.primary_artist(),
-            track.title,
-            track.id
-        ));
+        std::fs::create_dir_all(&download_dir)
+            .map_err(|e| format!("No se pudo crear carpeta de descargas: {e}"))?;
 
-        let mut entry = DownloadEntry {
-            track_key: track_key.clone(),
-            provider: track.provider,
-            track_id: track.id.clone(),
-            title: track.title.clone(),
-            artist: track.artists_display(),
-            album: track.album.as_ref().map(|a| a.name.clone()),
-            cover_url: track.cover_url.clone(),
-            duration_ms: track.duration_ms,
-            file_path: download_dir
-                .join(format!("{safe_name}.m4a"))
-                .to_string_lossy()
-                .to_string(),
-            format: "m4a".to_string(),
-            file_size: 0,
-            status: "waiting".to_string(),
-            progress: 0.0,
-            created_at: unix_now(),
+        let now = unix_now();
+        let mut candidate_entries = Vec::with_capacity(tracks.len());
+        let mut candidate_tracks = Vec::with_capacity(tracks.len());
+
+        {
+            let mut active = self.active_keys.lock().await;
+            for track in tracks {
+                let key = track.key();
+                if !active.insert(key.clone()) {
+                    continue;
+                }
+                let safe_name = sanitize_filename(&format!(
+                    "{} - {} [{}]",
+                    track.primary_artist(),
+                    track.title,
+                    track.id
+                ));
+                let entry = DownloadEntry {
+                    track_key: key,
+                    provider: track.provider,
+                    track_id: track.id.clone(),
+                    title: track.title.clone(),
+                    artist: track.artists_display(),
+                    album: track.album.as_ref().map(|a| a.name.clone()),
+                    cover_url: track.cover_url.clone(),
+                    duration_ms: track.duration_ms,
+                    file_path: download_dir
+                        .join(format!("{safe_name}.m4a"))
+                        .to_string_lossy()
+                        .to_string(),
+                    format: "m4a".to_string(),
+                    file_size: 0,
+                    status: "waiting".to_string(),
+                    progress: 0.0,
+                    created_at: now,
+                };
+                candidate_entries.push(entry);
+                candidate_tracks.push((track, safe_name));
+            }
+        }
+
+        if candidate_entries.is_empty() {
+            return Ok(());
+        }
+
+        let accepted = match self.db.enqueue_downloads_batch(&candidate_entries) {
+            Ok(acc) => acc,
+            Err(e) => {
+                let mut active = self.active_keys.lock().await;
+                for ent in &candidate_entries {
+                    active.remove(&ent.track_key);
+                }
+                return Err(e);
+            }
         };
-        if let Err(err) = self.db.upsert_download(&entry) {
-            self.rollback_queued_slot(&track_key).await;
-            return Err(err);
-        }
-        if emit_now {
-            self.emit_downloads(&app, true);
-        }
 
-        let mgr = self.clone();
-        tokio::spawn(async move {
-            let _permit = mgr.semaphore.acquire().await;
-            {
-                let mut b = mgr.batch.lock().await;
-                b.current_title = track.title.clone();
-                b.current_track_progress = 0.02;
-            }
-            mgr.push_android_notification(true).await;
-
-            let mut res = mgr
-                .execute_download(&app, &track, &mut entry, &download_dir, &safe_name)
-                .await;
-            // Retry once on transient network/background hiccups
-            if res.is_err() {
-                tokio::time::sleep(Duration::from_millis(1400)).await;
-                res = mgr
-                    .execute_download(&app, &track, &mut entry, &download_dir, &safe_name)
-                    .await;
-            }
-
-            if let Err(err) = res {
-                entry.status = "failed".to_string();
-                let _ = mgr.db.upsert_download(&entry);
-                mgr.emit_downloads(&app, false);
-                {
-                    let mut b = mgr.batch.lock().await;
-                    b.failed += 1;
-                    b.current_track_progress = 0.0;
+        let accepted_set: HashSet<String> = accepted.iter().map(|e| e.track_key.clone()).collect();
+        let mut jobs = Vec::with_capacity(accepted.len());
+        {
+            let mut active = self.active_keys.lock().await;
+            for (ent, (track, safe_name)) in candidate_entries.into_iter().zip(candidate_tracks) {
+                if accepted_set.contains(&ent.track_key) {
+                    jobs.push(QueueJob {
+                        app: app.clone(),
+                        track,
+                        entry: ent,
+                        download_dir: download_dir.clone(),
+                        safe_name,
+                        notify_errors,
+                    });
+                } else {
+                    active.remove(&ent.track_key);
                 }
-                if notify_errors {
-                    let _ = app.emit(
-                        "download-error",
-                        format!("No se pudo descargar \"{}\": {err}", track.title),
-                    );
-                }
-            } else {
-                let mut b = mgr.batch.lock().await;
-                b.completed += 1;
-                b.current_track_progress = 0.0;
             }
-            {
-                let mut active = mgr.active_keys.lock().await;
-                active.remove(&track_key);
-            }
-            mgr.push_android_notification(true).await;
-        });
+        }
 
+        if jobs.is_empty() {
+            return Ok(());
+        }
+
+        {
+            let mut b = self.batch.lock().await;
+            b.total += jobs.len() as u32;
+            if b.current_title.is_empty() {
+                b.current_title = jobs[0].track.title.clone();
+            }
+        }
+        {
+            let mut q = self.queue.lock().await;
+            for j in jobs {
+                q.push_back(j);
+            }
+        }
+        self.queue_notify.notify_waiters();
+        self.emit_downloads(&app, true);
+        self.push_android_notification(true).await;
         Ok(())
     }
 
@@ -286,7 +410,7 @@ impl DownloadManager {
                 entry.status = "completed".to_string();
                 entry.progress = 1.0;
                 self.db.upsert_download(entry)?;
-                self.emit_downloads(app, true);
+                self.emit_item(app, entry, true);
                 return Ok(());
             }
         }
@@ -294,12 +418,11 @@ impl DownloadManager {
         entry.status = "downloading".to_string();
         entry.progress = 0.02;
         self.db.upsert_download(entry)?;
-        self.emit_downloads(app, false);
+        self.emit_item(app, entry, false);
 
         let matched = self.resolver.resolve_match(track).await?;
         let settings = self.db.load_app_settings();
 
-        // Build candidate video IDs: primary match first, then fallback search if 403/failed
         let mut video_ids = vec![matched.video_id.clone()];
         let qualities: Vec<&str> = match settings.audio_quality.as_str() {
             "best" => vec!["best", "high", "medium"],
@@ -316,8 +439,21 @@ impl DownloadManager {
             idx += 1;
 
             for qual in &qualities {
-                let Ok((stream_url, ext)) = self.resolver.extract_stream_url(&vid, qual).await else {
-                    continue;
+                let (stream_url, ext) = match self.resolver.extract_stream_url(&vid, qual).await {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        let low = e.to_lowercase();
+                        last_err = e;
+                        if low.contains("age")
+                            || low.contains("edad")
+                            || low.contains("18")
+                            || low.contains("inappropriate")
+                            || low.contains("unavailable")
+                        {
+                            break;
+                        }
+                        continue;
+                    }
                 };
                 if !stream_url.starts_with("http") {
                     continue;
@@ -340,7 +476,7 @@ impl DownloadManager {
                         entry.progress = 1.0;
                         entry.status = "completed".to_string();
                         self.db.upsert_download(entry)?;
-                        self.emit_downloads(app, true);
+                        self.emit_item(app, entry, true);
                         return Ok(());
                     }
                     Ok(_) => {
@@ -357,7 +493,7 @@ impl DownloadManager {
             if !alt_loaded {
                 alt_loaded = true;
                 if let Ok(cands) = self.resolver.search_candidates(track).await {
-                    for c in cands.into_iter().take(2) {
+                    for c in cands.into_iter().take(5) {
                         if !video_ids.contains(&c.video_id) {
                             video_ids.push(c.video_id);
                         }
@@ -441,7 +577,7 @@ impl DownloadManager {
                     entry.progress = p;
                     entry.file_size = downloaded;
                     let _ = self.db.upsert_download(entry);
-                    self.emit_downloads(app, false);
+                    self.emit_item(app, entry, false);
                     {
                         let mut b = self.batch.lock().await;
                         b.current_track_progress = p;
@@ -538,7 +674,7 @@ impl DownloadManager {
                             entry.progress = p;
                             entry.file_size = downloaded;
                             let _ = self.db.upsert_download(entry);
-                            self.emit_downloads(app, false);
+                            self.emit_item(app, entry, false);
                         }
                     }
                     if downloaded >= total {
@@ -561,7 +697,7 @@ impl DownloadManager {
                             entry.progress = p;
                             entry.file_size = downloaded;
                             let _ = self.db.upsert_download(entry);
-                            self.emit_downloads(app, false);
+                            self.emit_item(app, entry, false);
                         }
                     }
                 }

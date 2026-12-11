@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type DragEvent, type TouchEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowDown,
@@ -70,6 +70,44 @@ export function TrackList({
   const currentKey = player?.currentTrack ? trackKey(player.currentTrack) : null;
   const isPlaying = player?.status === "playing";
   const isOffline = Boolean(networkOffline || settings?.offlineMode);
+  const isBulkList = tracks.length > 30;
+
+  const activeIdx = useMemo(
+    () => (currentKey ? tracks.findIndex((t) => trackKey(t) === currentKey) : -1),
+    [tracks, currentKey],
+  );
+  const initialWindow = useMemo(
+    () => Math.min(tracks.length, Math.max(70, activeIdx >= 0 ? activeIdx + 25 : 70)),
+    [tracks.length, activeIdx],
+  );
+  const [visibleLimit, setVisibleLimit] = useState(initialWindow);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const listIdentity = `${contextUri ?? ""}:${tracks.length}:${tracks[0]?.id ?? ""}`;
+
+  useEffect(() => {
+    setVisibleLimit(initialWindow);
+  }, [listIdentity]);
+
+  useEffect(() => {
+    if (visibleLimit >= tracks.length) return;
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleLimit((cur) => Math.min(tracks.length, cur + 80));
+        }
+      },
+      { rootMargin: "700px 0px" },
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [visibleLimit, tracks.length]);
+
+  const renderedTracks = useMemo(
+    () => (visibleLimit >= tracks.length ? tracks : tracks.slice(0, visibleLimit)),
+    [tracks, visibleLimit],
+  );
 
   const handlePlayRow = async (index: number, track: Track) => {
     const key = trackKey(track);
@@ -200,7 +238,7 @@ export function TrackList({
         </div>
       )}
 
-      {tracks.map((track, idx) => {
+      {renderedTracks.map((track, idx) => {
         const key = `${trackKey(track)}:${idx}`;
         const tKey = trackKey(track);
         const active = currentKey === tKey;
@@ -215,7 +253,8 @@ export function TrackList({
             key={key}
             role="listitem"
             className="track-row-wrap"
-            style={{ animationDelay: `${Math.min(idx * 22, 220)}ms` }}
+            data-bulk={isBulkList}
+            style={isBulkList ? undefined : { animationDelay: `${Math.min(idx * 22, 220)}ms` }}
           >
             <div className="swipe-queue-hint" aria-hidden="true">
               <ListPlus size={19} />
@@ -361,6 +400,22 @@ export function TrackList({
           </div>
         );
       })}
+
+      {visibleLimit < tracks.length && (
+        <div
+          ref={loadMoreRef}
+          className="track-load-more"
+          style={{ padding: "14px 8px", textAlign: "center", opacity: 0.75 }}
+        >
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => setVisibleLimit((cur) => Math.min(tracks.length, cur + 120))}
+          >
+            Mostrando {renderedTracks.length} de {tracks.length} · Cargar más
+          </button>
+        </div>
+      )}
 
       {/* Fixed bottom Track Action Sheet via React Portal — always above mini-player & bottom nav */}
       {menuTrack &&

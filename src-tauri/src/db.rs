@@ -26,6 +26,8 @@ impl Database {
             "
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA cache_size = -8000;
 
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
@@ -389,6 +391,72 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn enqueue_downloads_batch(&self, candidates: &[DownloadEntry]) -> Result<Vec<DownloadEntry>, String> {
+        if candidates.is_empty() {
+            return Ok(vec![]);
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+
+        let mut completed = std::collections::HashSet::new();
+        {
+            let mut sel = tx
+                .prepare("SELECT track_key, file_path FROM downloads WHERE status = 'completed'")
+                .map_err(|e| e.to_string())?;
+            let rows = sel
+                .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for r in rows.flatten() {
+                if Path::new(&r.1).exists() {
+                    completed.insert(r.0);
+                }
+            }
+        }
+
+        let mut accepted = Vec::with_capacity(candidates.len());
+        {
+            let mut ins = tx
+                .prepare_cached(
+                    "INSERT INTO downloads
+                     (track_key, provider, track_id, title, artist, album, cover_url, duration_ms, file_path, format, file_size, status, progress, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                     ON CONFLICT(track_key) DO UPDATE SET
+                       file_path = excluded.file_path,
+                       format = excluded.format,
+                       file_size = excluded.file_size,
+                       status = excluded.status,
+                       progress = excluded.progress",
+                )
+                .map_err(|e| e.to_string())?;
+
+            for entry in candidates {
+                if completed.contains(&entry.track_key) {
+                    continue;
+                }
+                ins.execute(params![
+                    entry.track_key,
+                    entry.provider.as_str(),
+                    entry.track_id,
+                    entry.title,
+                    entry.artist,
+                    entry.album,
+                    entry.cover_url,
+                    entry.duration_ms as i64,
+                    entry.file_path,
+                    entry.format,
+                    entry.file_size as i64,
+                    entry.status,
+                    entry.progress,
+                    entry.created_at
+                ])
+                .map_err(|e| e.to_string())?;
+                accepted.push(entry.clone());
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(accepted)
     }
 
     pub fn list_downloads(&self) -> Vec<DownloadEntry> {

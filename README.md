@@ -2,22 +2,22 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **conexión OAuth opcional** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.6--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.6)
+[![Versión](https://img.shields.io/badge/version-v1.0.7--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.7)
 [![Plataformas](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#instalaci%C3%B3n)
 [![Descargar APK](https://img.shields.io/badge/Descargar-APK%20Android%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
 
 <p align="center">
-  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.6 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="310" />
+  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.7 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="310" />
 </p>
 
 ---
 
 ## Descarga rápida (Android)
 
-> **Versión Alfa endurecida (`v1.0.6`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
+> **Versión Alfa endurecida (`v1.0.7`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
 
-1. Ve a [**Releases → Última versión (`v1.0.6`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
-2. Descarga el archivo **`SpotMel-v1.0.6-android-arm64.apk`**.
+1. Ve a [**Releases → Última versión (`v1.0.7`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
+2. Descarga el archivo **`SpotMel-v1.0.7-android-arm64.apk`**.
 3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ---

@@ -72,19 +72,25 @@ impl AudioResolver {
         let mut queries = Vec::new();
         if let Some(ref isrc) = track.isrc {
             if !isrc.trim().is_empty() {
-                queries.push(isrc.trim().to_string());
+                queries.push((isrc.trim().to_string(), true));
             }
         }
-        queries.push(format!("{} {}", track.title, artists_joined).trim().to_string());
-        if !clean.is_empty() && clean != track.title && !first_artist.is_empty() {
-            queries.push(format!("{clean} {first_artist}").trim().to_string());
+        let primary_q = format!("{} {}", track.title, artists_joined).trim().to_string();
+        if !primary_q.is_empty() {
+            queries.push((primary_q, true));
         }
+        if !clean.is_empty() && clean != track.title && !first_artist.is_empty() {
+            queries.push((format!("{clean} {first_artist}").trim().to_string(), true));
+        }
+        let base_title = if !clean.is_empty() { clean.as_str() } else { track.title.as_str() };
+        let audio_q = format!("{base_title} {first_artist} audio").trim().to_string();
+        let lyrics_q = format!("{base_title} {first_artist} lyrics").trim().to_string();
 
         let mut seen_ids = HashSet::new();
         let mut scored = Vec::new();
         let mut seen_queries = HashSet::new();
 
-        for q in queries {
+        for (q, _) in queries {
             if q.is_empty() || !seen_queries.insert(q.clone()) {
                 continue;
             }
@@ -97,8 +103,29 @@ impl AudioResolver {
                     scored.push(cand);
                 }
             }
-            if scored.iter().any(|c| c.confidence >= 0.65) {
+            if scored.iter().filter(|c| c.confidence >= 0.65).count() >= 3 {
                 break;
+            }
+        }
+
+        // Also query broader public audio/lyric uploads so non-age-restricted editions are available
+        for fallback_q in [audio_q, lyrics_q] {
+            if fallback_q.is_empty() || !seen_queries.insert(fallback_q.clone()) {
+                continue;
+            }
+            if scored.len() >= 8 {
+                break;
+            }
+            if let Ok(res) = self.ytmusic.search(&fallback_q).await {
+                for r in res.tracks {
+                    if !seen_ids.insert(r.id.clone()) {
+                        continue;
+                    }
+                    let mut cand = score_candidate(track, &r);
+                    // Slight nudge below primary official match so official still wins unless unusable
+                    cand.confidence = (cand.confidence - 0.06).max(0.15);
+                    scored.push(cand);
+                }
             }
         }
 
@@ -114,7 +141,7 @@ impl AudioResolver {
                 .partial_cmp(&a.confidence)
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
-        scored.truncate(8);
+        scored.truncate(10);
         Ok(scored)
     }
 
@@ -153,7 +180,10 @@ impl AudioResolver {
                 return Ok((url.to_string(), ext.to_string()));
             }
         }
-        Ok((raw, "m4a".to_string()))
+        if raw.starts_with("http") {
+            return Ok((raw, "m4a".to_string()));
+        }
+        Err(raw)
     }
 
     #[cfg(target_os = "ios")]
