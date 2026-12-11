@@ -1,0 +1,139 @@
+# SpotMel
+
+**🌐 [Español](README.md) | English**
+
+**Cross-platform music player (Android + Linux)** built with **Tauri v2, Rust, React/TypeScript, SQLite, and Media3**, crafted from the ground up to combine a clean, atmospheric interface with **instant offline playback**, **optional OAuth account sync**, and a collection of **photorealistic retro MP3 hardware players** switchable in real time.
+
+[![Version](https://img.shields.io/badge/version-v1.0.8--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.8)
+[![Platforms](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#building-from-source)
+[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
+
+<p align="center">
+  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.8 — Switching photorealistic retro MP3 skins, rotary volume wheel and tactile LED LIKE button" width="310" />
+</p>
+
+---
+
+## Quick Download (Android)
+
+> **Hardened Alpha (`v1.0.8`)** — Signed, R8-optimized release APK (~18 MB) built specifically for modern `arm64-v8a` Android devices, with zero debug overhead.
+
+1. Open [**Releases → Latest (`v1.0.8`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
+2. Download **`SpotMel-v1.0.8-android-arm64.apk`**.
+3. Install the APK on your device (allow *"Install unknown apps"* if prompted). SpotMel automatically checks for new GitHub releases on launch and resume.
+
+---
+
+## Preview
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home.webp" alt="SpotMel Home with Night Rainy Atmosphere" width="230" /><br />
+      <b>Home &amp; Catalog</b><br />
+      <sub>Playlists, mixes &amp; downloads</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/mp3-dmg.webp" alt="SpotMel DMG retro MP3 player over blurred app backdrop" width="230" /><br />
+      <b>Retro MP3 (SpotMel DMG)</b><br />
+      <sub>Rotary volume wheel &amp; blurred app backdrop</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/mp3-atomic.webp" alt="Atomic Purple 98 transparent hardware skin" width="230" /><br />
+      <b>Atomic // 98 Shell</b><br />
+      <sub>8 hardware skins + modern view</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/atmosphere-night.webp" alt="Rainy Night Pixel Art Atmosphere" width="230" /><br />
+      <b>Atmosphere · Rainy Night</b><br />
+      <sub>6 nocturnal pixel-art scenes</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/atmosphere-folklorico.webp" alt="Folklorico Pixel Art Atmosphere" width="230" /><br />
+      <b>Atmosphere · Folklórico</b><br />
+      <sub>Plaza, cempasúchil, alley &amp; fairgrounds</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/atmosphere-playero.webp" alt="Beach Pixel Art Atmosphere" width="230" /><br />
+      <b>Atmosphere · Coastal</b><br />
+      <sub>Sunsets, bonfire, pier &amp; bioluminescence</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Key Features
+
+### Hybrid Playback & Tactile Skins
+- **8 Photorealistic Retro MP3 Players + Modern View:** switch instantaneously via the **Style** button or **Settings** between a clean modern full-cover player and 8 tactile physical hardware skins featuring **two-state physical `LIKE` button artwork** (unlit outline vs. LED-backlit pressed state):
+  - *SpotMel DMG* · *Cyber Glass* · *Walkman Obsidian* · *Studio Modern* · *Atomic // 98* · *Classic Silver* · *Tape Deck 84* · *Titanium Hi-Fi*
+- **12 Nocturnal Color Accents:** customize the entire UI accent across *Ice Blue*, *Neon Pink*, *Emerald*, *Warm Amber*, *Violet*, *Mono Silver*, *Crimson*, *Electric Cyan*, *Fire Coral*, *Acid Lime*, *Indigo*, and *Rose Gold*.
+- **Rotary Touch Volume Wheel:** spin the MP3's center ring clockwise/counter-clockwise to dial volume smoothly (`VOL XX%`).
+- **Smooth Scrubber & 3-Mode Shuffle:** instant seeking without stutter and clear cycling between **Normal** (resumes linearly inside your active list), **Shuffle** (strictly within the active list), and **Shuffle + Recommendations** (`Recs`).
+- **Exact Position Resume & Native Gestures:** saves playback position per track across restarts, 120 FPS swipe-to-queue, and swipe-down/up player transitions over a live blurred app backdrop.
+
+### OAuth Account Sync, Offline Mode & Library
+- **Optional OAuth & Bidirectional Likes:** link your Spotify account via OAuth in Settings to load your playlists and keep *Liked Songs* synced in both directions.
+- **Instant Local Playback:** downloaded tracks and local audio files start immediately from device storage without waiting on the network.
+- **Automatic Offline Mode:** detects connection drops and switches your library filter seamlessly to locally cached/downloaded tracks.
+- **Resilient Background Downloads:** atomic file writes (`.part` → final track), bounded concurrent queue, and batch SQLite WAL transactions built to handle thousands of queued songs smoothly even on mid/low-spec phones.
+
+### Pixel Art Atmospheres & Extras
+- **24 Pixel Art Scenes across 4 Collections:** *Rainy Night*, *Folklórico*, *Coastal*, and *Nightlife / Clubs* (6 unique scenes per collection), with per-view rotation or pinned scene and a continuous **background opacity slider (`0%–100%`)**.
+- **Auto-Scrolling Synced Lyrics, 10-Band EQ & Jam:** live highlighted lyrics that follow playback automatically, 10-band equalizer, and local Wi-Fi Jam rooms with per-guest auth tokens.
+- **Hardened Security & Auto-Update Prompts:** encrypted token storage on device, strict WebView CSP, Android WebView renderer/activity recovery (`onRenderProcessGone` + `ActivityRequested`), and automatic update alerts when a new GitHub release ships.
+
+---
+
+## Architecture
+
+SpotMel separates the React/Zustand UI, Rust state/storage core, and native platform audio engines ([see `docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for details):
+
+| Layer | Stack | Responsibility |
+| :--- | :--- | :--- |
+| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Responsive mobile/desktop UI, interactive MP3 skins, modern view, windowed 3k+ track lists |
+| **Core & State** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Deterministic queue, shuffle modes, encrypted SQLite cache (`spotmel.db`), lyrics, Jam rooms |
+| **Catalog & Matching** | OAuth (Spotify) + YouTube Music | Dual metadata resolution and automatic multi-source public audio matching |
+| **Android Backend** | Kotlin, Media3 / ExoPlayer, NewPipeExtractor, JNI | Background foreground service playback, MediaSession controls, resilient downloads |
+| **Linux Backend** | `mpv` (IPC socket), `yt-dlp`, MPRIS v2 D-Bus | Gapless playback, system tray icon, desktop media keys |
+
+---
+
+## Building from Source
+
+### Prerequisites
+- **Node.js 20+** and **pnpm**
+- **Rust (`rustup`)** stable toolchain (plus `aarch64-linux-android` target for Android)
+- **Linux:** `./scripts/setup-linux-deps.sh` (`mpv`, `yt-dlp`, GTK/WebKit libs for Tauri)
+- **Android:** Android SDK + NDK + JDK 21
+
+### Common Commands
+
+```bash
+# Install JS dependencies
+pnpm install
+
+# Run desktop app (Linux)
+pnpm tauri dev
+
+# Run on Android device over USB (adb)
+pnpm tauri android dev
+
+# Build release Android APK (arm64)
+pnpm tauri android build --target aarch64 --apk
+```
+
+---
+
+## Acknowledgments
+
+> Special thanks to my beloved girlfriend Melissa, who opened up my musical horizon — every beautiful song sounds like her.
+
+---
+
+## Disclaimer & Project Nature
+
+SpotMel is a **personal, open-source, educational project** built to explore cross-platform audio architecture and hardware-inspired UI design. **It does not host, redistribute, or monetize copyrighted media**, ships no bundled audio, stores no credentials on third-party servers, and does not circumvent DRM: it operates strictly as a local client on the user's device interacting with public streams and user-authorized libraries.
