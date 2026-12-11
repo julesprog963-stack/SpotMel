@@ -163,6 +163,30 @@ pub fn run() {
             commands::check_app_update,
             commands::open_release_url,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running SpotMel");
+        .build(tauri::generate_context!())
+        .expect("error while building SpotMel")
+        .run(|app, event| {
+            #[cfg(target_os = "android")]
+            match event {
+                tauri::RunEvent::ExitRequested { code: None, api, .. } => {
+                    // Keep Rust runtime and foreground playback/download services alive
+                    // when Android reclaims or recreates MainActivity in background.
+                    api.prevent_exit();
+                }
+                tauri::RunEvent::ActivityRequested { activity_id, .. } => {
+                    if app.get_webview_window("main").is_none() {
+                        if let Some(win_cfg) = app.config().app.windows.first().cloned() {
+                            if let Ok(builder) = tauri::WebviewWindowBuilder::from_config(app, &win_cfg) {
+                                if let Err(err) = builder.activity_id(activity_id).build() {
+                                    eprintln!("SpotMel: failed to reattach window on ActivityRequested: {err}");
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            #[cfg(not(target_os = "android"))]
+            let _ = (app, event);
+        });
 }

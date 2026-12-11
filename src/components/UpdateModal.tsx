@@ -14,9 +14,17 @@ export function UpdateModal() {
     if (!dlg) return;
     if (updateModalOpen && updateInfo && !dlg.open) {
       openedAtRef.current = performance.now();
-      dlg.showModal();
+      try {
+        dlg.showModal();
+      } catch {
+        dlg.setAttribute("open", "");
+      }
     } else if (!updateModalOpen && dlg.open) {
-      dlg.close();
+      try {
+        dlg.close();
+      } catch {
+        dlg.removeAttribute("open");
+      }
     }
   }, [updateModalOpen, updateInfo]);
 

@@ -1,6 +1,6 @@
 [package]
 name = "spotmel"
-version = "1.0.7"
+version = "1.0.8"
 description = "Open-source cross-platform music player with dual metadata, offline playback and retro hardware MP3 skins"
 authors = ["itadmin"]
 edition = "2021"

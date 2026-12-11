@@ -4,6 +4,8 @@ use std::time::Duration;
 
 const GITHUB_LATEST_RELEASE_URL: &str =
     "https://api.github.com/repos/julesprog963-stack/SpotMel/releases/latest";
+const GITHUB_WEB_LATEST_URL: &str =
+    "https://github.com/julesprog963-stack/SpotMel/releases/latest";
 const ALLOWED_RELEASE_PREFIX: &str = "https://github.com/julesprog963-stack/SpotMel/";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,13 +114,21 @@ fn select_platform_asset(assets: &[GithubAsset]) -> Option<&GithubAsset> {
     }
 }
 
-pub async fn check_for_updates(http: &Client) -> Result<UpdateInfo, String> {
-    let current = env!("CARGO_PKG_VERSION").to_string();
+fn extract_tag_from_release_url(url: &str) -> Option<String> {
+    let (_, after) = url.split_once("/releases/tag/")?;
+    let tag = after.split(['?', '#', '/']).next()?.trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+async fn check_for_updates_web_fallback(http: &Client, current: &str) -> Result<UpdateInfo, String> {
     let resp = http
-        .get(GITHUB_LATEST_RELEASE_URL)
+        .get(GITHUB_WEB_LATEST_URL)
         .timeout(Duration::from_secs(10))
         .header("User-Agent", format!("SpotMel/{current}"))
-        .header("Accept", "application/vnd.github+json")
         .send()
         .await
         .map_err(|e| format!("No se pudo consultar actualizaciones: {e}"))?;
@@ -130,10 +140,85 @@ pub async fn check_for_updates(http: &Client) -> Result<UpdateInfo, String> {
         ));
     }
 
-    let rel: GithubRelease = resp
-        .json()
-        .await
-        .map_err(|e| format!("Respuesta de release inválida: {e}"))?;
+    let final_url = resp.url().to_string();
+    let tag = extract_tag_from_release_url(&final_url)
+        .ok_or_else(|| "No se pudo identificar la última versión en GitHub".to_string())?;
+    let latest_version = tag.trim().trim_start_matches(['v', 'V']).to_string();
+    let has_update = is_newer_version(current, &tag);
+    let fallback_url = format!("{ALLOWED_RELEASE_PREFIX}releases/latest");
+    let release_url = if is_allowed_release_url(&final_url) {
+        final_url
+    } else {
+        fallback_url
+    };
+
+    #[cfg(target_os = "android")]
+    let (download_url, asset_name) = {
+        let apk_name = format!("SpotMel-v{latest_version}-android-arm64.apk");
+        let candidate = format!("{ALLOWED_RELEASE_PREFIX}releases/download/{tag}/{apk_name}");
+        if is_allowed_release_url(&candidate) {
+            (candidate, Some(apk_name))
+        } else {
+            (release_url.clone(), None)
+        }
+    };
+    #[cfg(not(target_os = "android"))]
+    let (download_url, asset_name): (String, Option<String>) = (release_url.clone(), None);
+
+    Ok(UpdateInfo {
+        current_version: current.to_string(),
+        latest_version: latest_version.clone(),
+        has_update,
+        title: format!("SpotMel v{latest_version}"),
+        notes: "Nueva versión disponible en GitHub Releases con mejoras y correcciones."
+            .to_string(),
+        highlights: Vec::new(),
+        published_at: None,
+        release_url,
+        download_url,
+        asset_name,
+        asset_size_bytes: None,
+    })
+}
+
+pub async fn check_for_updates(http: &Client) -> Result<UpdateInfo, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let api_attempt = http
+        .get(GITHUB_LATEST_RELEASE_URL)
+        .timeout(Duration::from_secs(10))
+        .header("User-Agent", format!("SpotMel/{current}"))
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await;
+
+    let resp = match api_attempt {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            if let Ok(fallback) = check_for_updates_web_fallback(http, &current).await {
+                return Ok(fallback);
+            }
+            return Err(format!(
+                "GitHub respondió HTTP {} al buscar actualizaciones",
+                r.status().as_u16()
+            ));
+        }
+        Err(e) => {
+            if let Ok(fallback) = check_for_updates_web_fallback(http, &current).await {
+                return Ok(fallback);
+            }
+            return Err(format!("No se pudo consultar actualizaciones: {e}"));
+        }
+    };
+
+    let rel: GithubRelease = match resp.json().await {
+        Ok(r) => r,
+        Err(e) => {
+            if let Ok(fallback) = check_for_updates_web_fallback(http, &current).await {
+                return Ok(fallback);
+            }
+            return Err(format!("Respuesta de release inválida: {e}"));
+        }
+    };
 
     let latest_version = rel.tag_name.trim().trim_start_matches(['v', 'V']).to_string();
     let has_update = !rel.draft && is_newer_version(&current, &rel.tag_name);
@@ -200,6 +285,22 @@ mod tests {
         assert_eq!(
             list[1],
             "Se corrigió el salto de active_keys en descargas."
+        );
+    }
+
+    #[test]
+    fn extracts_tag_from_web_redirect_url() {
+        assert_eq!(
+            extract_tag_from_release_url(
+                "https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.8"
+            ),
+            Some("v1.0.8".to_string())
+        );
+        assert_eq!(
+            extract_tag_from_release_url(
+                "https://github.com/julesprog963-stack/SpotMel/releases/latest"
+            ),
+            None
         );
     }
 

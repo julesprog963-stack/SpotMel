@@ -81,8 +81,7 @@ export default function App() {
     settings,
     themeStyle,
     networkOffline,
-    updateCheckedThisSession,
-    checkForUpdates,
+    maybeAutoCheckUpdates,
     showToast,
   } = useSpotMelStore();
 
@@ -101,9 +100,8 @@ export default function App() {
   }, [bootstrap]);
 
   useEffect(() => {
-    if (!initialized || networkOffline || settings?.offlineMode || updateCheckedThisSession) return;
-    void checkForUpdates(false);
-  }, [initialized, networkOffline, settings?.offlineMode, updateCheckedThisSession, checkForUpdates]);
+    maybeAutoCheckUpdates();
+  }, [initialized, networkOffline, settings?.offlineMode, maybeAutoCheckUpdates]);
 
   useEffect(() => {
     const unlisteners: (() => void)[] = [];
@@ -240,6 +238,7 @@ export default function App() {
       setNetworkOffline(false);
       void refreshHome();
       void refreshLibrary();
+      maybeAutoCheckUpdates();
       showToast("Conexión restaurada");
     };
     window.addEventListener("offline", handleOffline);
@@ -248,7 +247,7 @@ export default function App() {
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("online", handleOnline);
     };
-  }, [setNetworkOffline, refreshHome, refreshLibrary, showToast]);
+  }, [setNetworkOffline, refreshHome, refreshLibrary, maybeAutoCheckUpdates, showToast]);
 
   useEffect(() => {
     const onHidden = () => {
@@ -262,6 +261,7 @@ export default function App() {
       document.documentElement.dataset.resumed = String(Date.now());
       void api.getPlayerState().then(setPlayerState).catch(() => {});
       void refreshDownloads().catch(() => {});
+      maybeAutoCheckUpdates();
     };
     window.addEventListener("pagehide", onHidden);
     document.addEventListener("visibilitychange", onVisible);
@@ -271,7 +271,7 @@ export default function App() {
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("spotmel-resume", onVisible);
     };
-  }, [setPlayerState, refreshDownloads]);
+  }, [setPlayerState, refreshDownloads, maybeAutoCheckUpdates]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

@@ -14,6 +14,7 @@ import android.os.Message
 import android.os.SystemClock
 import android.util.Log
 import android.view.KeyEvent
+import android.view.ViewGroup
 import android.webkit.ClientCertRequest
 import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
@@ -34,6 +35,8 @@ class MainActivity : TauriActivity() {
   private val watchdogHandler = Handler(Looper.getMainLooper())
   private var heartbeatRunnable: Runnable? = null
   private var heartbeatTimeoutRunnable: Runnable? = null
+  private var isActivityStarted: Boolean = false
+  private var pendingRendererRecovery: Boolean = false
 
   companion object {
     private const val TAG = "SpotMelMainActivity"
@@ -57,17 +60,28 @@ class MainActivity : TauriActivity() {
 
   override fun onStart() {
     super.onStart()
+    isActivityStarted = true
     SpotMelAudioBridge.setForeground(true)
+    if (pendingRendererRecovery) {
+      pendingRendererRecovery = false
+      scheduleActivityRecovery("pending-renderer-gone")
+      return
+    }
+    activeWebView?.let { installRendererRecoveryClient(it) }
   }
 
   override fun onStop() {
+    isActivityStarted = false
     stoppedSinceElapsedMs = SystemClock.elapsedRealtime()
     SpotMelAudioBridge.setForeground(false)
+    cancelHeartbeat()
     super.onStop()
   }
 
   override fun onDestroy() {
+    isActivityStarted = false
     cancelHeartbeat()
+    activeWebView = null
     super.onDestroy()
   }
 
@@ -80,7 +94,13 @@ class MainActivity : TauriActivity() {
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
       }
     }
-    installRendererRecoveryClient(webView)
+    // wry assigns RustWebViewClient AFTER setWebView()/onWebViewCreate returns,
+    // so post() ensures we wrap the final RustWebViewClient instead of being overwritten.
+    webView.post {
+      if (!isFinishing && !isDestroyed) {
+        installRendererRecoveryClient(webView)
+      }
+    }
   }
 
   private fun installRendererRecoveryClient(webView: WebView) {
@@ -88,6 +108,9 @@ class MainActivity : TauriActivity() {
       val base = WebViewCompat.getWebViewClient(webView)
       if (base is SpotMelResilientWebViewClient) return
       webView.webViewClient = SpotMelResilientWebViewClient(base)
+      Log.i(TAG, "Installed SpotMelResilientWebViewClient wrapping ${base::class.java.simpleName}")
+    }.onFailure { err ->
+      Log.w(TAG, "Could not wrap WebViewClient: ${err.message}")
     }
   }
 
@@ -160,8 +183,20 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-      Log.w(TAG, "WebView render process gone (didCrash=${detail.didCrash()}), recreating UI safely")
-      scheduleActivityRecovery("onRenderProcessGone")
+      Log.w(TAG, "WebView render process gone (didCrash=${detail.didCrash()}, started=$isActivityStarted)")
+      // Android requires detaching and destroying the dead WebView instance after returning true
+      if (activeWebView === view) {
+        activeWebView = null
+      }
+      runCatching {
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
+      }
+      if (isActivityStarted) {
+        scheduleActivityRecovery("onRenderProcessGone")
+      } else {
+        pendingRendererRecovery = true
+      }
       return true
     }
   }
@@ -189,8 +224,25 @@ class MainActivity : TauriActivity() {
 
   override fun onResume() {
     super.onResume()
+    isActivityStarted = true
     SpotMelAudioBridge.setForeground(true)
-    val wv = activeWebView ?: return
+
+    if (pendingRendererRecovery) {
+      pendingRendererRecovery = false
+      scheduleActivityRecovery("pending-renderer-gone-resume")
+      return
+    }
+
+    val wv = activeWebView
+    if (wv == null) {
+      if (stoppedSinceElapsedMs > 0L) {
+        scheduleActivityRecovery("missing-webview")
+      }
+      return
+    }
+
+    installRendererRecoveryClient(wv)
+
     val bgDurationMs = if (stoppedSinceElapsedMs > 0L) {
       SystemClock.elapsedRealtime() - stoppedSinceElapsedMs
     } else {
@@ -217,11 +269,12 @@ class MainActivity : TauriActivity() {
       watchdogHandler.postDelayed(timeout, 1500L)
 
       wv.evaluateJavascript(
-        "(function(){try{var r=document.getElementById('root');if(!r||r.children.length===0)return 'empty';if(document.querySelector('.splash-screen'))return 'splash';return 'ok';}catch(e){return 'empty';}})()"
+        "(function(){try{var r=document.getElementById('root');if(!r||r.children.length===0)return 'empty';if(!window.__TAURI_INTERNALS__)return 'empty';if(document.querySelector('.splash-screen'))return 'splash';return 'ok';}catch(e){return 'empty';}})()"
       ) { raw ->
         watchdogHandler.removeCallbacks(timeout)
         val state = raw?.trim('"', ' ') ?: "empty"
-        if (state == "empty" || (state == "splash" && bgDurationMs >= 3000L)) {
+        if (state == "empty" || (state == "splash" && bgDurationMs >= 2500L)) {
+          Log.w(TAG, "WebView DOM anomaly on resume (state=$state, bgMs=$bgDurationMs)")
           scheduleActivityRecovery("dom-$state")
         }
       }

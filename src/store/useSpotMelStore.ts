@@ -126,7 +126,8 @@ interface SpotMelStore {
   updateInfo: UpdateInfo | null;
   updateModalOpen: boolean;
   checkingUpdate: boolean;
-  updateCheckedThisSession: boolean;
+  lastUpdateCheckAt: number;
+  lastUpdateCheckOk: boolean;
   toast: string | null;
 
   bootstrap: () => Promise<void>;
@@ -174,6 +175,7 @@ interface SpotMelStore {
   setAddToPlaylistTrack: (track: Track | null) => void;
   setDragPayload: (payload: DragPayload | null) => void;
   checkForUpdates: (manual?: boolean) => Promise<void>;
+  maybeAutoCheckUpdates: () => void;
   closeUpdateModal: (skipThisVersion?: boolean) => void;
   showToast: (msg: string) => void;
 }
@@ -189,7 +191,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -393,7 +395,8 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   updateInfo: null,
   updateModalOpen: false,
   checkingUpdate: false,
-  updateCheckedThisSession: false,
+  lastUpdateCheckAt: 0,
+  lastUpdateCheckOk: false,
   toast: null,
 
   bootstrap: async () => {
@@ -768,7 +771,12 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     set({ checkingUpdate: true });
     try {
       const info = await api.checkAppUpdate();
-      set({ updateInfo: info, checkingUpdate: false, updateCheckedThisSession: true });
+      set({
+        updateInfo: info,
+        checkingUpdate: false,
+        lastUpdateCheckAt: Date.now(),
+        lastUpdateCheckOk: true,
+      });
       if (info.hasUpdate) {
         try {
           localStorage.setItem("spotmel-cached-update", JSON.stringify(info));
@@ -795,10 +803,29 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         }
       }
     } catch (e) {
-      set({ checkingUpdate: false });
+      set({
+        checkingUpdate: false,
+        lastUpdateCheckAt: Date.now(),
+        lastUpdateCheckOk: false,
+      });
       if (manual) {
         get().showToast(`No se pudo comprobar actualizaciones: ${String(e)}`);
       }
+    }
+  },
+  maybeAutoCheckUpdates: () => {
+    const {
+      initialized,
+      networkOffline,
+      settings,
+      checkingUpdate,
+      lastUpdateCheckAt,
+      lastUpdateCheckOk,
+    } = get();
+    if (!initialized || networkOffline || settings?.offlineMode || checkingUpdate) return;
+    const elapsed = Date.now() - lastUpdateCheckAt;
+    if (lastUpdateCheckAt === 0 || !lastUpdateCheckOk || elapsed >= 10 * 60_000) {
+      void get().checkForUpdates(false);
     }
   },
   closeUpdateModal: (skipThisVersion = false) => {
