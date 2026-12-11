@@ -1,85 +1,18 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { Check, Shuffle, X } from "lucide-react";
+import { getSceneGroups } from "../../i18n";
 import {
   useSpotMelStore,
+  useT,
   type PixelSceneId,
   type PixelSceneThemeId,
 } from "../../store/useSpotMelStore";
-import { PixelArtBackdrop, type ConcretePixelScene } from "./PixelArtBackdrop";
+import { PixelArtBackdrop } from "./PixelArtBackdrop";
 import { triggerHaptic } from "./HardwareButton";
 
-interface SceneItem {
-  id: ConcretePixelScene;
-  title: string;
-  subtitle: string;
-}
-
-const SCENE_GROUPS: {
-  id: PixelSceneThemeId;
-  label: string;
-  heading: string;
-  autoHint: string;
-  scenes: SceneItem[];
-}[] = [
-  {
-    id: "nocturno",
-    label: "Noche lluviosa",
-    heading: "Paisaje nocturno",
-    autoHint: "Alterna los 6 paisajes nocturnos entre Inicio, Buscar y Biblioteca",
-    scenes: [
-      { id: "lake", title: "Lago con niebla", subtitle: "Luna fría y pinos sobre agua oscura" },
-      { id: "rain", title: "Calle lluviosa", subtitle: "Farola fría sobre asfalto mojado" },
-      { id: "mountains", title: "Cordillera nevada", subtitle: "Cumbres obsidiana y cielo estrellado" },
-      { id: "station", title: "Andén nocturno", subtitle: "Vías solitarias y señal azul pizarra" },
-      { id: "lighthouse", title: "Faro costero", subtitle: "Haz plateado sobre oleaje nocturno" },
-      { id: "rooftop", title: "Azotea nocturna", subtitle: "Horizonte urbano frío en calma" },
-    ],
-  },
-  {
-    id: "antros",
-    label: "Fiestas / Antros",
-    heading: "Fiestas y antros",
-    autoHint: "Alterna los 6 escenarios nocturnos de antro y neón según la vista",
-    scenes: [
-      { id: "club_laser", title: "Pista láser", subtitle: "Rayos neón cian y magenta en pista oscura" },
-      { id: "club_dj", title: "Cabina DJ", subtitle: "Tornamesas iluminadas y consola nocturna" },
-      { id: "club_bar", title: "Lounge bar", subtitle: "Botellas retroiluminadas en barra de noche" },
-      { id: "club_rooftop", title: "Terraza neón", subtitle: "Lounge en azotea con horizonte y serie cálida" },
-      { id: "club_arcade", title: "Arcade nocturno", subtitle: "Cabinas CRT encendidas con reflejos neón" },
-      { id: "club_alley", title: "Callejón neón", subtitle: "Asfalto mojado y letreros bajo la lluvia" },
-    ],
-  },
-  {
-    id: "playero",
-    label: "Playero",
-    heading: "Estilo playero",
-    autoHint: "Alterna los 6 paisajes costeros nocturnos y de atardecer",
-    scenes: [
-      { id: "beach_sunset", title: "Atardecer costero", subtitle: "Palmeras oscuras y horizonte ámbar" },
-      { id: "beach_bonfire", title: "Fogata en arena", subtitle: "Brasas cálidas frente a olas nocturnas" },
-      { id: "beach_pier", title: "Muelle nocturno", subtitle: "Farol cálido sobre agua turquesa oscura" },
-      { id: "beach_palapa", title: "Palapa cálida", subtitle: "Luces de serie bajo techo frente al mar" },
-      { id: "beach_biolum", title: "Olas bioluminiscentes", subtitle: "Espuma azul neón bajo luna creciente" },
-      { id: "beach_boardwalk", title: "Malecón nocturno", subtitle: "Pasarela costera con faroles y palmeras" },
-    ],
-  },
-  {
-    id: "folkloriko",
-    label: "Folklórico",
-    heading: "Estilo folklórico",
-    autoHint: "Alterna los 6 escenarios tradicionales nocturnos entre vistas",
-    scenes: [
-      { id: "folk_plaza", title: "Plaza y kiosco", subtitle: "Papel picado y faroles cálidos de pueblo" },
-      { id: "folk_altar", title: "Cempasúchil", subtitle: "Pétalos dorados y veladoras en la noche" },
-      { id: "folk_callejon", title: "Callejón colonial", subtitle: "Piedra mojada, farol y bugambilias" },
-      { id: "folk_trajinera", title: "Canal lunar", subtitle: "Trajinera nocturna con farol sobre el agua" },
-      { id: "folk_hacienda", title: "Patio de hacienda", subtitle: "Arcos de cantera y fogón bajo estrellas" },
-      { id: "folk_feria", title: "Feria de pueblo", subtitle: "Rueda iluminada y banderines de noche" },
-    ],
-  },
-];
-
 export function SceneDrawer() {
+  const { t, language } = useT();
+  const sceneGroups = getSceneGroups(language);
   const {
     sceneDrawerOpen,
     setSceneDrawerOpen,
@@ -102,13 +35,13 @@ export function SceneDrawer() {
 
   if (!sceneDrawerOpen) return null;
 
-  const group = SCENE_GROUPS.find((g) => g.id === activeTab) ?? SCENE_GROUPS[0];
+  const group = sceneGroups.find((g) => g.id === activeTab) ?? sceneGroups[0];
 
   const pickScene = (id: PixelSceneId, label: string, themeId: PixelSceneThemeId) => {
     triggerHaptic(10);
     setSceneTheme(themeId);
     setPixelScene(id);
-    showToast(`Atmósfera (${group.label}): ${label}`);
+    showToast(t("scene.toast", { group: group.label, label }));
   };
 
   return (
@@ -120,26 +53,26 @@ export function SceneDrawer() {
       <div
         className="scene-drawer"
         role="dialog"
-        aria-label="Selector de atmósfera"
+        aria-label={t("scene.drawerAria")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="scene-drawer-head">
           <div>
-            <span className="hw-engraved-label">ATMÓSFERA PIXEL ART</span>
+            <span className="hw-engraved-label">{t("scene.eyebrow")}</span>
             <h3>{group.heading}</h3>
           </div>
           <button
             type="button"
             className="icon-btn"
-            aria-label="Cerrar selector"
+            aria-label={t("scene.closeAria")}
             onClick={() => setSceneDrawerOpen(false)}
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="scene-theme-tabs" role="tablist" aria-label="Estilos de atmósfera">
-          {SCENE_GROUPS.map((g) => (
+        <div className="scene-theme-tabs" role="tablist" aria-label={t("scene.tabsAria")}>
+          {sceneGroups.map((g) => (
             <button
               key={g.id}
               type="button"
@@ -163,13 +96,13 @@ export function SceneDrawer() {
           type="button"
           className="scene-auto-row"
           data-active={pixelScene === "auto" && sceneTheme === activeTab}
-          onClick={() => pickScene("auto", "Variado por pantalla", activeTab)}
+          onClick={() => pickScene("auto", t("scene.variedTitle"), activeTab)}
         >
           <span className="scene-auto-icon">
             <Shuffle size={16} />
           </span>
           <div className="scene-auto-copy">
-            <strong>Variado por pantalla</strong>
+            <strong>{t("scene.variedTitle")}</strong>
             <span>{group.autoHint}</span>
           </div>
           {pixelScene === "auto" && sceneTheme === activeTab && (
@@ -212,11 +145,11 @@ export function SceneDrawer() {
 
         <div className="scene-intensity-bar scene-opacity-control">
           <div className="scene-opacity-head">
-            <span className="hw-engraved-label">VISIBILIDAD DEL FONDO</span>
+            <span className="hw-engraved-label">{t("scene.opacityLabel")}</span>
             <strong className="tabular-num">{sceneOpacity}%</strong>
           </div>
           <div className="scene-opacity-slider-row">
-            <span className="scene-opacity-end">Poco</span>
+            <span className="scene-opacity-end">{t("scene.opacityLow")}</span>
             <input
               type="range"
               className="spotmel-slider"
@@ -224,11 +157,11 @@ export function SceneDrawer() {
               max={100}
               step={1}
               value={sceneOpacity}
-              aria-label="Visibilidad del fondo de atmósfera"
+              aria-label={t("scene.opacityAria")}
               style={{ "--slider-progress": `${sceneOpacity}%` } as CSSProperties}
               onChange={(e) => setSceneOpacity(Number(e.target.value))}
             />
-            <span className="scene-opacity-end">Mucho</span>
+            <span className="scene-opacity-end">{t("scene.opacityHigh")}</span>
           </div>
         </div>
       </div>

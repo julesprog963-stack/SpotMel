@@ -21,7 +21,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../../api";
-import { useSpotMelStore } from "../../store/useSpotMelStore";
+import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import type { PlayerStateSnapshot, Track } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
 
@@ -69,6 +69,7 @@ export function SpotifyNowPlaying({
   onToggleLike,
   onSourcePicker,
 }: SpotifyNowPlayingProps) {
+  const { t } = useT();
   const {
     downloads,
     setPlayerState,
@@ -279,10 +280,10 @@ export function SpotifyNowPlaying({
       setPlayerState(snap);
       showToast(
         snap.shuffleMode === "off"
-          ? "Orden normal"
+          ? t("player.shuffleOffToast")
           : snap.shuffleMode === "smart_shuffle"
-            ? "Aleatorio + Recomendaciones"
-            : "Aleatorio (lista actual)",
+            ? t("player.shuffleRecsToast")
+            : t("player.shuffleListToast"),
       );
     });
   };
@@ -306,7 +307,7 @@ export function SpotifyNowPlaying({
     <div
       className="hw-overlay sp-overlay"
       role="dialog"
-      aria-label="Reproductor SpotMel"
+      aria-label={t("sp.aria")}
       data-closing={isClosing}
       style={{
         background: `rgba(6, 8, 12, ${backdropAlpha})`,
@@ -325,7 +326,7 @@ export function SpotifyNowPlaying({
           <button
             type="button"
             className="sp-icon-btn"
-            aria-label="Minimizar reproductor"
+            aria-label={t("hw.minimizeAria")}
             onClick={() => {
               triggerHaptic(8);
               requestClose();
@@ -335,7 +336,7 @@ export function SpotifyNowPlaying({
           </button>
 
           <div className="sp-context">
-            <span>REPRODUCIENDO DESDE</span>
+            <span>{t("sp.playingFrom")}</span>
             <strong>{player?.contextLabel || track.album?.name || "SpotMel"}</strong>
           </div>
 
@@ -343,11 +344,11 @@ export function SpotifyNowPlaying({
             <button
               type="button"
               className="sp-mode-pill"
-              aria-label="Cambiar a reproductor MP3 retro"
+              aria-label={t("sp.switchToMp3")}
               onClick={() => {
                 triggerHaptic(8);
                 setPlayerMode("mp3");
-                showToast("Modo MP3 Retro activado");
+                showToast(t("sp.mp3ActiveToast"));
               }}
             >
               <Layers size={13} />
@@ -356,7 +357,7 @@ export function SpotifyNowPlaying({
             <button
               type="button"
               className="sp-icon-btn"
-              aria-label="Opciones de audio"
+              aria-label={t("sp.audioOptions")}
               onClick={() => {
                 triggerHaptic(8);
                 onSourcePicker();
@@ -380,10 +381,10 @@ export function SpotifyNowPlaying({
         <div className="sp-meta-row">
           <div className="sp-meta-txt">
             <h2>{track.title}</h2>
-            <p>{track.artists.map((a) => a.name).join(", ") || "Artista desconocido"}</p>
+            <p>{track.artists.map((a) => a.name).join(", ") || t("hw.unknownArtist")}</p>
             {isDownloaded && (
               <span className="sp-offline-badge">
-                <CheckCircle2 size={12} /> Descargada
+                <CheckCircle2 size={12} /> {t("sp.downloaded")}
               </span>
             )}
           </div>
@@ -391,7 +392,7 @@ export function SpotifyNowPlaying({
             type="button"
             className="sp-like-btn"
             data-liked={liked}
-            aria-label={liked ? "Quitar Me gusta" : "Dar Me gusta"}
+            aria-label={liked ? t("tracks.unlike") : t("tracks.like")}
             onClick={() => {
               triggerHaptic(10);
               onToggleLike();
@@ -407,7 +408,7 @@ export function SpotifyNowPlaying({
             className="sp-scrub-touch"
             role="slider"
             tabIndex={0}
-            aria-label="Progreso de reproducción"
+            aria-label={t("player.progressAria")}
             aria-valuemin={0}
             aria-valuemax={safeDur}
             aria-valuenow={clampedPos}
@@ -456,22 +457,22 @@ export function SpotifyNowPlaying({
             data-smart={shuffleMode === "smart_shuffle"}
             aria-label={
               shuffleMode === "smart_shuffle"
-                ? "Aleatorio con recomendaciones"
+                ? t("player.shuffleRecsToast")
                 : isShuffleOn
-                  ? "Aleatorio en lista actual"
-                  : "Orden normal"
+                  ? t("player.shuffleListToast")
+                  : t("player.shuffleOffToast")
             }
             onClick={handleToggleShuffle}
           >
             {shuffleMode === "smart_shuffle" ? <Sparkles size={22} /> : <Shuffle size={22} />}
-            {shuffleMode === "smart_shuffle" && <span className="sp-recs-tag">Recs</span>}
+            {shuffleMode === "smart_shuffle" && <span className="sp-recs-tag">{t("hw.shuffleLabelRecs")}</span>}
             {isShuffleOn && <span className="sp-active-dot" />}
           </button>
 
           <button
             type="button"
             className="sp-ctrl-btn primary"
-            aria-label="Canción anterior"
+            aria-label={t("player.prev")}
             onClick={() => {
               triggerHaptic(10);
               void api.previousTrack().then(setPlayerState);
@@ -483,7 +484,7 @@ export function SpotifyNowPlaying({
           <button
             type="button"
             className="sp-play-btn"
-            aria-label={isPlaying ? "Pausar" : "Reproducir"}
+            aria-label={isPlaying ? t("player.pause") : t("player.play")}
             onClick={() => {
               triggerHaptic(14);
               void api.togglePlayPause().then(setPlayerState);
@@ -501,7 +502,7 @@ export function SpotifyNowPlaying({
           <button
             type="button"
             className="sp-ctrl-btn primary"
-            aria-label="Siguiente canción"
+            aria-label={t("player.next")}
             onClick={() => {
               triggerHaptic(10);
               void api.nextTrack().then(setPlayerState);
@@ -514,7 +515,7 @@ export function SpotifyNowPlaying({
             type="button"
             className="sp-ctrl-btn"
             data-active={repeatMode !== "off"}
-            aria-label="Cambiar modo de repetición"
+            aria-label={t("player.repeat")}
             onClick={() => {
               triggerHaptic(8);
               void api.cycleRepeat().then(setPlayerState);
@@ -529,7 +530,7 @@ export function SpotifyNowPlaying({
           <button
             type="button"
             className="sp-vol-mute-btn"
-            aria-label={player?.muted ? "Activar sonido" : "Silenciar"}
+            aria-label={player?.muted ? t("player.unmute") : t("player.mute")}
             onClick={() => void api.toggleMute().then(setPlayerState)}
           >
             {player?.muted || localVol === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -539,7 +540,7 @@ export function SpotifyNowPlaying({
             className="sp-vol-touch"
             role="slider"
             tabIndex={0}
-            aria-label="Volumen"
+            aria-label={t("player.volume")}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={localVol}
@@ -581,7 +582,7 @@ export function SpotifyNowPlaying({
             }}
           >
             <SlidersHorizontal size={18} />
-            <span>Fuente</span>
+            <span>{t("sp.source")}</span>
           </button>
           <button
             type="button"
@@ -593,7 +594,7 @@ export function SpotifyNowPlaying({
             }}
           >
             <Mic2 size={18} />
-            <span>Letra</span>
+            <span>{t("sp.lyrics")}</span>
           </button>
           <button
             type="button"
@@ -604,7 +605,7 @@ export function SpotifyNowPlaying({
             }}
           >
             <Sparkles size={18} />
-            <span>Atmósfera</span>
+            <span>{t("sp.atmosphere")}</span>
           </button>
           <button
             type="button"
@@ -616,7 +617,7 @@ export function SpotifyNowPlaying({
             }}
           >
             <ListMusic size={18} />
-            <span>Cola</span>
+            <span>{t("sp.queue")}</span>
           </button>
         </footer>
       </div>

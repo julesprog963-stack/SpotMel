@@ -18,12 +18,13 @@ import {
   VolumeX,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../api";
-import { useSpotMelStore } from "../store/useSpotMelStore";
+import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { Track } from "../types";
 import { HardwareChassis } from "./hardware/HardwareChassis";
 import { SpotifyNowPlaying } from "./hardware/SpotifyNowPlaying";
 
 export function PlayerBar() {
+  const { t } = useT();
   const {
     player,
     setPlayerState,
@@ -92,7 +93,7 @@ export function PlayerBar() {
     const snap = await api.addToQueue(tracks);
     setPlayerState(snap);
     setRightPanel("queue");
-    showToast(`Añadida(s) ${tracks.length} canción(es) a la cola`);
+    showToast(t("player.addedMultiQueue", { count: tracks.length }));
   };
 
   const handleCycleShuffle = async () => {
@@ -100,12 +101,12 @@ export function PlayerBar() {
     setPlayerState(snap);
     const label =
       snap.shuffleMode === "smart_shuffle"
-        ? "Aleatorio + Recomendaciones"
+        ? t("player.shuffleRecsToast")
         : snap.shuffleMode === "fewer_repeats"
-          ? "Aleatorio (menos repeticiones)"
+          ? t("player.shuffleLessRepeats")
           : snap.shuffleMode === "classic"
-            ? "Aleatorio (lista actual)"
-            : "Orden normal";
+            ? t("player.shuffleListToast")
+            : t("player.shuffleOffToast");
     showToast(label);
   };
 
@@ -166,7 +167,7 @@ export function PlayerBar() {
 
   return (
     <>
-      <footer className="player-bar" aria-label="Controles de reproducción">
+      <footer className="player-bar" aria-label={t("player.controlsAria")}>
         {/* Desktop left track summary */}
         <div className="player-left">
           {track ? (
@@ -175,7 +176,7 @@ export function PlayerBar() {
                 type="button"
                 className="player-art-btn"
                 onClick={() => toggleRightPanel("nowPlaying")}
-                title="Abrir vista En reproducción"
+                title={t("player.openNowPlaying")}
               >
                 {track.coverUrl ? (
                   <img src={track.coverUrl} alt="" className="player-art" />
@@ -218,7 +219,7 @@ export function PlayerBar() {
                 type="button"
                 className="icon-btn-sm"
                 data-liked={liked}
-                aria-label={liked ? "Quitar Me gusta" : "Dar Me gusta"}
+                aria-label={liked ? t("tracks.unlike") : t("tracks.like")}
                 onClick={() => void toggleLike(track)}
               >
                 <Heart size={16} fill={liked ? "currentColor" : "none"} />
@@ -227,7 +228,7 @@ export function PlayerBar() {
           ) : (
             <div className="player-idle-hint">
               <Disc3 size={18} />
-              <span>Elige cualquier canción para empezar</span>
+              <span>{t("player.idleHint")}</span>
             </div>
           )}
         </div>
@@ -239,13 +240,13 @@ export function PlayerBar() {
               type="button"
               className="icon-btn-sm"
               data-active={shuffleActive}
-              aria-label="Modo aleatorio"
+              aria-label={t("player.shuffle")}
               title={
                 player?.shuffleMode === "smart_shuffle"
-                  ? "Aleatorio inteligente"
+                  ? t("player.shuffleSmart")
                   : player?.shuffleMode === "fewer_repeats"
-                    ? "Aleatorio (menos repeticiones)"
-                    : "Aleatorio"
+                    ? t("player.shuffleLessRepeats")
+                    : t("player.shuffle")
               }
               onClick={() => void handleCycleShuffle()}
             >
@@ -259,7 +260,7 @@ export function PlayerBar() {
             <button
               type="button"
               className="icon-btn-sm"
-              aria-label="Canción anterior"
+              aria-label={t("player.prev")}
               onClick={() => void api.previousTrack().then(setPlayerState)}
             >
               <SkipBack size={19} />
@@ -268,7 +269,7 @@ export function PlayerBar() {
             <button
               type="button"
               className="play-main-btn"
-              aria-label={isPlaying ? "Pausar" : "Reproducir"}
+              aria-label={isPlaying ? t("player.pause") : t("player.play")}
               onClick={() => void api.togglePlayPause().then(setPlayerState)}
             >
               {isLoading ? (
@@ -283,7 +284,7 @@ export function PlayerBar() {
             <button
               type="button"
               className="icon-btn-sm"
-              aria-label="Siguiente canción"
+              aria-label={t("player.next")}
               onClick={() => void api.nextTrack().then(setPlayerState)}
             >
               <SkipForward size={19} />
@@ -293,8 +294,8 @@ export function PlayerBar() {
               type="button"
               className="icon-btn-sm"
               data-active={repeatMode !== "off"}
-              aria-label="Modo repetir"
-              title={`Repetir: ${repeatMode}`}
+              aria-label={t("player.repeat")}
+              title={t("player.repeatTitle", { mode: repeatMode })}
               onClick={() => void handleCycleRepeat()}
             >
               {repeatMode === "track" ? <Repeat1 size={17} /> : <Repeat size={17} />}
@@ -309,7 +310,7 @@ export function PlayerBar() {
               min={0}
               max={durMs}
               value={Math.min(posMs, durMs)}
-              aria-label="Progreso de reproducción"
+              aria-label={t("player.progressAria")}
               style={{ "--slider-progress": `${progressPct}%` } as CSSProperties}
               onChange={(e) => handleSeek(Number(e.target.value))}
             />
@@ -323,8 +324,8 @@ export function PlayerBar() {
             <button
               type="button"
               className="icon-btn-sm"
-              title="Cambiar fuente de audio (YouTube)"
-              aria-label="Cambiar fuente de audio"
+              title={t("player.changeSourceTitle")}
+              aria-label={t("player.changeSourceAria")}
               onClick={() => void openSourcePicker(track)}
             >
               <SlidersHorizontal size={16} />
@@ -334,8 +335,8 @@ export function PlayerBar() {
           <button
             type="button"
             className="icon-btn-sm"
-            aria-label="Ver letra"
-            title="Letra sincronizada"
+            aria-label={t("player.viewLyrics")}
+            title={t("player.syncedLyrics")}
             onClick={() => navigate({ page: "lyrics" })}
           >
             <Mic2 size={16} />
@@ -346,8 +347,8 @@ export function PlayerBar() {
             className="icon-btn-sm drop-target"
             data-active={rightPanel === "queue"}
             data-drop-active={queueDropHover}
-            aria-label="Cola de reproducción"
-            title="Cola (también puedes arrastrar canciones aquí)"
+            aria-label={t("player.queue")}
+            title={t("player.queueDragTitle")}
             onClick={() => toggleRightPanel("queue")}
             onDragOver={handleQueueDragOver}
             onDragLeave={() => {
@@ -363,8 +364,8 @@ export function PlayerBar() {
             <button
               type="button"
               className="icon-btn-sm"
-              aria-label="Temporizador de apagado"
-              title="Temporizador"
+              aria-label={t("player.sleepTimerAria")}
+              title={t("player.sleepTimer")}
               onClick={() => setSleepOpen((v) => !v)}
             >
               <Moon size={16} />
@@ -376,50 +377,50 @@ export function PlayerBar() {
                   onClick={() => {
                     setSleepOpen(false);
                     void api.setSleepTimer(15, false);
-                    showToast("Temporizador: 15 minutos");
+                    showToast(t("player.sleepToast15"));
                   }}
                 >
-                  15 minutos
+                  {t("player.sleep15")}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setSleepOpen(false);
                     void api.setSleepTimer(30, false);
-                    showToast("Temporizador: 30 minutos");
+                    showToast(t("player.sleepToast30"));
                   }}
                 >
-                  30 minutos
+                  {t("player.sleep30")}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setSleepOpen(false);
                     void api.setSleepTimer(60, false);
-                    showToast("Temporizador: 1 hora");
+                    showToast(t("player.sleepToast60"));
                   }}
                 >
-                  1 hora
+                  {t("player.sleep60")}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setSleepOpen(false);
                     void api.setSleepTimer(null, true);
-                    showToast("Se pausará al terminar esta canción");
+                    showToast(t("player.sleepToastEnd"));
                   }}
                 >
-                  Al terminar la canción
+                  {t("player.sleepEndTrack")}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setSleepOpen(false);
                     void api.setSleepTimer(null, false);
-                    showToast("Temporizador cancelado");
+                    showToast(t("player.sleepToastOff"));
                   }}
                 >
-                  Desactivar
+                  {t("player.sleepOff")}
                 </button>
               </div>
             )}
@@ -429,7 +430,7 @@ export function PlayerBar() {
             <button
               type="button"
               className="icon-btn-sm"
-              aria-label={player?.muted ? "Activar sonido" : "Silenciar"}
+              aria-label={player?.muted ? t("player.unmute") : t("player.mute")}
               onClick={() => void api.toggleMute().then(setPlayerState)}
             >
               {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
@@ -440,7 +441,7 @@ export function PlayerBar() {
               min={0}
               max={100}
               value={volume}
-              aria-label="Volumen"
+              aria-label={t("player.volume")}
               style={{ "--slider-progress": `${volume}%` } as CSSProperties}
               onChange={(e) => handleVolume(Number(e.target.value))}
             />
@@ -484,7 +485,7 @@ export function PlayerBar() {
             type="button"
             className="icon-btn-sm"
             data-liked={liked}
-            aria-label="Me gusta"
+            aria-label={liked ? t("tracks.unlike") : t("tracks.like")}
             onClick={() => void toggleLike(track)}
           >
             <Heart size={18} fill={liked ? "currentColor" : "none"} />
@@ -493,7 +494,7 @@ export function PlayerBar() {
           <button
             type="button"
             className="icon-btn-sm"
-            aria-label={isPlaying ? "Pausar" : "Reproducir"}
+            aria-label={isPlaying ? t("player.pause") : t("player.play")}
             onClick={() => void api.togglePlayPause().then(setPlayerState)}
           >
             {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}

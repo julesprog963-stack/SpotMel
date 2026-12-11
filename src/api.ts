@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { parseLanguagePref, resolveLanguage, translate, type ResolvedLanguage } from "./i18n";
 import type {
   AlbumDetail,
   AppSettings,
@@ -188,9 +189,23 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export function friendlyError(raw: unknown, fallback = "Ocurrió un problema. Inténtalo de nuevo."): string {
+export function getActiveUiLanguage(): ResolvedLanguage {
+  if (typeof window === "undefined") return "es";
+  try {
+    return resolveLanguage(parseLanguagePref(localStorage.getItem("spotmel-language")));
+  } catch {
+    return resolveLanguage("auto");
+  }
+}
+
+export function friendlyError(
+  raw: unknown,
+  fallback?: string,
+  lang: ResolvedLanguage = getActiveUiLanguage(),
+): string {
+  const effectiveFallback = fallback ?? translate(lang, "err.generic");
   const s = String(raw ?? "").trim();
-  if (!s) return fallback;
+  if (!s) return effectiveFallback;
   const low = s.toLowerCase();
   if (
     low.includes("error sending request") ||
@@ -203,27 +218,27 @@ export function friendlyError(raw: unknown, fallback = "Ocurrió un problema. In
     low.includes("connection refused") ||
     low.includes("sin conexión")
   ) {
-    return "Sin conexión a internet. Conéctate para cargar este contenido.";
+    return translate(lang, "err.offline");
   }
   if (low.includes("rate-limit") || low.includes("429")) {
-    return "Demasiadas solicitudes seguidas. Espera unos segundos e inténtalo de nuevo.";
+    return translate(lang, "err.rateLimit");
   }
   if (low.includes("403") || low.includes("forbidden")) {
-    return "No se pudo obtener esta pista en este momento. Intenta de nuevo.";
+    return translate(lang, "err.forbidden");
   }
   if (low.includes("401") || low.includes("caducada") || low.includes("expiró")) {
-    return "Tu sesión expiró. Vuelve a iniciar sesión desde Configuración.";
+    return translate(lang, "err.authExpired");
   }
   if (low.includes("age_restricted") || low.includes("restricción de edad")) {
-    return "Esta canción tiene restricción de edad (+18) en YouTube. Prueba otra fuente desde Opciones de audio.";
+    return translate(lang, "err.ageRestricted");
   }
   if (low.includes("no está descargada") || low.includes("offline")) {
-    return "Esta canción no está descargada para escuchar sin conexión.";
+    return translate(lang, "err.notDownloaded");
   }
   if (low.includes("http://") || low.includes("https://") || low.includes("newpipe") || low.includes("gql")) {
-    return fallback;
+    return effectiveFallback;
   }
-  return s.length > 110 ? fallback : s;
+  return s.length > 110 ? effectiveFallback : s;
 }
 
 export const EQ_PRESETS: Record<string, number[]> = {

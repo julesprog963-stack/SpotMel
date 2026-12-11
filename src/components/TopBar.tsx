@@ -12,10 +12,12 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api";
-import { useSpotMelStore } from "../store/useSpotMelStore";
+import { getDrawerThemes } from "../i18n";
+import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { MetadataProviderId } from "../types";
 
 export function TopBar() {
+  const { t, language } = useT();
   const {
     history,
     historyIndex,
@@ -52,9 +54,7 @@ export function TopBar() {
     const updated = await api.updateSettings({ offlineMode: next });
     useSpotMelStore.setState({ settings: updated });
     showToast(
-      next
-        ? "Modo sin conexión activado (solo descargas y archivos locales)"
-        : "Modo en línea restaurado",
+      next ? t("top.offlineEnabledToast") : t("top.onlineEnabledToast"),
     );
     if (next) {
       navigate({ page: "liked" });
@@ -66,12 +66,14 @@ export function TopBar() {
   const handleProviderChange = (target: MetadataProviderId) => {
     if (target === provider) return;
     if (target === "spotify" && !settings?.spotifyLoggedIn) {
-      showToast("Conecta tu cuenta de Spotify con tu Client ID en Ajustes");
+      showToast(t("top.spotifyConnectNeeded"));
       navigate({ page: "settings" });
       return;
     }
     void switchProvider(target);
   };
+
+  const themeLabel = getDrawerThemes(language).find((th) => th.id === themeStyle)?.label ?? themeStyle;
 
   return (
     <header className="top-bar">
@@ -86,7 +88,7 @@ export function TopBar() {
         <button
           type="button"
           className="icon-btn"
-          aria-label="Atrás"
+          aria-label={t("top.back")}
           disabled={historyIndex <= 0}
           onClick={goBack}
         >
@@ -95,7 +97,7 @@ export function TopBar() {
         <button
           type="button"
           className="icon-btn"
-          aria-label="Adelante"
+          aria-label={t("top.forward")}
           disabled={historyIndex >= history.length - 1}
           onClick={goForward}
         >
@@ -104,7 +106,7 @@ export function TopBar() {
         <button
           type="button"
           className="icon-btn"
-          aria-label="Inicio"
+          aria-label={t("top.home")}
           aria-pressed={currentView?.page === "home"}
           onClick={() => navigate({ page: "home" })}
         >
@@ -121,14 +123,14 @@ export function TopBar() {
             onChange={(e) => setLocalQuery(e.target.value)}
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
-            placeholder="¿Qué quieres escuchar?"
-            aria-label="Buscar canciones, álbumes, artistas o playlists"
+            placeholder={t("top.searchPlaceholder")}
+            aria-label={t("top.searchAria")}
           />
           {localQuery && (
             <button
               type="button"
               className="icon-btn-sm"
-              aria-label="Limpiar búsqueda"
+              aria-label={t("top.clearSearch")}
               onClick={() => setLocalQuery("")}
             >
               <X size={14} />
@@ -137,9 +139,9 @@ export function TopBar() {
         </form>
 
         {searchFocused && recentSearches.length > 0 && (
-          <div className="recent-dropdown" role="listbox" aria-label="Búsquedas recientes">
+          <div className="recent-dropdown" role="listbox" aria-label={t("top.recentSearches")}>
             <div className="recent-dropdown-header">
-              <span>Búsquedas recientes</span>
+              <span>{t("top.recentSearches")}</span>
               <button
                 type="button"
                 className="link-btn"
@@ -148,7 +150,7 @@ export function TopBar() {
                   useSpotMelStore.setState({ recentSearches: [] });
                 }}
               >
-                Borrar
+                {t("top.clear")}
               </button>
             </div>
             {recentSearches.map((q) => (
@@ -174,20 +176,20 @@ export function TopBar() {
           type="button"
           className="pill-btn theme-toggle-btn"
           onClick={() => void toggleThemeStyle()}
-          title="Intercambiar tema visual (Azul / Rosa)"
+          title={t("top.toggleTheme")}
         >
           <span className="theme-dot" data-style={themeStyle} aria-hidden="true" />
           <Palette size={14} />
-          <span>{themeStyle === "blue" ? "Azul" : "Rosa"}</span>
+          <span>{themeLabel}</span>
         </button>
 
-        <div className="provider-switcher" role="group" aria-label="Fuente de metadata">
+        <div className="provider-switcher" role="group" aria-label={t("top.providerAria")}>
           <button
             type="button"
             className="provider-pill"
             data-active={provider === "ytmusic"}
             onClick={() => handleProviderChange("ytmusic")}
-            title="Usar YouTube Music para catálogo y búsqueda"
+            title={t("top.ytmHint")}
           >
             YT Music
           </button>
@@ -196,7 +198,7 @@ export function TopBar() {
             className="provider-pill"
             data-active={provider === "spotify"}
             onClick={() => handleProviderChange("spotify")}
-            title="Usar Spotify Web API para playlists y catálogo"
+            title={t("top.spotifyHint")}
           >
             Spotify
           </button>
@@ -207,10 +209,10 @@ export function TopBar() {
           className="pill-btn"
           data-active={Boolean(settings?.offlineMode)}
           onClick={toggleOffline}
-          title="Alternar modo sin conexión"
+          title={t("top.offlineToggleTitle")}
         >
           <CloudOff size={15} />
-          <span>{settings?.offlineMode ? "Offline" : "En línea"}</span>
+          <span>{settings?.offlineMode ? t("top.offline") : t("top.online")}</span>
         </button>
 
         <button
@@ -218,7 +220,7 @@ export function TopBar() {
           className="pill-btn"
           data-active={Boolean(player?.jam.active)}
           onClick={() => toggleRightPanel("jam")}
-          title="Jam — escuchar en grupo"
+          title={t("top.jamTitle")}
         >
           <Radio size={15} />
           <span>{player?.jam.active ? `Jam · ${player.jam.roomCode}` : "Jam"}</span>
@@ -227,7 +229,7 @@ export function TopBar() {
         <button
           type="button"
           className="icon-btn"
-          aria-label="Ajustes"
+          aria-label={t("top.settings")}
           aria-pressed={currentView?.page === "settings"}
           onClick={() => navigate({ page: "settings" })}
         >

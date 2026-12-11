@@ -16,10 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../api";
-import { useSpotMelStore } from "../store/useSpotMelStore";
+import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { LyricsData, QueueItem, Track } from "../types";
 
 export function RightPanel() {
+  const { t } = useT();
   const {
     rightPanel,
     setRightPanel,
@@ -105,7 +106,7 @@ export function RightPanel() {
     if (!tracks.length) return;
     const snap = await api.insertIntoQueue(tracks, targetUid, after);
     setPlayerState(snap);
-    showToast(`Añadida(s) ${tracks.length} canción(es) a la cola`);
+    showToast(t("player.addedMultiQueue", { count: tracks.length }));
   };
 
   const startQueueItemDrag = (e: DragEvent, item: QueueItem) => {
@@ -120,9 +121,9 @@ export function RightPanel() {
       const jam = await api.startJamHost(jamName.trim() || undefined);
       const snap = await api.getPlayerState();
       setPlayerState(snap);
-      showToast(`Jam iniciada · Código ${jam.roomCode ?? ""}`);
+      showToast(t("rp.jamStarted", { code: jam.roomCode ?? "" }));
     } catch (e) {
-      showToast(`Error iniciando Jam: ${String(e)}`);
+      showToast(t("rp.jamStartErr", { err: String(e) }));
     } finally {
       setJamBusy(false);
     }
@@ -135,9 +136,9 @@ export function RightPanel() {
       await api.joinJamRoom(joinUrl.trim(), joinCode.trim(), jamName.trim() || undefined);
       const snap = await api.getPlayerState();
       setPlayerState(snap);
-      showToast(`Conectado a Jam ${joinCode.trim().toUpperCase()}`);
+      showToast(t("rp.jamJoined", { code: joinCode.trim().toUpperCase() }));
     } catch (e) {
-      showToast(`No se pudo unir a Jam: ${String(e)}`);
+      showToast(t("rp.jamJoinErr", { err: String(e) }));
     } finally {
       setJamBusy(false);
     }
@@ -147,7 +148,7 @@ export function RightPanel() {
     await api.leaveJam();
     const snap = await api.getPlayerState();
     setPlayerState(snap);
-    showToast("Saliste de la Jam");
+    showToast(t("rp.jamLeft"));
   };
 
   const currentTrack = player?.currentTrack ?? null;
@@ -157,7 +158,7 @@ export function RightPanel() {
   const jam = player?.jam;
 
   return (
-    <aside className="right-panel" aria-label="Panel lateral de reproducción">
+    <aside className="right-panel" aria-label={t("rp.aria")}>
       <div className="right-panel-tabs">
         <button
           type="button"
@@ -165,7 +166,7 @@ export function RightPanel() {
           data-active={rightPanel === "queue"}
           onClick={() => setRightPanel("queue")}
         >
-          <ListMusic size={15} /> Cola
+          <ListMusic size={15} /> {t("rp.tabQueue")}
         </button>
         <button
           type="button"
@@ -173,7 +174,7 @@ export function RightPanel() {
           data-active={rightPanel === "nowPlaying"}
           onClick={() => setRightPanel("nowPlaying")}
         >
-          <Disc3 size={15} /> Suena
+          <Disc3 size={15} /> {t("rp.tabNowPlaying")}
         </button>
         <button
           type="button"
@@ -181,12 +182,12 @@ export function RightPanel() {
           data-active={rightPanel === "jam"}
           onClick={() => setRightPanel("jam")}
         >
-          <Radio size={15} /> Jam
+          <Radio size={15} /> {t("rp.tabJam")}
         </button>
         <button
           type="button"
           className="icon-btn-sm"
-          aria-label="Cerrar panel"
+          aria-label={t("rp.close")}
           onClick={() => setRightPanel(null)}
         >
           <X size={16} />
@@ -202,7 +203,7 @@ export function RightPanel() {
               aria-selected={queueSubTab === "queue"}
               onClick={() => setQueueSubTab("queue")}
             >
-              Cola
+              {t("rp.tabQueue")}
             </button>
             <button
               type="button"
@@ -210,7 +211,7 @@ export function RightPanel() {
               aria-selected={queueSubTab === "history"}
               onClick={() => setQueueSubTab("history")}
             >
-              <History size={13} /> Recientes
+              <History size={13} /> {t("rp.recents")}
             </button>
           </div>
 
@@ -218,7 +219,7 @@ export function RightPanel() {
             <>
               {currentTrack && (
                 <section className="queue-section">
-                  <h4>Sonando ahora</h4>
+                  <h4>{t("rp.playingNow")}</h4>
                   <div className="queue-card active">
                     {currentTrack.coverUrl ? (
                       <img src={currentTrack.coverUrl} alt="" className="queue-thumb" />
@@ -246,21 +247,21 @@ export function RightPanel() {
                 onDrop={(e) => void handleDropOnQueueItem(e, null, true)}
               >
                 <div className="queue-section-header">
-                  <h4>Siguiente en la cola ({nextInQueue.length})</h4>
+                  <h4>{t("rp.nextInQueue", { count: nextInQueue.length })}</h4>
                   {nextInQueue.length > 0 && (
                     <button
                       type="button"
                       className="link-btn"
                       onClick={() => setConfirmClearOpen(true)}
                     >
-                      Limpiar cola
+                      {t("rp.clearQueue")}
                     </button>
                   )}
                 </div>
 
                 {nextInQueue.length === 0 ? (
                   <p className="queue-drop-hint">
-                    Arrastra o desliza cualquier canción para añadirla aquí.
+                    {t("rp.queueDropHint")}
                   </p>
                 ) : (
                   nextInQueue.map((item) => (
@@ -299,13 +300,13 @@ export function RightPanel() {
                         <strong>{item.track.title}</strong>
                         <span>
                           {item.track.artists.map((a) => a.name).join(", ")}
-                          {item.queuedBy ? ` · Añadida por ${item.queuedBy}` : ""}
+                          {item.queuedBy ? t("rp.addedBy", { name: item.queuedBy }) : ""}
                         </span>
                       </button>
                       <button
                         type="button"
                         className="icon-btn-sm"
-                        aria-label={`Quitar ${item.track.title} de la cola`}
+                        aria-label={t("rp.removeFromQueue", { title: item.track.title })}
                         onClick={() => void api.removeFromQueue(item.uid).then(setPlayerState)}
                       >
                         <Trash2 size={14} />
@@ -317,21 +318,21 @@ export function RightPanel() {
 
               <section className="queue-section">
                 <div className="queue-section-header">
-                  <h4>Siguiente desde: {player?.contextLabel ?? "Tu selección"}</h4>
+                  <h4>{t("rp.nextFrom", { label: player?.contextLabel ?? t("rp.yourSelection") })}</h4>
                   {player?.shuffleMode === "smart_shuffle" && (
                     <button
                       type="button"
                       className="link-btn"
-                      title="Deshacer última recomendación quitada"
+                      title={t("rp.undoTitle")}
                       onClick={() => void api.undoRemoveRecommendation().then(setPlayerState)}
                     >
-                      <RotateCcw size={13} /> Deshacer
+                      <RotateCcw size={13} /> {t("rp.undo")}
                     </button>
                   )}
                 </div>
 
                 {contextQueue.length === 0 ? (
-                  <p className="muted-text">La lista de contexto está vacía.</p>
+                  <p className="muted-text">{t("rp.contextEmpty")}</p>
                 ) : (
                   contextQueue.map((item) => (
                     <div
@@ -365,7 +366,7 @@ export function RightPanel() {
                       >
                         <strong>
                           {item.isSmartRec && (
-                            <Sparkles size={12} className="smart-icon" aria-label="Recomendación" />
+                            <Sparkles size={12} className="smart-icon" aria-label={t("rp.recBadge")} />
                           )}{" "}
                           {item.track.title}
                         </strong>
@@ -374,7 +375,7 @@ export function RightPanel() {
                       <button
                         type="button"
                         className="icon-btn-sm"
-                        aria-label={`Quitar ${item.track.title}`}
+                        aria-label={t("rp.removeItem", { title: item.track.title })}
                         onClick={() => void api.removeFromQueue(item.uid).then(setPlayerState)}
                       >
                         <X size={14} />
@@ -386,9 +387,9 @@ export function RightPanel() {
             </>
           ) : (
             <section className="queue-section">
-              <h4>Reproducidas recientemente</h4>
+              <h4>{t("rp.recentlyPlayed")}</h4>
               {history.length === 0 ? (
-                <p className="muted-text">Aún no has reproducido canciones en esta sesión.</p>
+                <p className="muted-text">{t("rp.noHistory")}</p>
               ) : (
                 [...history].reverse().map((item) => (
                   <div key={item.uid} className="queue-card">
@@ -403,7 +404,7 @@ export function RightPanel() {
                       type="button"
                       className="queue-meta-btn"
                       onClick={() =>
-                        void api.playContext([item.track], 0, "Historial reciente").then(setPlayerState)
+                        void api.playContext([item.track], 0, t("rp.recentHistoryCtx")).then(setPlayerState)
                       }
                     >
                       <strong>{item.track.title}</strong>
@@ -421,7 +422,7 @@ export function RightPanel() {
         <div className="right-panel-body">
           {!currentTrack ? (
             <div className="empty-state">
-              <p>Elige una canción para ver carátula, fuente de audio y letra.</p>
+              <p>{t("rp.pickTrackHint")}</p>
             </div>
           ) : (
             <div className="now-playing-card">
@@ -458,18 +459,18 @@ export function RightPanel() {
 
               <div className="source-chip-box">
                 <div>
-                  <span className="muted-label">Fuente de audio activa</span>
+                  <span className="muted-label">{t("rp.activeAudioSource")}</span>
                   <strong>
                     {player?.activeSource
                       ? `${player.activeSource.title} · ${player.activeSource.uploader}`
                       : currentTrack.localPath
-                        ? "Archivo offline local"
-                        : "YouTube Music (automático)"}
+                        ? t("rp.localOfflineFile")
+                        : t("rp.ytmAuto")}
                   </strong>
                   {player?.activeSource && (
                     <span className="muted-text">
                       {formatDuration(player.activeSource.durationMs)}
-                      {player.activeSource.isTopicChannel ? " · Topic oficial" : ""}
+                      {player.activeSource.isTopicChannel ? t("rp.officialTopic") : ""}
                     </span>
                   )}
                 </div>
@@ -478,21 +479,21 @@ export function RightPanel() {
                   className="pill-btn"
                   onClick={() => void openSourcePicker(currentTrack)}
                 >
-                  <SlidersHorizontal size={14} /> Cambiar
+                  <SlidersHorizontal size={14} /> {t("rp.change")}
                 </button>
               </div>
 
               <div className="lyrics-preview-card">
                 <div className="queue-section-header">
                   <h4>
-                    <Mic2 size={14} /> Letra
+                    <Mic2 size={14} /> {t("sp.lyrics")}
                   </h4>
                   <button
                     type="button"
                     className="link-btn"
                     onClick={() => navigate({ page: "lyrics" })}
                   >
-                    Pantalla completa
+                    {t("rp.fullscreen")}
                   </button>
                 </div>
                 {lyrics?.lines?.length ? (() => {
@@ -527,7 +528,7 @@ export function RightPanel() {
                   );
                 })() : (
                   <p className="muted-text">
-                    {lyrics?.plain ? lyrics.plain.slice(0, 280) : "Sin letra disponible aún."}
+                    {lyrics?.plain ? lyrics.plain.slice(0, 280) : t("rp.noLyricsYet")}
                   </p>
                 )}
               </div>
@@ -542,17 +543,17 @@ export function RightPanel() {
             <Radio size={24} />
             <div>
               <h3>Jam</h3>
-              <p>Comparte la cola y escucha sincronizado en tiempo real con otros dispositivos.</p>
+              <p>{t("rp.jamDesc")}</p>
             </div>
           </div>
 
           <label className="field">
-            <span>Tu nombre visible</span>
+            <span>{t("rp.yourName")}</span>
             <input
               type="text"
               value={jamName}
               onChange={(e) => setJamName(e.target.value)}
-              placeholder="Ej. Mel"
+              placeholder={t("rp.namePlaceholder")}
             />
           </label>
 
@@ -564,13 +565,13 @@ export function RightPanel() {
                 disabled={jamBusy}
                 onClick={() => void startHost()}
               >
-                Iniciar una Jam como Host
+                {t("rp.startJamHost")}
               </button>
 
-              <div className="divider-label">o únete a una sesión</div>
+              <div className="divider-label">{t("rp.orJoin")}</div>
 
               <label className="field">
-                <span>Enlace de la Jam</span>
+                <span>{t("rp.jamUrl")}</span>
                 <input
                   type="url"
                   value={joinUrl}
@@ -580,7 +581,7 @@ export function RightPanel() {
               </label>
 
               <label className="field">
-                <span>Código de sala</span>
+                <span>{t("rp.roomCode")}</span>
                 <input
                   type="text"
                   value={joinCode}
@@ -595,13 +596,13 @@ export function RightPanel() {
                 disabled={jamBusy || !joinUrl.trim() || !joinCode.trim()}
                 onClick={() => void joinRoom()}
               >
-                Unirse a la Jam
+                {t("rp.joinJam")}
               </button>
             </>
           ) : (
             <div className="jam-active-box">
               <div className="jam-code-card">
-                <span className="muted-label">Sala activa</span>
+                <span className="muted-label">{t("rp.activeRoom")}</span>
                 <strong>{jam.roomCode}</strong>
                 {jam.connectUrl && (
                   <button
@@ -609,7 +610,7 @@ export function RightPanel() {
                     className="copy-url-btn"
                     onClick={() => {
                       void navigator.clipboard.writeText(jam.connectUrl!);
-                      showToast("Enlace de Jam copiado");
+                      showToast(t("rp.jamLinkCopied"));
                     }}
                   >
                     <Copy size={14} /> {jam.connectUrl}
@@ -619,7 +620,7 @@ export function RightPanel() {
 
               <div className="queue-section">
                 <h4>
-                  <Users size={14} /> Participantes ({jam.participants.length})
+                  <Users size={14} /> {t("rp.participants", { count: jam.participants.length })}
                 </h4>
                 {jam.participants.map((p) => (
                   <div key={p.id} className="participant-row">
@@ -630,7 +631,7 @@ export function RightPanel() {
                       <button
                         type="button"
                         className="icon-btn-sm"
-                        title={`Expulsar a ${p.name}`}
+                        title={t("rp.kick", { name: p.name })}
                         onClick={() =>
                           void api.kickJamParticipant(p.id).then(async () => {
                             setPlayerState(await api.getPlayerState());
@@ -645,7 +646,7 @@ export function RightPanel() {
               </div>
 
               <button type="button" className="danger-btn full-width" onClick={() => void leaveJam()}>
-                Salir de la Jam
+                {t("rp.leaveJam")}
               </button>
             </div>
           )}
@@ -665,18 +666,15 @@ export function RightPanel() {
           }
         }}
       >
-        <h3>¿Limpiar la cola?</h3>
-        <p>
-          Se quitarán {nextInQueue.length} canción(es) de «Siguiente en la cola». Lo que viene de
-          la lista seguirá intacto.
-        </p>
+        <h3>{t("rp.clearDialogTitle")}</h3>
+        <p>{t("rp.clearDialogBody", { count: nextInQueue.length })}</p>
         <div className="dialog-actions">
           <button
             type="button"
             className="secondary-btn"
             onClick={() => setConfirmClearOpen(false)}
           >
-            Cancelar
+            {t("rp.cancel")}
           </button>
           <button
             type="button"
@@ -686,7 +684,7 @@ export function RightPanel() {
               void api.clearNextInQueue().then(setPlayerState);
             }}
           >
-            Limpiar cola
+            {t("rp.clearQueue")}
           </button>
         </div>
       </dialog>

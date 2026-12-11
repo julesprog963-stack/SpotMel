@@ -1,5 +1,14 @@
+import { useCallback } from "react";
 import { create } from "zustand";
 import { api, friendlyError, trackKey } from "../api";
+import {
+  parseLanguagePref,
+  resolveLanguage,
+  translate,
+  type I18nKey,
+  type LanguagePref,
+  type ResolvedLanguage,
+} from "../i18n";
 import type {
   AlbumDetail,
   AppSettings,
@@ -95,6 +104,8 @@ interface SpotMelStore {
   playerMode: PlayerMode;
   mp3Skin: Mp3SkinId;
   themeStyle: ThemeStyle;
+  languagePref: LanguagePref;
+  language: ResolvedLanguage;
   networkOffline: boolean;
 
   homeSections: BrowseSection[];
@@ -160,6 +171,7 @@ interface SpotMelStore {
   setMp3Skin: (skin: Mp3SkinId) => void;
   setThemeStyle: (style: ThemeStyle) => Promise<void>;
   toggleThemeStyle: () => Promise<void>;
+  setLanguagePref: (pref: LanguagePref) => void;
   setNetworkOffline: (offline: boolean) => void;
 
   switchProvider: (provider: MetadataProviderId) => Promise<void>;
@@ -191,7 +203,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const APP_VERSION = "1.0.8";
+const APP_VERSION = "1.0.9";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -328,6 +340,13 @@ const initialSceneTheme: PixelSceneThemeId = VALID_SCENE_THEMES.includes(savedSc
 const savedPlayerMode = typeof window !== "undefined" ? localStorage.getItem("spotmel-player-mode") : null;
 const initialPlayerMode: PlayerMode = savedPlayerMode === "spotify" ? "spotify" : "mp3";
 
+const savedLangPref =
+  typeof window !== "undefined" ? parseLanguagePref(localStorage.getItem("spotmel-language")) : "auto";
+const initialLanguage: ResolvedLanguage = resolveLanguage(savedLangPref);
+if (typeof document !== "undefined") {
+  document.documentElement.lang = initialLanguage;
+}
+
 const savedOpacityRaw = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-opacity") : null;
 const savedIntensityLegacy = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-intensity") : null;
 const initialSceneOpacity: number =
@@ -364,6 +383,8 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   playerMode: initialPlayerMode,
   mp3Skin: initialSkin,
   themeStyle: initialTheme,
+  languagePref: savedLangPref,
+  language: initialLanguage,
   networkOffline: typeof navigator !== "undefined" ? !navigator.onLine : false,
 
   homeSections: [],
@@ -440,7 +461,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         get().refreshLibrary(),
       ]);
     } catch (e) {
-      get().showToast(`Error inicializando SpotMel: ${String(e)}`);
+      get().showToast(translate(get().language, "app.initError", { err: String(e) }));
       set({ initialized: true });
     }
   },
@@ -473,7 +494,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         set({ homeLoading: false, networkOffline: true });
       } else {
         set({ homeLoading: false });
-        get().showToast(friendlyError(e, "No se pudo actualizar el inicio."));
+        get().showToast(friendlyError(e, translate(get().language, "store.refreshHomeErr"), get().language));
       }
     }
   },
@@ -541,7 +562,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         .then((activePlaylist) => set({ activePlaylist, detailLoading: false }))
         .catch((e) => {
           set({ detailLoading: false });
-          get().showToast(friendlyError(e, "No se pudo abrir esta playlist."));
+          get().showToast(friendlyError(e, translate(get().language, "store.openPlaylistErr"), get().language));
         });
     } else if (view.page === "album") {
       set({ detailLoading: true, activeAlbum: null });
@@ -550,7 +571,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         .then((activeAlbum) => set({ activeAlbum, detailLoading: false }))
         .catch((e) => {
           set({ detailLoading: false });
-          get().showToast(friendlyError(e, "No se pudo abrir este álbum."));
+          get().showToast(friendlyError(e, translate(get().language, "store.openAlbumErr"), get().language));
         });
     } else if (view.page === "artist") {
       set({ detailLoading: true, activeArtist: null });
@@ -559,7 +580,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         .then((activeArtist) => set({ activeArtist, detailLoading: false }))
         .catch((e) => {
           set({ detailLoading: false });
-          get().showToast(friendlyError(e, "No se pudo abrir este artista."));
+          get().showToast(friendlyError(e, translate(get().language, "store.openArtistErr"), get().language));
         });
     } else if (view.page === "liked") {
       get().refreshLibrary();
@@ -648,7 +669,29 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   toggleThemeStyle: async () => {
     const next: ThemeStyle = get().themeStyle === "blue" ? "pink" : "blue";
     await get().setThemeStyle(next);
-    get().showToast(next === "blue" ? "Estilo Azul activado" : "Estilo Rosa activado");
+    const themeLabel = translate(get().language, next === "blue" ? "set.themeTitle" : "set.themeTitle");
+    void themeLabel;
+    get().showToast(
+      get().language === "en"
+        ? next === "blue"
+          ? "Blue theme active"
+          : "Pink theme active"
+        : next === "blue"
+          ? "Estilo Azul activado"
+          : "Estilo Rosa activado",
+    );
+  },
+  setLanguagePref: (languagePref) => {
+    const language = resolveLanguage(languagePref);
+    try {
+      localStorage.setItem("spotmel-language", languagePref);
+    } catch {
+      // ignore
+    }
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = language;
+    }
+    set({ languagePref, language });
   },
   setNetworkOffline: (networkOffline) => set({ networkOffline }),
 
@@ -656,7 +699,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     const settings = await api.updateSettings({ metadataProvider });
     set({ settings });
     get().showToast(
-      `Metadata cambiada a ${metadataProvider === "spotify" ? "Spotify" : "YouTube Music"}`,
+      translate(get().language, "store.providerChanged", {
+        name: metadataProvider === "spotify" ? "Spotify" : "YouTube Music",
+      }),
     );
     await Promise.all([get().refreshHome(), get().refreshLibrary()]);
     const q = get().searchQuery.trim();
@@ -678,7 +723,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       set({ searchResult, recentSearches, searchLoading: false });
     } catch (e) {
       set({ searchLoading: false });
-      get().showToast(friendlyError(e, "Sin conexión. Conéctate a internet para buscar."));
+      get().showToast(
+        friendlyError(e, translate(get().language, "store.searchOfflineFallback"), get().language),
+      );
     }
   },
 
@@ -700,15 +747,16 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         }
         return { likedKeys: nextSet, likedTracks: nextTracks };
       });
+      const lang = get().language;
       get().showToast(
         likedNow
           ? get().settings?.autoDownloadLiked
-            ? "Añadida a Me gusta (descarga automática en cola)"
-            : "Añadida a Tus me gusta"
-          : "Quitada de Tus me gusta",
+            ? translate(lang, "store.likeAddedAuto")
+            : translate(lang, "store.likeAdded")
+          : translate(lang, "store.likeRemoved"),
       );
     } catch (e) {
-      get().showToast(`Error con Me gusta: ${String(e)}`);
+      get().showToast(translate(get().language, "store.likeError", { err: String(e) }));
     }
   },
 
@@ -719,7 +767,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       set({ sourceCandidates, sourceLoading: false });
     } catch (e) {
       set({ sourceLoading: false });
-      get().showToast(`No se pudieron buscar alternativas: ${String(e)}`);
+      get().showToast(translate(get().language, "store.altError", { err: String(e) }));
     }
   },
 
@@ -733,9 +781,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     try {
       const snap = await api.pinAudioSource(track, candidate);
       set({ player: snap });
-      get().showToast(`Fuente fijada: ${candidate.title}`);
+      get().showToast(translate(get().language, "store.sourcePinned", { title: candidate.title }));
     } catch (e) {
-      get().showToast(`Error cargando fuente: ${String(e)}`);
+      get().showToast(translate(get().language, "store.sourceError", { err: String(e) }));
     }
   },
 
@@ -747,8 +795,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     const seeds = get().createPlaylistModal.seedTracks;
     set({ createPlaylistModal: { open: false, seedTracks: [] } });
     try {
+      const lang = get().language;
       const detail = await api.createPlaylist(
-        name.trim() || "Mi playlist SpotMel",
+        name.trim() || translate(lang, "store.defaultPlaylistName"),
         seeds,
         useSpotify,
       );
@@ -758,9 +807,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         provider: detail.summary.provider,
         id: detail.summary.id,
       });
-      get().showToast(`Playlist "${detail.summary.name}" creada`);
+      get().showToast(translate(lang, "store.playlistCreated", { name: detail.summary.name }));
     } catch (e) {
-      get().showToast(`Error creando playlist: ${String(e)}`);
+      get().showToast(translate(get().language, "store.playlistCreateErr", { err: String(e) }));
     }
   },
 
@@ -799,7 +848,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
           // ignore
         }
         if (manual) {
-          get().showToast(`Ya tienes la última versión (v${info.currentVersion})`);
+          get().showToast(translate(get().language, "upd.upToDate", { ver: info.currentVersion }));
         }
       }
     } catch (e) {
@@ -809,7 +858,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         lastUpdateCheckOk: false,
       });
       if (manual) {
-        get().showToast(`No se pudo comprobar actualizaciones: ${String(e)}`);
+        get().showToast(translate(get().language, "upd.checkError", { err: String(e) }));
       }
     }
   },
@@ -840,7 +889,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     set({ updateModalOpen: false });
   },
   showToast: (raw) => {
-    const toast = friendlyError(raw, raw);
+    const toast = friendlyError(raw, raw, get().language);
     set({ toast });
     window.setTimeout(() => {
       if (get().toast === toast) {
@@ -849,3 +898,12 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     }, 3200);
   },
 }));
+
+export function useT() {
+  const language = useSpotMelStore((s) => s.language);
+  const t = useCallback(
+    (key: I18nKey, vars?: Record<string, string | number>) => translate(language, key, vars),
+    [language],
+  );
+  return { t, language };
+}

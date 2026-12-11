@@ -9,6 +9,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { formatDuration } from "../../api";
+import { useT } from "../../store/useSpotMelStore";
 import type { Mp3SkinId, RepeatMode, ShuffleMode, Track } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
 import { SKIN_PALETTES } from "./skinAssets";
@@ -50,6 +51,7 @@ export function OledDisplay({
   onToggleShuffle,
   onSeek,
 }: OledDisplayProps) {
+  const { t } = useT();
   const safeDur = Math.max(durMs, 1);
   const [scrubMs, setScrubMs] = useState<number | null>(null);
   const [holdPosMs, setHoldPosMs] = useState<number | null>(null);
@@ -113,7 +115,7 @@ export function OledDisplay({
         <span className="hw-oled-status-left">
           <span className="hw-oled-dot" data-playing={isPlaying} data-loading={isLoading} />
           <span className="hw-oled-state-txt">
-            {isLoading ? "CARGANDO" : isPlaying ? "REPRODUCIENDO" : "EN PAUSA"}
+            {isLoading ? t("hw.status.loading") : isPlaying ? t("hw.status.playing") : t("hw.status.paused")}
           </span>
         </span>
 
@@ -123,15 +125,9 @@ export function OledDisplay({
             className="hw-oled-shuffle-btn"
             data-active={isShuffleOn}
             data-smart={shuffleMode === "smart_shuffle"}
-            aria-label={
-              shuffleMode === "smart_shuffle"
-                ? "Aleatorio con recomendaciones (toca para apagar)"
-                : isShuffleOn
-                  ? "Aleatorio activado (toca para pasar a recomendaciones)"
-                  : "Activar modo aleatorio"
-            }
+            aria-label={t("hw.shuffleTitle")}
             aria-pressed={isShuffleOn}
-            title="Cambiar modo: Normal / Aleatorio / Aleatorio + Recomendaciones"
+            title={t("hw.shuffleTitle")}
             onClick={(e) => {
               e.stopPropagation();
               triggerHaptic(8);
@@ -141,15 +137,15 @@ export function OledDisplay({
             {shuffleMode === "smart_shuffle" ? <Sparkles size={12} /> : <Shuffle size={12} />}
             <span>
               {shuffleMode === "smart_shuffle"
-                ? "Recs"
+                ? t("hw.shuffleLabelRecs")
                 : isShuffleOn
-                  ? "Aleatorio"
-                  : "Normal"}
+                  ? t("hw.shuffleLabelOn")
+                  : t("hw.shuffleLabelOff")}
             </span>
           </button>
 
           {repeatMode !== "off" && (
-            <span className="hw-oled-repeat-pill" title="Repetir">
+            <span className="hw-oled-repeat-pill" title={t("player.repeat")}>
               {repeatMode === "track" ? <Repeat1 size={11} /> : <Repeat size={11} />}
             </span>
           )}
@@ -182,13 +178,13 @@ export function OledDisplay({
         <div className="hw-oled-meta">
           <h2 className="hw-oled-title">{track.title}</h2>
           <p className="hw-oled-artist">
-            {track.artists.map((a) => a.name).join(", ") || "Artista desconocido"}
+            {track.artists.map((a) => a.name).join(", ") || t("hw.unknownArtist")}
           </p>
           <p className="hw-oled-album">{track.album?.name || contextLabel || "SpotMel"}</p>
 
           <div className="hw-oled-tech">
             <span className="hw-oled-counter tabular-num">{trackCounter}</span>
-            <span className="hw-oled-vol-chip tabular-num" title="Volumen actual (gira el aro para ajustar)">
+            <span className="hw-oled-vol-chip tabular-num" title={t("hw.volumeTooltip")}>
               {muted || shownVol === 0 ? <VolumeX size={10} /> : <Volume2 size={10} />}
               <span>{shownVol}%</span>
             </span>
@@ -231,7 +227,7 @@ export function OledDisplay({
           className="hw-oled-scrub-touch"
           role="slider"
           tabIndex={0}
-          aria-label="Progreso de reproducción"
+          aria-label={t("player.progressAria")}
           aria-valuemin={0}
           aria-valuemax={safeDur}
           aria-valuenow={clampedPos}

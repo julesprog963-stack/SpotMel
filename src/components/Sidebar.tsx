@@ -9,10 +9,11 @@ import {
   Search,
 } from "lucide-react";
 import { api } from "../api";
-import { useSpotMelStore, type LibraryFilter } from "../store/useSpotMelStore";
+import { useSpotMelStore, useT, type LibraryFilter } from "../store/useSpotMelStore";
 import type { PlaylistSummary, Track } from "../types";
 
 export function Sidebar() {
+  const { t } = useT();
   const {
     history,
     historyIndex,
@@ -75,7 +76,7 @@ export function Sidebar() {
     if (!tracks.length) return;
     try {
       await api.addTracksToPlaylist(pl.provider, pl.id, tracks);
-      showToast(`Añadidas ${tracks.length} canción(es) a "${pl.name}"`);
+      showToast(t("side.addedToPlaylist", { count: tracks.length, name: pl.name }));
       void useSpotMelStore.getState().refreshLibrary();
     } catch (err) {
       showToast(String(err));
@@ -91,28 +92,28 @@ export function Sidebar() {
   });
 
   const filters: { id: LibraryFilter; label: string }[] = [
-    { id: "all", label: "Todo" },
-    { id: "playlists", label: "Playlists" },
+    { id: "all", label: t("side.all") },
+    { id: "playlists", label: t("side.playlists") },
   ];
 
   return (
     <aside
       className="sidebar"
       data-compact={sidebarCompact}
-      aria-label="Tu Biblioteca"
+      aria-label={t("side.library")}
     >
       <div className="sidebar-header">
         <button
           type="button"
           className="sidebar-collapse-btn"
           onClick={() => setSidebarCompact(!sidebarCompact)}
-          title={sidebarCompact ? "Expandir Tu Biblioteca" : "Compactar Tu Biblioteca"}
+          title={sidebarCompact ? t("side.expandLibrary") : t("side.collapseLibrary")}
         >
           {sidebarCompact ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
           {!sidebarCompact && (
             <>
               <Library size={18} />
-              <span>Tu Biblioteca</span>
+              <span>{t("side.library")}</span>
             </>
           )}
         </button>
@@ -122,7 +123,7 @@ export function Sidebar() {
             type="button"
             className="icon-btn drop-target"
             data-drop-active={dropTargetId === "create"}
-            title="Crear playlist (también puedes arrastrar canciones aquí)"
+            title={t("side.createPlaylistTitle")}
             onClick={() => openCreatePlaylist([])}
             onDragOver={(e) => {
               e.preventDefault();
@@ -138,7 +139,7 @@ export function Sidebar() {
 
       {!sidebarCompact && (
         <>
-          <div className="chip-row" role="tablist" aria-label="Filtrar biblioteca">
+          <div className="chip-row" role="tablist" aria-label={t("side.filterLibrary")}>
             {filters.map((f) => (
               <button
                 key={f.id}
@@ -159,14 +160,14 @@ export function Sidebar() {
               type="search"
               value={librarySearch}
               onChange={(e) => setLibrarySearch(e.target.value)}
-              placeholder="Filtrar en biblioteca"
-              aria-label="Filtrar biblioteca"
+              placeholder={t("side.filterPlaceholder")}
+              aria-label={t("side.filterLibrary")}
             />
           </div>
         </>
       )}
 
-      <nav className="library-list" aria-label="Colecciones">
+      <nav className="library-list" aria-label={t("side.collections")}>
         <button
           type="button"
           className="library-row drop-target"
@@ -179,17 +180,17 @@ export function Sidebar() {
           }}
           onDragLeave={() => setDropTargetId(null)}
           onDrop={(e) => void handleDropOnLiked(e)}
-          title="Canciones que te gustan y descargas"
+          title={t("side.likedTitle")}
         >
           <span className="cover-badge liked-badge">
             <Heart size={16} fill="currentColor" />
           </span>
           {!sidebarCompact && (
             <span className="library-row-meta">
-              <strong>Tus me gusta</strong>
+              <strong>{t("side.likedSongs")}</strong>
               <span>
-                Playlist · {likedTracks.length} canciones
-                {completedDownloads > 0 ? ` · ${completedDownloads} offline` : ""}
+                {t("side.playlistTracks", { count: likedTracks.length })}
+                {completedDownloads > 0 ? t("side.offlineCount", { count: completedDownloads }) : ""}
               </span>
             </span>
           )}
@@ -217,7 +218,7 @@ export function Sidebar() {
               }}
               onDragLeave={() => setDropTargetId(null)}
               onDrop={(e) => void handleDropOnPlaylist(e, pl)}
-              title={`${pl.name} (arrastra canciones aquí para añadir)`}
+              title={t("side.dragHint", { name: pl.name })}
             >
               {pl.coverUrl ? (
                 <img src={pl.coverUrl} alt="" className="library-thumb" />
@@ -231,7 +232,7 @@ export function Sidebar() {
                   <strong>{pl.name}</strong>
                   <span>
                     {pl.isLocal ? "Local" : pl.provider === "spotify" ? "Spotify" : "YTM"}
-                    {pl.trackCount != null ? ` · ${pl.trackCount} pistas` : ""}
+                    {pl.trackCount != null ? ` · ${t("side.tracksCount", { count: pl.trackCount })}` : ""}
                   </span>
                 </span>
               )}

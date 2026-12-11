@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../api";
-import { useSpotMelStore } from "../store/useSpotMelStore";
+import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { Track } from "../types";
 
 interface TrackListProps {
@@ -35,6 +35,7 @@ export function TrackList({
   showAlbum = true,
   hideHeader = false,
 }: TrackListProps) {
+  const { t } = useT();
   const {
     player,
     likedKeys,
@@ -114,7 +115,7 @@ export function TrackList({
     const dl = downloadMap.get(key);
     const hasLocal = dl?.status === "completed" || Boolean(track.localPath);
     if (isOffline && !hasLocal) {
-      showToast("Descarga esta canción con conexión para escucharla sin internet");
+      showToast(t("tracks.needDownloadOffline"));
       return;
     }
     if (currentKey === key) {
@@ -214,14 +215,14 @@ export function TrackList({
     if (committed) {
       const snap = await api.addToQueue([track]);
       setPlayerState(snap);
-      showToast(`Añadida a la cola: ${track.title}`);
+      showToast(t("tracks.addedToQueue", { title: track.title }));
     }
   };
 
   if (tracks.length === 0) {
     return (
       <div className="empty-state">
-        <p>No hay canciones para mostrar aquí.</p>
+        <p>{t("tracks.empty")}</p>
       </div>
     );
   }
@@ -231,10 +232,10 @@ export function TrackList({
       {!hideHeader && (
         <div className="track-list-header" aria-hidden="true">
           <span>#</span>
-          <span>Título</span>
-          {showAlbum && <span className="hide-mobile">Álbum</span>}
-          <span className="track-col-actions">Acciones</span>
-          <span className="track-col-duration">Duración</span>
+          <span>{t("tracks.colTitle")}</span>
+          {showAlbum && <span className="hide-mobile">{t("tracks.colAlbum")}</span>}
+          <span className="track-col-actions">{t("tracks.colActions")}</span>
+          <span className="track-col-duration">{t("tracks.colDuration")}</span>
         </div>
       )}
 
@@ -276,7 +277,11 @@ export function TrackList({
               <button
                 type="button"
                 className="track-num-btn hide-mobile"
-                aria-label={active && isPlaying ? `Pausar ${track.title}` : `Reproducir ${track.title}`}
+                aria-label={
+                  active && isPlaying
+                    ? t("tracks.pauseAria", { title: track.title })
+                    : t("tracks.playAria", { title: track.title })
+                }
                 onClick={() => void handlePlayRow(idx, track)}
               >
                 {active && isPlaying ? (
@@ -307,14 +312,14 @@ export function TrackList({
                     {isDownloaded && (
                       <span
                         className="downloaded-badge-circle"
-                        title="Descargada para uso offline"
-                        aria-label="Descargada"
+                        title={t("tracks.downloadedTooltip")}
+                        aria-label={t("tracks.downloadedAria")}
                       >
                         <ArrowDown size={10} strokeWidth={3} />
                       </span>
                     )}
                     {isDownloading && (
-                      <span className="dl-progress-badge" title="Descargando...">
+                      <span className="dl-progress-badge" title={t("tracks.downloadingTooltip")}>
                         {Math.round((dl?.progress ?? 0) * 100)}%
                       </span>
                     )}
@@ -375,9 +380,9 @@ export function TrackList({
                   type="button"
                   className="icon-btn-sm"
                   data-liked={liked}
-                  aria-label={liked ? "Quitar Me gusta" : "Dar Me gusta"}
+                  aria-label={liked ? t("tracks.unlike") : t("tracks.like")}
                   onClick={() => void toggleLike(track)}
-                  title={liked ? "Quitar de Tus me gusta" : "Guardar en Tus me gusta"}
+                  title={liked ? t("tracks.unlikeTitle") : t("tracks.likeTitle")}
                 >
                   <Heart size={16} fill={liked ? "currentColor" : "none"} />
                 </button>
@@ -385,7 +390,7 @@ export function TrackList({
                 <button
                   type="button"
                   className="icon-btn-sm"
-                  aria-label={`Opciones para ${track.title}`}
+                  aria-label={t("tracks.optionsFor", { title: track.title })}
                   onClick={(e) => {
                     e.stopPropagation();
                     setMenuTrack(track);
@@ -412,7 +417,7 @@ export function TrackList({
             className="ghost-btn"
             onClick={() => setVisibleLimit((cur) => Math.min(tracks.length, cur + 120))}
           >
-            Mostrando {renderedTracks.length} de {tracks.length} · Cargar más
+            {t("tracks.showingMore", { shown: renderedTracks.length, total: tracks.length })}
           </button>
         </div>
       )}
@@ -433,7 +438,7 @@ export function TrackList({
                 <div
                   className="track-action-sheet"
                   role="dialog"
-                  aria-label={`Opciones para ${menuTrack.title}`}
+                  aria-label={t("tracks.optionsFor", { title: menuTrack.title })}
                   onClick={(e) => e.stopPropagation()}
                 >
                   <div className="track-sheet-head">
@@ -446,12 +451,12 @@ export function TrackList({
                     )}
                     <div className="track-sheet-meta">
                       <strong>{menuTrack.title}</strong>
-                      <span>{menuTrack.artists.map((a) => a.name).join(", ") || "Artista"}</span>
+                      <span>{menuTrack.artists.map((a) => a.name).join(", ") || t("home.artistFallback")}</span>
                     </div>
                     <button
                       type="button"
                       className="icon-btn-sm"
-                      aria-label="Cerrar menú"
+                      aria-label={t("tracks.closeMenu")}
                       onClick={() => setMenuTrack(null)}
                     >
                       <X size={18} />
@@ -463,80 +468,80 @@ export function TrackList({
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        const t = menuTrack;
+                        const tTrack = menuTrack;
                         setMenuTrack(null);
-                        void api.playNext([t]).then((snap) => {
+                        void api.playNext([tTrack]).then((snap) => {
                           setPlayerState(snap);
-                          showToast(`Se reproducirá después: ${t.title}`);
+                          showToast(t("tracks.playNextToast", { title: tTrack.title }));
                         });
                       }}
                     >
-                      <ListEnd size={18} /> Reproducir después
+                      <ListEnd size={18} /> {t("tracks.playNext")}
                     </button>
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        const t = menuTrack;
+                        const tTrack = menuTrack;
                         setMenuTrack(null);
-                        void api.addToQueue([t]).then((snap) => {
+                        void api.addToQueue([tTrack]).then((snap) => {
                           setPlayerState(snap);
-                          showToast(`Añadida a la cola: ${t.title}`);
+                          showToast(t("tracks.addedToQueue", { title: tTrack.title }));
                         });
                       }}
                     >
-                      <ListPlus size={18} /> Añadir a la cola
+                      <ListPlus size={18} /> {t("tracks.addToQueue")}
                     </button>
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        const t = menuTrack;
+                        const tTrack = menuTrack;
                         setMenuTrack(null);
-                        setAddToPlaylistTrack(t);
+                        setAddToPlaylistTrack(tTrack);
                       }}
                     >
-                      <Sparkles size={18} /> Añadir a playlist
+                      <Sparkles size={18} /> {t("tracks.addToPlaylist")}
                     </button>
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        const t = menuTrack;
+                        const tTrack = menuTrack;
                         setMenuTrack(null);
-                        void openSourcePicker(t);
+                        void openSourcePicker(tTrack);
                       }}
                     >
-                      <SlidersHorizontal size={18} /> Cambiar fuente de audio
+                      <SlidersHorizontal size={18} /> {t("tracks.changeSource")}
                     </button>
                     {mDownloaded ? (
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          const t = menuTrack;
+                          const tTrack = menuTrack;
                           setMenuTrack(null);
                           void api.deleteDownload(mKey).then(() => {
                             void refreshDownloads();
-                            showToast(`Descarga eliminada: ${t.title}`);
+                            showToast(t("tracks.downloadRemoved", { title: tTrack.title }));
                           });
                         }}
                       >
-                        <Trash2 size={18} /> Quitar descarga
+                        <Trash2 size={18} /> {t("tracks.removeDownload")}
                       </button>
                     ) : (
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          const t = menuTrack;
+                          const tTrack = menuTrack;
                           setMenuTrack(null);
-                          void api.downloadTracks([t]).then(() =>
-                            showToast(`Descargando: ${t.title}`),
+                          void api.downloadTracks([tTrack]).then(() =>
+                            showToast(t("tracks.downloadingTrack", { title: tTrack.title })),
                           );
                         }}
                       >
-                        <Download size={18} /> Descargar offline
+                        <Download size={18} /> {t("tracks.downloadOffline")}
                       </button>
                     )}
                     {menuTrack.album?.id && (
@@ -544,16 +549,16 @@ export function TrackList({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          const t = menuTrack;
+                          const tTrack = menuTrack;
                           setMenuTrack(null);
                           navigate({
                             page: "album",
-                            provider: t.provider,
-                            id: t.album!.id,
+                            provider: tTrack.provider,
+                            id: tTrack.album!.id,
                           });
                         }}
                       >
-                        <Disc3 size={18} /> Ir al álbum
+                        <Disc3 size={18} /> {t("tracks.goToAlbum")}
                       </button>
                     )}
                     {menuTrack.artists[0]?.id && (
@@ -561,16 +566,16 @@ export function TrackList({
                         type="button"
                         role="menuitem"
                         onClick={() => {
-                          const t = menuTrack;
+                          const tTrack = menuTrack;
                           setMenuTrack(null);
                           navigate({
                             page: "artist",
-                            provider: t.provider,
-                            id: t.artists[0].id,
+                            provider: tTrack.provider,
+                            id: tTrack.artists[0].id,
                           });
                         }}
                       >
-                        <User size={18} /> Ir al artista
+                        <User size={18} /> {t("tracks.goToArtist")}
                       </button>
                     )}
                   </div>

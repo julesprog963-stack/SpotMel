@@ -24,33 +24,20 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { UpdateModal } from "./components/UpdateModal";
 import { MainView } from "./components/Views";
-import { useSpotMelStore } from "./store/useSpotMelStore";
+import { getDrawerThemes, translate } from "./i18n";
+import { useSpotMelStore, useT } from "./store/useSpotMelStore";
 import type {
   BrowseSection,
   DownloadEntry,
   PlayerStateSnapshot,
   PlaylistDetail,
   PlaylistSummary,
-  ThemeStyle,
   Track,
 } from "./types";
 
-const DRAWER_THEMES: { id: ThemeStyle; label: string }[] = [
-  { id: "blue", label: "Azul" },
-  { id: "pink", label: "Rosa" },
-  { id: "emerald", label: "Esmeralda" },
-  { id: "amber", label: "Ámbar" },
-  { id: "violet", label: "Violeta" },
-  { id: "silver", label: "Plata" },
-  { id: "crimson", label: "Carmesí" },
-  { id: "cyan", label: "Cian" },
-  { id: "coral", label: "Coral" },
-  { id: "lime", label: "Lima" },
-  { id: "indigo", label: "Índigo" },
-  { id: "rosegold", label: "Oro rosa" },
-];
-
 export default function App() {
+  const { t, language } = useT();
+  const drawerThemes = getDrawerThemes(language);
   const {
     initialized,
     bootstrap,
@@ -80,6 +67,8 @@ export default function App() {
     openCreatePlaylist,
     settings,
     themeStyle,
+    languagePref,
+    setLanguagePref,
     networkOffline,
     maybeAutoCheckUpdates,
     showToast,
@@ -142,7 +131,8 @@ export default function App() {
       }),
       listen<string>("download-error", (e) => {
         if (e.payload) {
-          showToast(friendlyError(e.payload, "No se pudo descargar una canción. Reintenta con buena conexión."));
+          const lang = useSpotMelStore.getState().language;
+          showToast(friendlyError(e.payload, translate(lang, "store.downloadErr"), lang));
         }
       }),
       listen("likes-updated", () => {
@@ -174,7 +164,8 @@ export default function App() {
       }),
       listen<string>("spotify-sp-dc", (e) => {
         if (e.payload) {
-          showToast("Conectando cuenta de Spotify...");
+          const lang = useSpotMelStore.getState().language;
+          showToast(translate(lang, "app.spotifyConnecting"));
           void api
             .completeSpotifyCookie(e.payload)
             .then(async (profile) => {
@@ -183,7 +174,11 @@ export default function App() {
                 useSpotMelStore.getState().refreshHome(),
                 refreshLibrary(),
               ]);
-              showToast(`Spotify conectado: ${profile.displayName}`);
+              showToast(
+                translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
+                  name: profile.displayName,
+                }),
+              );
             })
             .catch((err) => showToast(`Spotify: ${String(err)}`));
         }
@@ -198,7 +193,11 @@ export default function App() {
                 useSpotMelStore.getState().refreshHome(),
                 refreshLibrary(),
               ]);
-              showToast(`Spotify conectado: ${profile.displayName}`);
+              showToast(
+                translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
+                  name: profile.displayName,
+                }),
+              );
             })
             .catch((err) => showToast(`Spotify: ${String(err)}`));
         }
@@ -232,14 +231,14 @@ export default function App() {
   useEffect(() => {
     const handleOffline = () => {
       setNetworkOffline(true);
-      showToast("Sin conexión · Modo offline automático activo");
+      showToast(translate(useSpotMelStore.getState().language, "app.offlineAutoToast"));
     };
     const handleOnline = () => {
       setNetworkOffline(false);
       void refreshHome();
       void refreshLibrary();
       maybeAutoCheckUpdates();
-      showToast("Conexión restaurada");
+      showToast(translate(useSpotMelStore.getState().language, "app.onlineRestoredToast"));
     };
     window.addEventListener("offline", handleOffline);
     window.addEventListener("online", handleOnline);
@@ -292,7 +291,7 @@ export default function App() {
       <div className="splash-screen">
         <img src={spotmelLogo} alt="SpotMel" className="splash-logo" />
         <div className="spinner-xs lg" />
-        <p>Iniciando SpotMel...</p>
+        <p>{t("app.starting")}</p>
       </div>
     );
   }
@@ -323,7 +322,7 @@ export default function App() {
       <PlayerBar />
 
       {/* Mobile Material-3 style 4-tab Bottom Navigation */}
-      <nav className="mobile-bottom-nav" aria-label="Navegación móvil">
+      <nav className="mobile-bottom-nav" aria-label={t("app.mobileNavAria")}>
         <button
           type="button"
           className="mobile-nav-item"
@@ -337,7 +336,7 @@ export default function App() {
           <span className="mobile-nav-pill">
             <Home size={20} strokeWidth={!mobileCreateOpen && currentView?.page === "home" ? 2.4 : 1.9} />
           </span>
-          <span>Inicio</span>
+          <span>{t("app.nav.home")}</span>
         </button>
 
         <button
@@ -353,7 +352,7 @@ export default function App() {
           <span className="mobile-nav-pill">
             <Search size={20} strokeWidth={!mobileCreateOpen && currentView?.page === "search" ? 2.4 : 1.9} />
           </span>
-          <span>Buscar</span>
+          <span>{t("app.nav.search")}</span>
         </button>
 
         <button
@@ -379,7 +378,7 @@ export default function App() {
               }
             />
           </span>
-          <span>Biblioteca</span>
+          <span>{t("app.nav.library")}</span>
         </button>
 
         <button
@@ -394,7 +393,7 @@ export default function App() {
           <span className="mobile-nav-pill">
             {mobileCreateOpen ? <X size={20} strokeWidth={2.4} /> : <Plus size={21} strokeWidth={2.1} />}
           </span>
-          <span>{mobileCreateOpen ? "Cerrar" : "Crear"}</span>
+          <span>{mobileCreateOpen ? t("app.nav.close") : t("app.nav.create")}</span>
         </button>
       </nav>
 
@@ -407,7 +406,7 @@ export default function App() {
         >
           <aside
             className="mobile-drawer"
-            aria-label="Perfil y configuración rápida"
+            aria-label={t("app.drawer.aria")}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="drawer-user-header">
@@ -415,7 +414,7 @@ export default function App() {
                 {settings?.spotifyUserImage ? (
                   <img
                     src={settings.spotifyUserImage}
-                    alt={settings.spotifyUserName || "Perfil"}
+                    alt={settings.spotifyUserName || "SpotMel"}
                     className="mobile-avatar-img"
                   />
                 ) : (
@@ -424,22 +423,45 @@ export default function App() {
               </span>
               <div>
                 <strong>{settings?.spotifyUserName || "SpotMel"}</strong>
-                <span>{settings?.offlineMode ? "Modo sin conexión" : "En línea"}</span>
+                <span>{settings?.offlineMode ? t("app.drawer.offlineMode") : t("app.drawer.online")}</span>
               </div>
             </div>
 
             <div className="drawer-theme-box">
-              <span>Estilo visual</span>
+              <span>{t("app.drawer.language")}</span>
               <div className="drawer-theme-pills">
-                {DRAWER_THEMES.map((t) => (
+                {(
+                  [
+                    ["auto", t("app.drawer.langAuto")],
+                    ["es", "Español"],
+                    ["en", "English"],
+                  ] as const
+                ).map(([id, label]) => (
                   <button
-                    key={t.id}
+                    key={id}
                     type="button"
                     className="chip"
-                    aria-selected={themeStyle === t.id}
-                    onClick={() => void useSpotMelStore.getState().setThemeStyle(t.id)}
+                    aria-selected={languagePref === id}
+                    onClick={() => setLanguagePref(id)}
                   >
-                    <span className="theme-dot" data-style={t.id} /> {t.label}
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="drawer-theme-box">
+              <span>{t("app.drawer.visualStyle")}</span>
+              <div className="drawer-theme-pills">
+                {drawerThemes.map((th) => (
+                  <button
+                    key={th.id}
+                    type="button"
+                    className="chip"
+                    aria-selected={themeStyle === th.id}
+                    onClick={() => void useSpotMelStore.getState().setThemeStyle(th.id)}
+                  >
+                    <span className="theme-dot" data-style={th.id} /> {th.label}
                   </button>
                 ))}
               </div>
@@ -453,7 +475,7 @@ export default function App() {
                   setRightPanel("queue");
                 }}
               >
-                <ListMusic size={20} /> Cola e historial
+                <ListMusic size={20} /> {t("app.drawer.queueHistory")}
               </button>
               <button
                 type="button"
@@ -462,7 +484,7 @@ export default function App() {
                   setRightPanel("jam");
                 }}
               >
-                <Radio size={20} /> Jam
+                <Radio size={20} /> {t("app.drawer.jam")}
               </button>
               <button
                 type="button"
@@ -471,7 +493,7 @@ export default function App() {
                   setSkinDrawerOpen(true);
                 }}
               >
-                <Layers size={20} /> Reproductor y estilos
+                <Layers size={20} /> {t("app.drawer.playerStyles")}
               </button>
               <button
                 type="button"
@@ -480,7 +502,7 @@ export default function App() {
                   setSceneDrawerOpen(true);
                 }}
               >
-                <Sparkles size={20} /> Atmósfera
+                <Sparkles size={20} /> {t("app.drawer.atmosphere")}
               </button>
               <button
                 type="button"
@@ -489,7 +511,7 @@ export default function App() {
                   navigate({ page: "settings" });
                 }}
               >
-                <Settings size={20} /> Configuración
+                <Settings size={20} /> {t("app.drawer.settings")}
               </button>
             </nav>
           </aside>
@@ -506,7 +528,7 @@ export default function App() {
           <div
             className="mobile-create-sheet"
             role="dialog"
-            aria-label="Acciones rápidas"
+            aria-label={t("app.createSheet.aria")}
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -521,8 +543,8 @@ export default function App() {
                 <ListMusic size={20} />
               </span>
               <div>
-                <strong>Playlist</strong>
-                <span>Crea una playlist con tus canciones favoritas</span>
+                <strong>{t("app.createSheet.playlistTitle")}</strong>
+                <span>{t("app.createSheet.playlistDesc")}</span>
               </div>
             </button>
 
@@ -538,8 +560,8 @@ export default function App() {
                 <Radio size={20} />
               </span>
               <div>
-                <strong>Jam</strong>
-                <span>Escucha música sincronizada con otros dispositivos</span>
+                <strong>{t("app.createSheet.jamTitle")}</strong>
+                <span>{t("app.createSheet.jamDesc")}</span>
               </div>
             </button>
 
@@ -555,8 +577,8 @@ export default function App() {
                 <Layers size={20} />
               </span>
               <div>
-                <strong>Personalizar MP3</strong>
-                <span>Elige entre 8 estilos clásicos, retro y modernos</span>
+                <strong>{t("app.createSheet.mp3Title")}</strong>
+                <span>{t("app.createSheet.mp3Desc")}</span>
               </div>
             </button>
           </div>

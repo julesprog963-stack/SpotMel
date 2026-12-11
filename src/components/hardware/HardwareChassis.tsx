@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import { api } from "../../api";
-import { useSpotMelStore } from "../../store/useSpotMelStore";
+import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import type { Mp3SkinId, PlayerStateSnapshot, Track } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
 import { OledDisplay } from "./OledDisplay";
@@ -41,6 +41,7 @@ export function HardwareChassis({
   onToggleLike,
   onSourcePicker,
 }: HardwareChassisProps) {
+  const { t } = useT();
   const {
     mp3Skin,
     history,
@@ -133,10 +134,10 @@ export function HardwareChassis({
       setPlayerState(snap);
       showToast(
         snap.shuffleMode === "off"
-          ? "Orden normal"
+          ? t("player.shuffleOffToast")
           : snap.shuffleMode === "smart_shuffle"
-            ? "Aleatorio + Recomendaciones"
-            : "Aleatorio (lista actual)",
+            ? t("player.shuffleRecsToast")
+            : t("player.shuffleListToast"),
       );
     });
   };
@@ -208,7 +209,7 @@ export function HardwareChassis({
     <div
       className="hw-overlay"
       role="dialog"
-      aria-label="Reproductor MP3 SpotMel"
+      aria-label={t("hw.aria")}
       data-closing={isClosing}
       style={{
         background: `rgba(6, 8, 12, ${backdropAlpha})`,
@@ -230,7 +231,7 @@ export function HardwareChassis({
       >
         <img
           src={artworkUrl}
-          alt={`Carcasa ${mp3Skin}`}
+          alt={t("hw.shellAlt", { skin: mp3Skin })}
           className="hw-device-artwork"
           draggable={false}
         />
@@ -249,7 +250,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn pill"
           style={pctStyle(layout.estilo)}
-          aria-label="Personalizar estilo de reproductor MP3"
+          aria-label={t("hw.customizeAria")}
           onClick={() => {
             triggerHaptic(8);
             setSkinDrawerOpen(true);
@@ -289,7 +290,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn circle"
           style={pctStyle(layout.back)}
-          aria-label="Minimizar reproductor"
+          aria-label={t("hw.minimizeAria")}
           onClick={() => {
             triggerHaptic(8);
             requestClose();
@@ -301,7 +302,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn circle"
           style={pctStyle(layout.option)}
-          aria-label="Abrir cola e historial"
+          aria-label={t("hw.openQueueAria")}
           onClick={() => {
             triggerHaptic(8);
             requestClose(() => setRightPanel("queue"));
@@ -329,7 +330,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn micro"
           style={pctStyle(layout.micro.home)}
-          aria-label="Ir a Inicio"
+          aria-label={t("hw.goHomeAria")}
           onClick={() => {
             triggerHaptic(8);
             requestClose(() => navigate({ page: "home" }));
@@ -341,7 +342,7 @@ export function HardwareChassis({
           className="hw-sprite-btn micro"
           style={pctStyle(layout.micro.lyrics)}
           data-active={history[historyIndex]?.page === "lyrics"}
-          aria-label="Ver letra"
+          aria-label={t("player.viewLyrics")}
           onClick={() => {
             triggerHaptic(8);
             requestClose(() => navigate({ page: "lyrics" }));
@@ -352,7 +353,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn micro like"
           style={pctStyle(layout.micro.like)}
-          aria-label={liked ? "Quitar Me gusta" : "Dar Me gusta"}
+          aria-label={liked ? t("tracks.unlike") : t("tracks.like")}
           onPointerDown={() => setLikePressing(true)}
           onPointerUp={() => setLikePressing(false)}
           onPointerLeave={() => setLikePressing(false)}
@@ -367,7 +368,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn micro"
           style={pctStyle(layout.micro.scene)}
-          aria-label="Cambiar paisaje pixel art"
+          aria-label={t("home.changeAtmosphere")}
           onClick={() => {
             triggerHaptic(8);
             setSceneDrawerOpen(true);
@@ -378,7 +379,7 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn micro"
           style={pctStyle(layout.micro.src)}
-          aria-label="Cambiar fuente de audio"
+          aria-label={t("player.changeSourceAria")}
           onClick={() => {
             triggerHaptic(8);
             onSourcePicker();

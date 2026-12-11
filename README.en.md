@@ -4,22 +4,35 @@
 
 **Cross-platform music player (Android + Linux)** built with **Tauri v2, Rust, React/TypeScript, SQLite, and Media3**, crafted from the ground up to combine a clean, atmospheric interface with **instant offline playback**, **optional OAuth account sync**, and a collection of **photorealistic retro MP3 hardware players** switchable in real time.
 
-[![Version](https://img.shields.io/badge/version-v1.0.8--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.8)
+[![Version](https://img.shields.io/badge/version-v1.0.9--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.9)
 [![Platforms](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#building-from-source)
 [![Download APK](https://img.shields.io/badge/Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
 
-<p align="center">
-  <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.8 — Switching photorealistic retro MP3 skins, rotary volume wheel and tactile LED LIKE button" width="310" />
-</p>
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.9 — Switching photorealistic retro MP3 skins, rotary volume wheel and tactile LED LIKE button" width="230" /><br />
+      <b>Retro MP3 &amp; Rotary Wheel</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel v1.0.9 — Live Pixel Art Atmosphere switcher and backdrop opacity slider" width="230" /><br />
+      <b>Live Pixel Art Atmospheres</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel v1.0.9 — Auto-scrolling synchronized lyrics" width="230" /><br />
+      <b>Synced Lyrics</b>
+    </td>
+  </tr>
+</table>
 
 ---
 
 ## Quick Download (Android)
 
-> **Hardened Alpha (`v1.0.8`)** — Signed, R8-optimized release APK (~18 MB) built specifically for modern `arm64-v8a` Android devices, with zero debug overhead.
+> **Hardened Alpha (`v1.0.9`)** — Signed, R8-optimized release APK (~18 MB) built specifically for modern `arm64-v8a` Android devices, with zero debug overhead.
 
-1. Open [**Releases → Latest (`v1.0.8`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
-2. Download **`SpotMel-v1.0.8-android-arm64.apk`**.
+1. Open [**Releases → Latest (`v1.0.9`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
+2. Download **`SpotMel-v1.0.9-android-arm64.apk`**.
 3. Install the APK on your device (allow *"Install unknown apps"* if prompted). SpotMel automatically checks for new GitHub releases on launch and resume.
 
 ---
@@ -84,6 +97,7 @@
 ### Pixel Art Atmospheres & Extras
 - **24 Pixel Art Scenes across 4 Collections:** *Rainy Night*, *Folklórico*, *Coastal*, and *Nightlife / Clubs* (6 unique scenes per collection), with per-view rotation or pinned scene and a continuous **background opacity slider (`0%–100%`)**.
 - **Auto-Scrolling Synced Lyrics, 10-Band EQ & Jam:** live highlighted lyrics that follow playback automatically, 10-band equalizer, and local Wi-Fi Jam rooms with per-guest auth tokens.
+- **Bilingual UI (English / Español):** automatic OS locale detection with instant switching from **Settings** or the quick mobile profile drawer.
 - **Hardened Security & Auto-Update Prompts:** encrypted token storage on device, strict WebView CSP, Android WebView renderer/activity recovery (`onRenderProcessGone` + `ActivityRequested`), and automatic update alerts when a new GitHub release ships.
 
 ---

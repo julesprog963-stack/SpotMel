@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, Disc3, SlidersHorizontal, X } from "lucide-react";
 import { api, formatDuration } from "../api";
-import { useSpotMelStore } from "../store/useSpotMelStore";
+import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 
 export function Modals() {
+  const { t } = useT();
   const {
     sourcePickerTrack,
     sourceCandidates,
@@ -75,7 +76,7 @@ export function Modals() {
         <div className="dialog-header">
           <div>
             <h3>
-              <SlidersHorizontal size={17} /> Fuentes alternativas en YouTube Music
+              <SlidersHorizontal size={17} /> {t("mod.sourcesTitle")}
             </h3>
             {sourcePickerTrack && (
               <p className="muted-text">
@@ -88,7 +89,7 @@ export function Modals() {
           <button
             type="button"
             className="icon-btn-sm"
-            aria-label="Cerrar"
+            aria-label={t("app.nav.close")}
             onClick={closeSourcePicker}
           >
             <X size={16} />
@@ -97,10 +98,10 @@ export function Modals() {
 
         {sourceLoading ? (
           <div className="dialog-loading">
-            <span className="spinner-xs" /> Buscando mejores coincidencias de audio...
+            <span className="spinner-xs" /> {t("mod.searchingSources")}
           </div>
         ) : sourceCandidates.length === 0 ? (
-          <p className="muted-text">No se encontraron alternativas.</p>
+          <p className="muted-text">{t("mod.noSources")}</p>
         ) : (
           <div className="source-list">
             {sourceCandidates.map((cand) => (
@@ -121,7 +122,7 @@ export function Modals() {
                   <strong>{cand.title}</strong>
                   <span>
                     {cand.uploader} · {formatDuration(cand.durationMs)}
-                    {cand.isTopicChannel ? " · Canal oficial Topic" : ""}
+                    {cand.isTopicChannel ? t("mod.officialTopic") : ""}
                   </span>
                 </div>
                 <span className="source-score">{Math.round(cand.confidence * 100)}%</span>
@@ -144,11 +145,11 @@ export function Modals() {
         }}
       >
         <div className="dialog-header">
-          <h3>Nueva playlist</h3>
+          <h3>{t("mod.newPlaylist")}</h3>
           <button
             type="button"
             className="icon-btn-sm"
-            aria-label="Cerrar"
+            aria-label={t("app.nav.close")}
             onClick={closeCreatePlaylist}
           >
             <X size={16} />
@@ -158,23 +159,23 @@ export function Modals() {
         <form onSubmit={onCreateSubmit} className="dialog-form">
           {createPlaylistModal.seedTracks.length > 0 && (
             <p className="seed-banner">
-              Se incluirán {createPlaylistModal.seedTracks.length} canción(es) arrastrada(s).
+              {t("mod.seedTracks", { count: createPlaylistModal.seedTracks.length })}
             </p>
           )}
           <label className="field">
-            <span>Nombre de la playlist</span>
+            <span>{t("mod.playlistName")}</span>
             <input
               type="text"
               autoFocus
               value={playlistName}
               onChange={(e) => setPlaylistName(e.target.value)}
-              placeholder="Ej. Noche de estudio"
+              placeholder={t("mod.playlistPlaceholder")}
             />
           </label>
 
           {settings?.spotifyLoggedIn && (
             <label className="toggle-row">
-              <span>Sincronizar con mi cuenta</span>
+              <span>{t("mod.syncAccount")}</span>
               <input
                 type="checkbox"
                 className="spotmel-switch"
@@ -186,10 +187,10 @@ export function Modals() {
 
           <div className="dialog-actions">
             <button type="button" className="secondary-btn" onClick={closeCreatePlaylist}>
-              Cancelar
+              {t("rp.cancel")}
             </button>
             <button type="submit" className="primary-btn">
-              Crear playlist
+              {t("mod.createPlaylist")}
             </button>
           </div>
         </form>
@@ -209,13 +210,13 @@ export function Modals() {
       >
         <div className="dialog-header">
           <div>
-            <h3>Añadir a una playlist</h3>
+            <h3>{t("mod.addToPlaylist")}</h3>
             {addToPlaylistTrack && <p className="muted-text">{addToPlaylistTrack.title}</p>}
           </div>
           <button
             type="button"
             className="icon-btn-sm"
-            aria-label="Cerrar"
+            aria-label={t("app.nav.close")}
             onClick={() => setAddToPlaylistTrack(null)}
           >
             <X size={16} />
@@ -234,7 +235,7 @@ export function Modals() {
                 setAddToPlaylistTrack(null);
                 try {
                   await api.addTracksToPlaylist(pl.provider, pl.id, [track]);
-                  showToast(`Añadida a "${pl.name}"`);
+                  showToast(t("mod.addedToName", { name: pl.name }));
                   void useSpotMelStore.getState().refreshLibrary();
                 } catch (err) {
                   showToast(String(err));

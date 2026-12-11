@@ -1,5 +1,6 @@
 import { Check, X } from "lucide-react";
-import { useSpotMelStore } from "../../store/useSpotMelStore";
+import { getMp3SkinCopy } from "../../i18n";
+import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import type { Mp3SkinId } from "../../types";
 import { triggerHaptic } from "./HardwareButton";
 import { SKIN_ARTWORK } from "./skinAssets";
@@ -99,6 +100,8 @@ export const MP3_SKINS: Mp3SkinMeta[] = [
 ];
 
 export function SkinDrawer() {
+  const { t, language } = useT();
+  const skinCopy = getMp3SkinCopy(language);
   const {
     skinDrawerOpen,
     setSkinDrawerOpen,
@@ -115,7 +118,8 @@ export function SkinDrawer() {
     triggerHaptic(10);
     setPlayerMode("mp3");
     setMp3Skin(skin.id);
-    showToast(`Reproductor: ${skin.title}`);
+    const localized = skinCopy[skin.id];
+    showToast(t("skin.selectedToast", { title: localized?.title ?? skin.title }));
   };
 
   return (
@@ -127,25 +131,25 @@ export function SkinDrawer() {
       <div
         className="scene-drawer skin-drawer"
         role="dialog"
-        aria-label="Personalizar estilo de reproductor MP3"
+        aria-label={t("skin.drawerAria")}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="scene-drawer-head">
           <div>
-            <span className="hw-engraved-label">PERSONALIZAR MP3</span>
-            <h3>Estilos de reproductor</h3>
+            <span className="hw-engraved-label">{t("skin.eyebrow")}</span>
+            <h3>{t("skin.heading")}</h3>
           </div>
           <button
             type="button"
             className="icon-btn"
-            aria-label="Cerrar selector de estilos"
+            aria-label={t("skin.closeAria")}
             onClick={() => setSkinDrawerOpen(false)}
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="player-mode-switch" role="tablist" aria-label="Modo de reproductor">
+        <div className="player-mode-switch" role="tablist" aria-label={t("skin.modeAria")}>
           <button
             type="button"
             role="tab"
@@ -154,11 +158,11 @@ export function SkinDrawer() {
             onClick={() => {
               triggerHaptic(8);
               setPlayerMode("mp3");
-              showToast("Modo MP3 Retro activo");
+              showToast(t("sp.mp3ActiveToast"));
             }}
           >
-            <strong>MP3 Retro</strong>
-            <span>8 carcasas con rueda táctil</span>
+            <strong>{t("skin.modeMp3Title")}</strong>
+            <span>{t("skin.modeMp3Desc")}</span>
           </button>
           <button
             type="button"
@@ -169,17 +173,21 @@ export function SkinDrawer() {
               triggerHaptic(8);
               setPlayerMode("spotify");
               setSkinDrawerOpen(false);
-              showToast("Vista moderna activada");
+              showToast(t("sp.modernActiveToast"));
             }}
           >
-            <strong>Vista Moderna</strong>
-            <span>Portada grande y controles limpios</span>
+            <strong>{t("skin.modeModernTitle")}</strong>
+            <span>{t("skin.modeModernDesc")}</span>
           </button>
         </div>
 
         <div className="skin-grid">
           {MP3_SKINS.map((skin) => {
             const active = mp3Skin === skin.id;
+            const localized = skinCopy[skin.id];
+            const title = localized?.title ?? skin.title;
+            const subtitle = localized?.subtitle ?? skin.subtitle;
+            const tag = localized?.tag ?? skin.tag;
             return (
               <button
                 key={skin.id}
@@ -189,10 +197,10 @@ export function SkinDrawer() {
                 onClick={() => pickSkin(skin)}
               >
                 <div className="skin-mini-preview" style={{ background: skin.shellBg }}>
-                  <span className="skin-mini-tag">{skin.tag}</span>
+                  <span className="skin-mini-tag">{tag}</span>
                   <img
                     src={SKIN_ARTWORK[skin.id]}
-                    alt={skin.title}
+                    alt={title}
                     className="skin-mini-art"
                     loading="lazy"
                   />
@@ -202,8 +210,8 @@ export function SkinDrawer() {
                     </span>
                   )}
                 </div>
-                <strong>{skin.title}</strong>
-                <span>{skin.subtitle}</span>
+                <strong>{title}</strong>
+                <span>{subtitle}</span>
               </button>
             );
           })}

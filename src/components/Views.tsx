@@ -23,28 +23,12 @@ import {
 } from "lucide-react";
 import { api, trackKey } from "../api";
 import spotmelLogo from "../assets/spotmel-logo.png";
-import { useSpotMelStore, type LibraryFilter } from "../store/useSpotMelStore";
+import { getBrowseCategories, getTimeGreeting } from "../i18n";
+import { useSpotMelStore, useT, type LibraryFilter } from "../store/useSpotMelStore";
 import type { AlbumSummary, PlaylistSummary, Track } from "../types";
-import { PIXEL_SCENE_ASSETS, type ConcretePixelScene } from "./hardware/PixelArtBackdrop";
+import { PIXEL_SCENE_ASSETS } from "./hardware/PixelArtBackdrop";
 import { TrackList } from "./TrackList";
 import { SettingsView } from "./SettingsView";
-
-const BROWSE_CATEGORIES: {
-  label: string;
-  tag: string;
-  query: string;
-  scene: ConcretePixelScene;
-  tint: string;
-}[] = [
-  { label: "Pop Hits", tag: "ÉXITOS", query: "pop hits", scene: "rooftop", tint: "rgba(37, 99, 235, 0.56)" },
-  { label: "Regional Mexicano", tag: "CORRIDOS", query: "regional mexicano corridos", scene: "mountains", tint: "rgba(13, 148, 136, 0.56)" },
-  { label: "Urbano y Reggaetón", tag: "PERREO", query: "reggaeton urbano latino", scene: "rain", tint: "rgba(219, 39, 119, 0.54)" },
-  { label: "Indie en Español", tag: "ALTERNATIVO", query: "indie rock en espanol", scene: "station", tint: "rgba(124, 58, 237, 0.56)" },
-  { label: "Rock Clásico", tag: "LEYENDAS", query: "rock en espanol clasicos", scene: "lighthouse", tint: "rgba(180, 83, 9, 0.56)" },
-  { label: "Electrónica", tag: "CLUB & CHILL", query: "electronic dance hits", scene: "lake", tint: "rgba(2, 132, 199, 0.56)" },
-  { label: "Hip-Hop & Rap", tag: "BARRAS", query: "hip hop rap", scene: "rooftop", tint: "rgba(185, 28, 28, 0.56)" },
-  { label: "Románticas", tag: "BALADAS", query: "baladas romanticas", scene: "rain", tint: "rgba(157, 23, 77, 0.56)" },
-];
 
 function SpotMelLoader({ label }: { label: string }) {
   return (
@@ -109,14 +93,8 @@ function DownloadRingButton({
   );
 }
 
-function getTimeGreeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Buenos días";
-  if (hour < 19) return "Buenas tardes";
-  return "Buenas noches";
-}
-
 function MobileAvatarButton() {
+  const { t } = useT();
   const { settings, setMobileDrawerOpen } = useSpotMelStore();
   const initial = (settings?.spotifyUserName || "S").slice(0, 1).toUpperCase();
   const avatarUrl = settings?.spotifyUserImage;
@@ -124,11 +102,11 @@ function MobileAvatarButton() {
     <button
       type="button"
       className="mobile-avatar-btn"
-      aria-label="Abrir menú de perfil y estilos"
+      aria-label={t("app.drawer.aria")}
       onClick={() => setMobileDrawerOpen(true)}
     >
       {avatarUrl ? (
-        <img src={avatarUrl} alt={settings?.spotifyUserName || "Perfil"} className="mobile-avatar-img" />
+        <img src={avatarUrl} alt={settings?.spotifyUserName || "SpotMel"} className="mobile-avatar-img" />
       ) : (
         initial
       )}
@@ -137,6 +115,8 @@ function MobileAvatarButton() {
 }
 
 export function MainView() {
+  const { t, language } = useT();
+  const browseCategories = getBrowseCategories(language);
   const {
     history,
     historyIndex,
@@ -299,7 +279,7 @@ export function MainView() {
       return true;
     });
 
-    const greeting = getTimeGreeting();
+    const greeting = getTimeGreeting(language);
 
     return (
       <div className="view-stack home-view">
@@ -315,7 +295,7 @@ export function MainView() {
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Cambiar paisaje pixel art"
+                aria-label={t("home.changeAtmosphere")}
                 onClick={() => setSceneDrawerOpen(true)}
               >
                 <Sparkles size={17} />
@@ -323,7 +303,7 @@ export function MainView() {
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Actualizar inicio"
+                aria-label={t("home.refreshHome")}
                 onClick={() => void refreshHome()}
                 disabled={homeLoading}
               >
@@ -332,7 +312,7 @@ export function MainView() {
             </div>
           </div>
 
-          <div className="chip-scroll-row" role="tablist" aria-label="Filtros de inicio">
+          <div className="chip-scroll-row" role="tablist" aria-label={t("home.filtersAria")}>
             <button
               type="button"
               role="tab"
@@ -340,7 +320,7 @@ export function MainView() {
               className="chip"
               onClick={() => setHomeChip("all")}
             >
-              Todo
+              {t("home.chip.all")}
             </button>
             <button
               type="button"
@@ -349,7 +329,7 @@ export function MainView() {
               className="chip"
               onClick={() => setHomeChip("music")}
             >
-              Música
+              {t("home.chip.music")}
             </button>
             <button
               type="button"
@@ -358,7 +338,7 @@ export function MainView() {
               className="chip"
               onClick={() => setHomeChip("playlists")}
             >
-              Playlists
+              {t("home.chip.playlists")}
             </button>
           </div>
         </header>
@@ -373,16 +353,16 @@ export function MainView() {
             onClick={() => void refreshHome()}
             disabled={homeLoading}
           >
-            <RefreshCw size={14} className={homeLoading ? "spin" : ""} /> Actualizar
+            <RefreshCw size={14} className={homeLoading ? "spin" : ""} /> {t("home.refresh")}
           </button>
         </section>
 
-        <section className="quick-grid" aria-label="Accesos rápidos">
+        <section className="quick-grid" aria-label={t("home.quickGridAria")}>
           <button type="button" className="quick-tile" onClick={() => navigate({ page: "liked" })}>
             <span className="quick-art liked-badge">
               <Heart size={19} fill="currentColor" />
             </span>
-            <strong>Tus me gusta</strong>
+            <strong>{t("side.likedSongs")}</strong>
           </button>
           {playlists.slice(0, 7).map((pl) => (
             <button
@@ -408,16 +388,16 @@ export function MainView() {
             <CloudOff size={18} />
             <div>
               <strong>
-                {networkOffline ? "Sin conexión (offline automático)" : "Modo sin conexión activo"}
+                {networkOffline ? t("home.offlineAutoTitle") : t("home.offlineActiveTitle")}
               </strong>
-              <p>Tus canciones descargadas en Tus Me Gusta se reproducen al instante sin internet.</p>
+              <p>{t("home.offlineDesc")}</p>
             </div>
             <button
               type="button"
               className="secondary-btn"
               onClick={() => navigate({ page: "liked" })}
             >
-              Tus Me Gusta
+              {t("lib.likedTitle")}
             </button>
           </div>
         )}
@@ -425,7 +405,7 @@ export function MainView() {
         {(networkOffline || settings?.offlineMode) &&
           downloads.some((d) => d.status === "completed") && (
             <section className="shelf-section">
-              <h2>Listas para escuchar sin internet</h2>
+              <h2>{t("home.readyOffline")}</h2>
               <TrackList
                 tracks={downloads
                   .filter((d) => d.status === "completed")
@@ -443,7 +423,7 @@ export function MainView() {
                     localPath: d.filePath,
                     ytVideoId: null,
                   }))}
-                contextLabel="Descargas offline"
+                contextLabel={t("home.offlineDownloadsCtx")}
                 contextUri="liked"
                 hideHeader
               />
@@ -502,7 +482,7 @@ export function MainView() {
                         <button
                           type="button"
                           className="card-play-fab"
-                          aria-label={`Reproducir ${al.title}`}
+                          aria-label={t("home.playItem", { name: al.title })}
                           onClick={(e) => {
                             e.stopPropagation();
                             void playAlbumCard(al);
@@ -512,7 +492,7 @@ export function MainView() {
                         </button>
                       </div>
                       <strong>{al.title}</strong>
-                      <span>{al.artists.map((a) => a.name).join(", ") || "Álbum"}</span>
+                      <span>{al.artists.map((a) => a.name).join(", ") || t("home.albumFallback")}</span>
                     </div>
                   );
                 }
@@ -536,7 +516,7 @@ export function MainView() {
                         <button
                           type="button"
                           className="card-play-fab"
-                          aria-label={`Reproducir ${pl.name}`}
+                          aria-label={t("home.playItem", { name: pl.name })}
                           onClick={(e) => {
                             e.stopPropagation();
                             void playPlaylistCard(pl);
@@ -568,7 +548,7 @@ export function MainView() {
                       )}
                     </div>
                     <strong>{ar.name}</strong>
-                    <span>{ar.subtitle ?? "Artista"}</span>
+                    <span>{ar.subtitle ?? t("home.artistFallback")}</span>
                   </div>
                 );
               })}
@@ -597,9 +577,9 @@ export function MainView() {
         <header className="mobile-section-header">
           <div className="mobile-header-left">
             <MobileAvatarButton />
-            <h1>Buscar</h1>
+            <h1>{t("search.title")}</h1>
           </div>
-          <button type="button" className="icon-btn" onClick={() => void toggleThemeStyle()} aria-label="Cambiar tema">
+          <button type="button" className="icon-btn" onClick={() => void toggleThemeStyle()} aria-label={t("search.toggleTheme")}>
             <Palette size={19} />
           </button>
         </header>
@@ -615,14 +595,14 @@ export function MainView() {
                 useSpotMelStore.setState({ searchQuery: "", searchResult: null });
               }
             }}
-            placeholder="¿Qué quieres escuchar?"
-            aria-label="Buscar canciones, álbumes o artistas"
+            placeholder={t("top.searchPlaceholder")}
+            aria-label={t("top.searchAria")}
           />
           {searchInput && (
             <button
               type="button"
               className="search-white-clear"
-              aria-label="Limpiar búsqueda"
+              aria-label={t("top.clearSearch")}
               onClick={() => {
                 setSearchInput("");
                 useSpotMelStore.setState({ searchQuery: "", searchResult: null });
@@ -638,7 +618,7 @@ export function MainView() {
             {recentSearches.length > 0 && (
               <section className="shelf-section">
                 <div className="queue-section-header">
-                  <h2>Búsquedas recientes</h2>
+                  <h2>{t("top.recentSearches")}</h2>
                   <button
                     type="button"
                     className="link-btn"
@@ -647,7 +627,7 @@ export function MainView() {
                       useSpotMelStore.setState({ recentSearches: [] });
                     }}
                   >
-                    Borrar
+                    {t("top.clear")}
                   </button>
                 </div>
                 <div className="chip-scroll-row">
@@ -669,9 +649,9 @@ export function MainView() {
             )}
 
             <section className="shelf-section">
-              <h2>Explorar todo</h2>
+              <h2>{t("search.exploreAll")}</h2>
               <div className="explore-grid">
-                {BROWSE_CATEGORIES.map((cat) => (
+                {browseCategories.map((cat) => (
                   <button
                     key={cat.label}
                     type="button"
@@ -705,11 +685,11 @@ export function MainView() {
           <>
             <div className="chip-scroll-row">
               {[
-                ["all", "Todo"],
-                ["tracks", "Canciones"],
-                ["albums", "Álbumes"],
-                ["artists", "Artistas"],
-                ["playlists", "Playlists"],
+                ["all", t("search.tab.all")],
+                ["tracks", t("search.tab.tracks")],
+                ["albums", t("search.tab.albums")],
+                ["artists", t("search.tab.artists")],
+                ["playlists", t("search.tab.playlists")],
               ].map(([id, label]) => (
                 <button
                   key={id}
@@ -724,15 +704,15 @@ export function MainView() {
             </div>
 
             {searchLoading ? (
-              <SpotMelLoader label="Buscando música..." />
+              <SpotMelLoader label={t("search.loading")} />
             ) : !searchResult ? null : (
               <>
                 {(searchTab === "all" || searchTab === "tracks") && searchResult.tracks.length > 0 && (
                   <section className="shelf-section">
-                    <h2>Canciones</h2>
+                    <h2>{t("search.tab.tracks")}</h2>
                     <TrackList
                       tracks={searchTab === "all" ? searchResult.tracks.slice(0, 10) : searchResult.tracks}
-                      contextLabel={`Búsqueda: ${searchQuery}`}
+                      contextLabel={t("search.contextPrefix", { query: searchQuery })}
                       hideHeader
                     />
                   </section>
@@ -740,7 +720,7 @@ export function MainView() {
 
                 {(searchTab === "all" || searchTab === "artists") && searchResult.artists.length > 0 && (
                   <section className="shelf-section">
-                    <h2>Artistas</h2>
+                    <h2>{t("search.tab.artists")}</h2>
                     <div className="card-grid mobile-carousel">
                       {searchResult.artists.map((ar) => (
                         <div
@@ -756,7 +736,7 @@ export function MainView() {
                             </div>
                           )}
                           <strong>{ar.name}</strong>
-                          <span>Artista</span>
+                          <span>{t("home.artistFallback")}</span>
                         </div>
                       ))}
                     </div>
@@ -765,7 +745,7 @@ export function MainView() {
 
                 {(searchTab === "all" || searchTab === "albums") && searchResult.albums.length > 0 && (
                   <section className="shelf-section">
-                    <h2>Álbumes</h2>
+                    <h2>{t("search.tab.albums")}</h2>
                     <div className="card-grid mobile-carousel">
                       {searchResult.albums.map((al) => (
                         <div
@@ -784,7 +764,7 @@ export function MainView() {
                             <button
                               type="button"
                               className="card-play-fab"
-                              aria-label={`Reproducir ${al.title}`}
+                              aria-label={t("home.playItem", { name: al.title })}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void playAlbumCard(al);
@@ -794,7 +774,7 @@ export function MainView() {
                             </button>
                           </div>
                           <strong>{al.title}</strong>
-                          <span>{al.artists.map((a) => a.name).join(", ") || al.releaseDate || "Álbum"}</span>
+                          <span>{al.artists.map((a) => a.name).join(", ") || al.releaseDate || t("home.albumFallback")}</span>
                         </div>
                       ))}
                     </div>
@@ -803,7 +783,7 @@ export function MainView() {
 
                 {(searchTab === "all" || searchTab === "playlists") && searchResult.playlists.length > 0 && (
                   <section className="shelf-section">
-                    <h2>Playlists</h2>
+                    <h2>{t("search.tab.playlists")}</h2>
                     <div className="card-grid mobile-carousel">
                       {searchResult.playlists.map((pl) => (
                         <div
@@ -822,7 +802,7 @@ export function MainView() {
                             <button
                               type="button"
                               className="card-play-fab"
-                              aria-label={`Reproducir ${pl.name}`}
+                              aria-label={t("home.playItem", { name: pl.name })}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 void playPlaylistCard(pl);
@@ -858,8 +838,8 @@ export function MainView() {
       return true;
     });
     const filters: { id: LibraryFilter; label: string }[] = [
-      { id: "all", label: "Todo" },
-      { id: "playlists", label: "Playlists" },
+      { id: "all", label: t("side.all") },
+      { id: "playlists", label: t("side.playlists") },
     ];
 
     return (
@@ -867,13 +847,13 @@ export function MainView() {
         <header className="mobile-section-header">
           <div className="mobile-header-left">
             <MobileAvatarButton />
-            <h1>Tu biblioteca</h1>
+            <h1>{t("lib.title")}</h1>
           </div>
           <div className="mobile-header-actions">
             <button
               type="button"
               className="icon-btn"
-              aria-label="Filtrar biblioteca"
+              aria-label={t("lib.filterBtn")}
               onClick={() => setLibSearchOpen((v) => !v)}
             >
               <Search size={20} />
@@ -881,7 +861,7 @@ export function MainView() {
             <button
               type="button"
               className="icon-btn"
-              aria-label="Crear playlist"
+              aria-label={t("lib.createBtn")}
               onClick={() => openCreatePlaylist([])}
             >
               <Plus size={22} />
@@ -895,7 +875,7 @@ export function MainView() {
             className="inline-filter full-width"
             value={librarySearch}
             onChange={(e) => setLibrarySearch(e.target.value)}
-            placeholder="Filtrar playlists..."
+            placeholder={t("lib.filterPlaceholder")}
             autoFocus
           />
         )}
@@ -916,11 +896,11 @@ export function MainView() {
         </div>
 
         <div className="library-sort-bar">
-          <span className="muted-label">Recientes</span>
+          <span className="muted-label">{t("lib.recents")}</span>
           <button
             type="button"
             className="icon-btn-sm"
-            aria-label="Alternar vista de lista o cuadrícula"
+            aria-label={t("lib.toggleViewAria")}
             onClick={() => setLibraryViewMode(libraryViewMode === "list" ? "grid" : "list")}
           >
             {libraryViewMode === "list" ? <LayoutGrid size={17} /> : <List size={17} />}
@@ -937,7 +917,7 @@ export function MainView() {
               <Heart size={24} fill="currentColor" />
             </span>
             <span className="spotify-lib-meta">
-              <strong>Tus Me Gusta</strong>
+              <strong>{t("lib.likedTitle")}</strong>
               <span>
                 <Pin size={12} className="pin-accent" />
                 {completedCount > 0 && (
@@ -945,8 +925,8 @@ export function MainView() {
                     <ArrowDown size={9} strokeWidth={3} />
                   </span>
                 )}
-                Playlist · {likedTracks.length} canciones
-                {completedCount > 0 ? ` · ${completedCount} descargadas` : ""}
+                {t("lib.likedSubtitle", { count: likedTracks.length })}
+                {completedCount > 0 ? t("lib.downloadedSuffix", { count: completedCount }) : ""}
               </span>
             </span>
           </button>
@@ -969,7 +949,7 @@ export function MainView() {
                 <strong>{pl.name}</strong>
                 <span>
                   Playlist{pl.isLocal ? " · Local" : ""}
-                  {pl.trackCount != null ? ` · ${pl.trackCount} canciones` : ""}
+                  {pl.trackCount != null ? t("lib.playlistCountSuffix", { count: pl.trackCount }) : ""}
                 </span>
               </span>
             </button>
@@ -1026,7 +1006,7 @@ export function MainView() {
     return (
       <div className="view-stack">
         <div className="mobile-subpage-bar">
-          <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
+          <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
             <ChevronLeft size={22} />
           </button>
         </div>
@@ -1036,13 +1016,13 @@ export function MainView() {
             <Heart size={52} fill="currentColor" />
           </div>
           <div className="collection-meta">
-            <h1>Tus Me Gusta</h1>
+            <h1>{t("lib.likedTitle")}</h1>
             <p>
-              {likedTracks.length} canciones
+              {t("pl.tracksCount", { count: likedTracks.length })}
               {completedDownloads.length > 0
-                ? ` · ${completedDownloads.length} descargadas`
+                ? t("lib.downloadedSuffix", { count: completedDownloads.length })
                 : settings?.autoDownloadLiked
-                  ? " · Auto-descarga activa"
+                  ? t("liked.autoDlActive")
                   : ""}
             </p>
           </div>
@@ -1057,19 +1037,15 @@ export function MainView() {
               allDone={likedAllDone}
               title={
                 likedDownloading
-                  ? `Descargando (${Math.round(likedProgress * 100)}%)`
+                  ? t("liked.dlProgress", { pct: Math.round(likedProgress * 100) })
                   : likedAllDone
-                    ? "Descargada offline"
-                    : "Descargar Tus Me Gusta"
+                    ? t("liked.dlDone")
+                    : t("liked.dlAction")
               }
               onClick={() =>
                 void api.toggleCollectionSync("liked", !isSynced, likedTracks).then(async () => {
                   await refreshDownloads();
-                  showToast(
-                    !isSynced
-                      ? "Descargando Tus Me Gusta para uso offline"
-                      : "Descarga automática de la colección desactivada",
-                  );
+                  showToast(!isSynced ? t("liked.dlToastOn") : t("liked.dlToastOff"));
                 })
               }
             />
@@ -1077,8 +1053,8 @@ export function MainView() {
             <button
               type="button"
               className="icon-btn"
-              title="Aleatorio (Lista actual / Con recomendaciones / Normal)"
-              aria-label="Cambiar modo aleatorio en Tus me gusta"
+              title={t("liked.shuffleTitle")}
+              aria-label={t("liked.shuffleAria")}
               disabled={filtered.length === 0}
               onClick={() => {
                 if (player?.contextUri === "liked" && player?.currentTrack) {
@@ -1086,19 +1062,19 @@ export function MainView() {
                     setPlayerState(snap);
                     showToast(
                       snap.shuffleMode === "off"
-                        ? "Orden normal"
+                        ? t("player.shuffleOffToast")
                         : snap.shuffleMode === "smart_shuffle"
-                          ? "Aleatorio + Recomendaciones"
-                          : "Aleatorio (lista actual)",
+                          ? t("player.shuffleRecsToast")
+                          : t("player.shuffleListToast"),
                     );
                   });
                 } else {
                   const startIdx = Math.floor(Math.random() * filtered.length);
                   void api
-                    .playContext(filtered, startIdx, "Tus me gusta", "liked", "classic")
+                    .playContext(filtered, startIdx, t("side.likedSongs"), "liked", "classic")
                     .then((snap) => {
                       setPlayerState(snap);
-                      showToast("Aleatorio (lista actual)");
+                      showToast(t("player.shuffleListToast"));
                     });
                 }
               }}
@@ -1120,7 +1096,7 @@ export function MainView() {
             <input
               type="search"
               className="inline-filter"
-              placeholder="Buscar en tus canciones..."
+              placeholder={t("liked.searchPlaceholder")}
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
             />
@@ -1129,10 +1105,10 @@ export function MainView() {
           <button
             type="button"
             className="spotify-play-circle"
-            aria-label="Reproducir Tus me gusta"
+            aria-label={t("liked.playAria")}
             disabled={filtered.length === 0}
             onClick={() =>
-              void api.playContext(filtered, 0, "Tus me gusta", "liked").then(setPlayerState)
+              void api.playContext(filtered, 0, t("side.likedSongs"), "liked").then(setPlayerState)
             }
           >
             <Play size={24} fill="currentColor" />
@@ -1147,7 +1123,7 @@ export function MainView() {
             aria-selected={likedScope === "all"}
             onClick={() => setLikedScope("all")}
           >
-            Todas ({likedTracks.length})
+            {t("liked.tabAll", { count: likedTracks.length })}
           </button>
           <button
             type="button"
@@ -1159,11 +1135,13 @@ export function MainView() {
             <span className="downloaded-badge-circle xs" aria-hidden="true">
               <ArrowDown size={9} strokeWidth={3} />
             </span>
-            Descargadas ({Math.max(completedDownloads.length, likedDownloadedCount)})
+            {t("liked.tabDownloaded", {
+              count: Math.max(completedDownloads.length, likedDownloadedCount),
+            })}
           </button>
         </div>
 
-        <TrackList tracks={filtered} contextLabel="Tus me gusta" contextUri="liked" />
+        <TrackList tracks={filtered} contextLabel={t("side.likedSongs")} contextUri="liked" />
       </div>
     );
   }
@@ -1173,7 +1151,7 @@ export function MainView() {
      =========================================================== */
   if (view.page === "playlist") {
     if (detailLoading || !activePlaylist) {
-      return <SpotMelLoader label="Cargando playlist..." />;
+      return <SpotMelLoader label={t("pl.loading")} />;
     }
     const { summary, tracks } = activePlaylist;
     const colKey = `playlist:${summary.provider}:${summary.id}`;
@@ -1193,7 +1171,7 @@ export function MainView() {
     return (
       <div className="view-stack">
         <div className="mobile-subpage-bar">
-          <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
+          <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
             <ChevronLeft size={22} />
           </button>
         </div>
@@ -1209,7 +1187,7 @@ export function MainView() {
           <div className="collection-meta">
             <h1>{summary.name}</h1>
             <p>
-              {summary.owner ?? "SpotMel"} · {tracks.length} canciones
+              {summary.owner ?? "SpotMel"} · {t("pl.tracksCount", { count: tracks.length })}
             </p>
           </div>
         </header>
@@ -1223,15 +1201,15 @@ export function MainView() {
               allDone={plAllDone}
               title={
                 plActive
-                  ? `Descargando (${Math.round(plProgress * 100)}%)`
+                  ? t("liked.dlProgress", { pct: Math.round(plProgress * 100) })
                   : plAllDone
-                    ? "Descarga offline activa"
-                    : "Descargar playlist"
+                    ? t("pl.dlActive")
+                    : t("pl.dlAction")
               }
               onClick={() =>
                 void api.toggleCollectionSync(colKey, !isSynced, tracks).then(async () => {
                   await refreshDownloads();
-                  showToast(!isSynced ? "Descargando playlist" : "Descarga desactivada");
+                  showToast(!isSynced ? t("pl.dlToastOn") : t("pl.dlToastOff"));
                 })
               }
             />
@@ -1239,8 +1217,8 @@ export function MainView() {
             <button
               type="button"
               className="icon-btn"
-              title="Aleatorio (Lista actual / Con recomendaciones / Normal)"
-              aria-label="Cambiar modo aleatorio en playlist"
+              title={t("liked.shuffleTitle")}
+              aria-label={t("liked.shuffleAria")}
               disabled={filtered.length === 0}
               onClick={() => {
                 if (player?.contextUri === colKey && player?.currentTrack) {
@@ -1248,10 +1226,10 @@ export function MainView() {
                     setPlayerState(snap);
                     showToast(
                       snap.shuffleMode === "off"
-                        ? "Orden normal"
+                        ? t("player.shuffleOffToast")
                         : snap.shuffleMode === "smart_shuffle"
-                          ? "Aleatorio + Recomendaciones"
-                          : "Aleatorio (lista actual)",
+                          ? t("player.shuffleRecsToast")
+                          : t("player.shuffleListToast"),
                     );
                   });
                 } else {
@@ -1260,7 +1238,7 @@ export function MainView() {
                     .playContext(filtered, startIdx, summary.name, colKey, "classic")
                     .then((snap) => {
                       setPlayerState(snap);
-                      showToast("Aleatorio (lista actual)");
+                      showToast(t("player.shuffleListToast"));
                     });
                 }
               }}
@@ -1283,12 +1261,12 @@ export function MainView() {
               <button
                 type="button"
                 className="icon-btn"
-                title="Eliminar playlist"
+                title={t("pl.delete")}
                 onClick={() => {
                   void api.deleteLocalPlaylist(summary.id).then(async () => {
                     await refreshLibrary();
                     navigate({ page: "home" });
-                    showToast("Playlist eliminada");
+                    showToast(t("pl.deleted"));
                   });
                 }}
               >
@@ -1299,7 +1277,7 @@ export function MainView() {
             <input
               type="search"
               className="inline-filter"
-              placeholder="Filtrar en playlist..."
+              placeholder={t("pl.filterPlaceholder")}
               value={filterText}
               onChange={(e) => setFilterText(e.target.value)}
             />
@@ -1308,7 +1286,7 @@ export function MainView() {
           <button
             type="button"
             className="spotify-play-circle"
-            aria-label="Reproducir playlist"
+            aria-label={t("pl.playAria")}
             disabled={filtered.length === 0}
             onClick={() =>
               void api.playContext(filtered, 0, summary.name, colKey).then(setPlayerState)
@@ -1328,13 +1306,13 @@ export function MainView() {
      =========================================================== */
   if (view.page === "album") {
     if (detailLoading || !activeAlbum) {
-      return <SpotMelLoader label="Cargando álbum..." />;
+      return <SpotMelLoader label={t("album.loading")} />;
     }
     const { summary, tracks } = activeAlbum;
     return (
       <div className="view-stack">
         <div className="mobile-subpage-bar">
-          <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
+          <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
             <ChevronLeft size={22} />
           </button>
         </div>
@@ -1350,7 +1328,7 @@ export function MainView() {
           <div className="collection-meta">
             <h1>{summary.title}</h1>
             <p>
-              {summary.artists.map((a) => a.name).join(", ")} · {tracks.length} pistas
+              {summary.artists.map((a) => a.name).join(", ")} · {t("album.tracksCount", { count: tracks.length })}
             </p>
           </div>
         </header>
@@ -1360,10 +1338,10 @@ export function MainView() {
             <button
               type="button"
               className="download-circle-btn"
-              title="Descargar álbum"
-              aria-label="Descargar álbum"
+              title={t("album.download")}
+              aria-label={t("album.download")}
               onClick={() =>
-                void api.downloadTracks(tracks).then(() => showToast("Descargando álbum"))
+                void api.downloadTracks(tracks).then(() => showToast(t("album.downloading")))
               }
             >
               <ArrowDown size={20} />
@@ -1372,7 +1350,7 @@ export function MainView() {
           <button
             type="button"
             className="spotify-play-circle"
-            aria-label="Reproducir álbum"
+            aria-label={t("album.playAria")}
             disabled={tracks.length === 0}
             onClick={() =>
               void api
@@ -1396,13 +1374,13 @@ export function MainView() {
 
   if (view.page === "artist") {
     if (detailLoading || !activeArtist) {
-      return <SpotMelLoader label="Cargando artista..." />;
+      return <SpotMelLoader label={t("artist.loading")} />;
     }
     const { summary, topTracks, albums } = activeArtist;
     return (
       <div className="view-stack">
         <div className="mobile-subpage-bar">
-          <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
+          <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
             <ChevronLeft size={22} />
           </button>
         </div>
@@ -1423,7 +1401,7 @@ export function MainView() {
 
         {topTracks.length > 0 && (
           <section className="shelf-section">
-            <h2>Populares</h2>
+            <h2>{t("artist.popular")}</h2>
             <TrackList
               tracks={topTracks}
               contextLabel={summary.name}
@@ -1434,7 +1412,7 @@ export function MainView() {
 
         {albums.length > 0 && (
           <section className="shelf-section">
-            <h2>Discografía</h2>
+            <h2>{t("artist.discography")}</h2>
             <div className="card-grid mobile-carousel">
               {albums.map((al) => (
                 <div
@@ -1450,7 +1428,7 @@ export function MainView() {
                     </div>
                   )}
                   <strong>{al.title}</strong>
-                  <span>{al.releaseDate ?? "Álbum"}</span>
+                  <span>{al.releaseDate ?? t("home.albumFallback")}</span>
                 </div>
               ))}
             </div>
@@ -1466,7 +1444,7 @@ export function MainView() {
   const activeIdx = activeLyricIdx;
   return (
     <div
-      className="lyrics-cinema"
+      className="view-stack lyrics-cinema"
       onTouchStart={() => {
         manualLyricScrollUntilRef.current = performance.now() + 4000;
       }}
@@ -1475,23 +1453,23 @@ export function MainView() {
       }}
     >
       <div className="mobile-subpage-bar">
-        <button type="button" className="icon-btn" aria-label="Volver" onClick={goBack}>
+        <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
           <ChevronLeft size={22} />
         </button>
-        <h1>Letra</h1>
+        <h1>{t("lyrics.title")}</h1>
       </div>
       <div className="lyrics-cinema-header">
         <Mic2 size={20} />
         <div>
-          <h2>{currentTrack?.title ?? "Sin canción activa"}</h2>
-          <p>{currentTrack?.artists.map((a) => a.name).join(", ") ?? "Reproduce música para ver la letra"}</p>
+          <h2>{currentTrack?.title ?? t("lyrics.noTrack")}</h2>
+          <p>{currentTrack?.artists.map((a) => a.name).join(", ") ?? t("lyrics.noTrackSub")}</p>
         </div>
       </div>
       {!currentTrack ? (
-        <p className="muted-text">Reproduce una canción para cargar letras sincronizadas.</p>
+        <p className="muted-text">{t("lyrics.noTrackHint")}</p>
       ) : lyricsLoading ? (
         <div className="loading-row">
-          <div className="spinner-xs" /> Buscando letra sincronizada...
+          <div className="spinner-xs" /> {t("lyrics.loading")}
         </div>
       ) : lyrics?.lines?.length ? (
         <div className="lyrics-lines">
@@ -1517,7 +1495,7 @@ export function MainView() {
           })}
         </div>
       ) : (
-        <pre className="lyrics-plain">{lyrics?.plain ?? "No se encontró letra para esta canción."}</pre>
+        <pre className="lyrics-plain">{lyrics?.plain ?? t("lyrics.notFound")}</pre>
       )}
     </div>
   );
