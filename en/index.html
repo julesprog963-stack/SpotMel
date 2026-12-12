@@ -37,6 +37,8 @@
       <a href="#instalar">Install</a>
       <a href="https://github.com/julesprog963-stack/SpotMel">GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
       <a class="language-switch" href="../" lang="es" hreflang="es" aria-label="Leer en español">ES</a>
+      <a href="#features">Features</a>
+      <a href="#faq">FAQ</a>
     </nav>
   </header>
   <main id="contenido">
@@ -57,7 +59,7 @@
               <img id="player-photo" src="../assets/skins/atomic.webp" alt="Atomic // 98 player skin">
               <div class="player-lcd">
                 <span class="lcd-state" id="audio-state">Paused</span>
-                <strong>SpotMel Pulse</strong>
+                <strong id="track-title">Ode to Joy</strong>
                 <span class="lcd-note">Audio preview</span>
                 <progress id="audio-progress" value="0" max="16" aria-label="Preview playback progress"></progress>
               </div>
@@ -73,11 +75,30 @@
               <button type="button" data-direction="1" aria-label="Next skin"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
             </div>
           </figcaption>
-          <audio id="player-audio" src="../assets/preview.mp3" preload="none"></audio>
+          <div class="deck-controls">
+ <label>Track <select id="track-picker">
+ <option>Ode to Joy</option><option>Ah ! vous dirai-je, maman</option><option>Frère Jacques</option>
+ </select></label>
+ <label>Scene <select id="deck-scene">
+ <option value="rain">Rain</option><option value="plaza">Town square</option><option value="beach_boardwalk">Boardwalk</option><option value="club_arcade">Arcade</option>
+ </select></label>
+ <label>Position <input id="deck-seek" type="range" min="0" max="1" step=".1" value="0"></label>
+ <label>Volume <input id="deck-volume" type="range" min="0" max="100" value="75"></label>
+ <a class="deck-download" id="deck-download" href="../assets/classical/ode-to-joy.mp3" download>Save MP3 to open in SpotMel</a>
+ <a class="demo-credits" href="../assets/classical/README.txt">Track credits and CC0</a>
+ </div><audio id="player-audio" src="../assets/classical/ode-to-joy.mp3" preload="none"></audio>
         </figure>
       </div>
     </section>
 
+<section class="container feature-tour" id="features">
+ <h2>Inside SpotMel</h2>
+ <p class="tour-intro">Screenshots and screen recordings from the Android app.</p>
+ <div class="tour-tabs" aria-label="App views"><button type="button" data-tour="0" aria-pressed="true" aria-controls="tour-panel-0">Library and downloads</button><button type="button" data-tour="1" aria-pressed="false" aria-controls="tour-panel-1">Player controls</button><button type="button" data-tour="2" aria-pressed="false" aria-controls="tour-panel-2">24 pixel art scenes</button><button type="button" data-tour="3" aria-pressed="false" aria-controls="tour-panel-3">Synced lyrics</button></div>
+ <div class="tour-stage"><article id="tour-panel-0" class="tour-panel" ><div class="tour-phone"><img src="../assets/home.webp" alt="Library and downloads" loading="lazy"></div><div><h3>Library and downloads</h3><p>Search for music, open playlists and mixes, or play files from your phone. Downloads run in the background. When the connection drops, the library shows tracks you can already play.</p></div></article><article id="tour-panel-1" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="../assets/tour/spotmel-demo.webp" aria-label="Player controls"><source src="../assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div><div><h3>Player controls</h3><p>Switch between eight shells and the modern view, turn the volume wheel, and save favorites with the LED button. Swipe a track to queue it. Shuffle within the current list or add recommendations. Reopen the app to resume at the same second.</p></div></article><article id="tour-panel-2" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="../assets/atmosphere-night.webp" aria-label="24 pixel art scenes"><source src="../assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div><div><h3>24 pixel art scenes</h3><p>Pick from rainy streets, town squares, seaside scenes, and nightlife. Adjust opacity, keep one scene, or change scenes between screens. Choose from twelve accent colors.</p></div></article><article id="tour-panel-3" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="../assets/tour/lyrics-demo.webp" aria-label="Synced lyrics"><source src="../assets/tour/lyrics-demo.mp4" type="video/mp4"></video></div><div><h3>Synced lyrics</h3><p>Open the lyrics from the player. The current line is highlighted and follows the track.</p></div></article></div>
+ <dl class="tour-extra"><div><dt>Ten-band equalizer</dt><dd>Adjust the sound from the app. Media controls also work in the background.</dd></div><div><dt>Jam</dt><dd>Share a session with people on the same Wi-Fi network.</dd></div><div><dt>Spotify connection</dt><dd>Import playlists and sync likes with an optional connection in Settings.</dd></div></dl>
+ </section>
+ <section class="container spot-faq" id="faq"><h2>Frequently asked questions</h2><details><summary>Where does the music come from?</summary><p>SpotMel plays local files and uses YouTube Music as its online audio source. The optional Spotify connection brings in playlists and syncs likes.</p></details><details><summary>What plays in airplane mode?</summary><p>Downloaded tracks and files stored on your phone. Searching for and streaming new tracks requires a connection.</p></details><details><summary>Do I need an account?</summary><p>Local playback works without an account. Connect Spotify from Settings to import playlists or sync likes.</p></details><details><summary>Which devices can install it?</summary><p>The published APK targets Android ARM64. You can also build SpotMel for Linux using the README. The app is available in Spanish and English.</p></details><details><summary>How do updates work?</summary><p>The app checks for new versions on launch. Download the latest APK here or follow the repository with Obtainium.</p></details><details><summary>Can I use the demo tracks in the app?</summary><p>Yes. Save the MP3 from the player on this page and put it in a folder SpotMel scans for local music. These recordings were synthesized for the demo from public domain melodies.</p></details></section>
     <section class="atmospheres" id="atmosferas" aria-labelledby="atmos-title">
       <div class="container">
         <div class="section-heading">

@@ -54,6 +54,7 @@ skinControls.forEach((controls) => { controls.hidden = false; });
 playButton.hidden = false;
 
 function selectSkin(index) {
+  const previousSkin = activeSkin;
   activeSkin = index;
   const { file, name, ratio, screen, wheel } = skins[index];
   const [left, top, width, height] = screen;
@@ -76,6 +77,9 @@ function selectSkin(index) {
   skinCount.textContent = position;
   galleryCount.textContent = position;
   skinName.textContent = name;
+  if (previousSkin !== index) {
+    animateSwitch(device, index > previousSkin ? 18 : -18);
+  }
   galleryName.textContent = name;
   thumbnails.forEach((thumbnail, itemIndex) => {
     thumbnail.setAttribute("aria-pressed", String(itemIndex === index));
@@ -213,3 +217,85 @@ async function loadLatestRelease() {
 
 // The links in the HTML already lead to GitHub's latest release if the API is unavailable.
 loadLatestRelease().catch(() => {});
+
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function animateSwitch(element, distance) {
+  if (reduceMotion.matches || !element.animate) return;
+  element.getAnimations().forEach((animation) => animation.cancel());
+  element.animate(
+    [{ opacity: .55, transform: `translateX(${distance}px) scale(.98)` },
+      { opacity: 1, transform: "translateX(0) scale(1)" }],
+    { duration: 280, easing: "cubic-bezier(.16,1,.3,1)" },
+  );
+}
+
+const tracks = ["ode-to-joy", "twinkle", "brother-john"];
+const trackPicker = document.querySelector("#track-picker");
+const trackTitle = document.querySelector("#track-title");
+const deckDownload = document.querySelector("#deck-download");
+const deckScene = document.querySelector("#deck-scene");
+const deckSeek = document.querySelector("#deck-seek");
+const deckVolume = document.querySelector("#deck-volume");
+playback.volume = Number(deckVolume.value) / 100;
+
+async function selectTrack() {
+  const continuePlayback = !playback.paused;
+  const file = new URL(`classical/${tracks[trackPicker.selectedIndex]}.mp3`, assetRoot);
+  playback.src = file;
+  deckDownload.href = file;
+  trackTitle.textContent = trackPicker.selectedOptions[0].text;
+  deckSeek.value = progress.value = 0;
+  if (continuePlayback) {
+    try {
+      await playback.play();
+    } catch {
+      audioState.textContent = messages.audioError;
+    }
+  }
+}
+
+trackPicker.addEventListener("change", selectTrack);
+deckScene.addEventListener("change", () => {
+  const artwork = new URL(`${deckScene.value}.webp`, assetRoot);
+  document.querySelector(".player-display").style.setProperty("--deck-scene", `url("${artwork}")`);
+});
+deckVolume.addEventListener("input", () => {
+  playback.volume = Number(deckVolume.value) / 100;
+});
+deckSeek.addEventListener("input", () => {
+  if (Number.isFinite(playback.duration)) playback.currentTime = Number(deckSeek.value);
+});
+playback.addEventListener("loadedmetadata", () => { deckSeek.max = playback.duration; });
+playback.addEventListener("timeupdate", () => { deckSeek.value = playback.currentTime; });
+
+const tour = document.querySelector(".feature-tour");
+const tourButtons = [...tour.querySelectorAll("[data-tour]")];
+const tourPanels = [...tour.querySelectorAll(".tour-panel")];
+let tourIndex = 0;
+const tourObserver = new IntersectionObserver(([entry]) => {
+  const clip = tourPanels[tourIndex].querySelector("video");
+  if (!clip) return;
+  if (entry.isIntersecting && !reduceMotion.matches) clip.play().catch(() => {});
+  else clip.pause();
+}, { threshold: .2 });
+tourObserver.observe(tour.querySelector(".tour-stage"));
+
+tourButtons.forEach((button, index) => {
+  button.addEventListener("click", () => {
+    if (index === tourIndex) return;
+    const previous = tourIndex;
+    tourPanels[previous].querySelector("video")?.pause();
+    tourPanels[previous].hidden = true;
+    tourButtons[previous].setAttribute("aria-pressed", "false");
+    tourIndex = index;
+    const panel = tourPanels[index];
+    panel.hidden = false;
+    button.setAttribute("aria-pressed", "true");
+    animateSwitch(panel.querySelector(".tour-phone"), index > previous ? 24 : -24);
+    const clip = panel.querySelector("video");
+    if (clip && !reduceMotion.matches) clip.play().catch(() => {});
+  });
+});
+reduceMotion.addEventListener("change", () => {
+  if (reduceMotion.matches) tourPanels[tourIndex].querySelector("video")?.pause();
+});

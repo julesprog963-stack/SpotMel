@@ -37,6 +37,8 @@
       <a href="#instalar">Instalar</a>
       <a href="https://github.com/julesprog963-stack/SpotMel">GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
       <a class="language-switch" href="en/" lang="en" hreflang="en" aria-label="Read in English">EN</a>
+      <a href="#features">Funciones</a>
+      <a href="#faq">FAQ</a>
     </nav>
   </header>
   <main id="contenido">
@@ -57,7 +59,7 @@
               <img id="player-photo" src="assets/skins/atomic.webp" alt="Carcasa Atomic // 98">
               <div class="player-lcd">
                 <span class="lcd-state" id="audio-state">En pausa</span>
-                <strong>SpotMel Pulse</strong>
+                <strong id="track-title">Himno a la alegría</strong>
                 <span class="lcd-note">Muestra de audio</span>
                 <progress id="audio-progress" value="0" max="16" aria-label="Progreso de la muestra"></progress>
               </div>
@@ -73,11 +75,30 @@
               <button type="button" data-direction="1" aria-label="Carcasa siguiente"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
             </div>
           </figcaption>
-          <audio id="player-audio" src="assets/preview.mp3" preload="none"></audio>
+          <div class="deck-controls">
+ <label>Pista <select id="track-picker">
+ <option>Himno a la alegría</option><option>Ah ! vous dirai-je, maman</option><option>Frère Jacques</option>
+ </select></label>
+ <label>Fondo <select id="deck-scene">
+ <option value="rain">Lluvia</option><option value="plaza">Plaza</option><option value="beach_boardwalk">Malecón</option><option value="club_arcade">Arcade</option>
+ </select></label>
+ <label>Posición <input id="deck-seek" type="range" min="0" max="1" step=".1" value="0"></label>
+ <label>Volumen <input id="deck-volume" type="range" min="0" max="100" value="75"></label>
+ <a class="deck-download" id="deck-download" href="assets/classical/ode-to-joy.mp3" download>Guardar MP3 para abrirlo en SpotMel</a>
+ <a class="demo-credits" href="assets/classical/README.txt">Créditos de las pistas y CC0</a>
+ </div><audio id="player-audio" src="assets/classical/ode-to-joy.mp3" preload="none"></audio>
         </figure>
       </div>
     </section>
 
+<section class="container feature-tour" id="features">
+ <h2>Así se usa SpotMel</h2>
+ <p class="tour-intro">Capturas y grabaciones de la app en Android.</p>
+ <div class="tour-tabs" aria-label="Vistas de la app"><button type="button" data-tour="0" aria-pressed="true" aria-controls="tour-panel-0">Biblioteca y descargas</button><button type="button" data-tour="1" aria-pressed="false" aria-controls="tour-panel-1">Controles del reproductor</button><button type="button" data-tour="2" aria-pressed="false" aria-controls="tour-panel-2">24 escenas de pixel art</button><button type="button" data-tour="3" aria-pressed="false" aria-controls="tour-panel-3">Letras sincronizadas</button></div>
+ <div class="tour-stage"><article id="tour-panel-0" class="tour-panel" ><div class="tour-phone"><img src="assets/home.webp" alt="Biblioteca y descargas" loading="lazy"></div><div><h3>Biblioteca y descargas</h3><p>Busca música, abre playlists y mixes o reproduce archivos del teléfono. Las descargas corren en segundo plano. Al perder conexión, la biblioteca muestra las pistas que ya puedes escuchar.</p></div></article><article id="tour-panel-1" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="assets/tour/spotmel-demo.webp" aria-label="Controles del reproductor"><source src="assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div><div><h3>Controles del reproductor</h3><p>Cambia entre ocho carcasas y la vista moderna, gira la rueda de volumen y marca favoritos con el botón LED. Desliza una pista para añadirla a la cola. El modo aleatorio puede quedarse en tu lista o sumar recomendaciones. Si cierras la app, puedes retomar desde el mismo segundo.</p></div></article><article id="tour-panel-2" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="assets/atmosphere-night.webp" aria-label="24 escenas de pixel art"><source src="assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div><div><h3>24 escenas de pixel art</h3><p>Elige entre lluvia, plazas, costa y vida nocturna. Ajusta la opacidad, deja una escena fija o haz que cambie entre pantallas. También puedes elegir entre doce colores de acento.</p></div></article><article id="tour-panel-3" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="assets/tour/lyrics-demo.webp" aria-label="Letras sincronizadas"><source src="assets/tour/lyrics-demo.mp4" type="video/mp4"></video></div><div><h3>Letras sincronizadas</h3><p>Abre la letra desde el reproductor. La línea que está sonando se resalta y avanza con la pista.</p></div></article></div>
+ <dl class="tour-extra"><div><dt>Ecualizador de diez bandas</dt><dd>Ajusta el sonido desde la app. Los controles multimedia también están disponibles en segundo plano.</dd></div><div><dt>Jam</dt><dd>Comparte una sesión con personas conectadas a la misma red Wi‑Fi.</dd></div><div><dt>Conexión con Spotify</dt><dd>Importa playlists y sincroniza Me gusta con una conexión opcional desde Ajustes.</dd></div></dl>
+ </section>
+ <section class="container spot-faq" id="faq"><h2>Preguntas frecuentes</h2><details><summary>¿De dónde sale la música?</summary><p>SpotMel reproduce archivos locales y usa YouTube Music como fuente de audio en línea. La conexión opcional con Spotify sirve para traer playlists y sincronizar Me gusta.</p></details><details><summary>¿Qué puedo escuchar en modo avión?</summary><p>Las canciones ya descargadas y los archivos guardados en tu teléfono. Para buscar y reproducir pistas nuevas en línea, necesitas conexión.</p></details><details><summary>¿Necesito una cuenta?</summary><p>Puedes usar archivos locales sin cuenta. Conecta Spotify desde Ajustes si quieres importar playlists o sincronizar Me gusta.</p></details><details><summary>¿Qué equipos pueden instalarlo?</summary><p>El APK publicado es para Android ARM64. También puedes compilar SpotMel para Linux siguiendo el README. La app está disponible en español e inglés.</p></details><details><summary>¿Cómo se actualiza?</summary><p>La app avisa al abrir si hay una versión nueva. Descarga el APK más reciente desde esta página o sigue el repositorio con Obtainium.</p></details><details><summary>¿Puedo usar las pistas de la demo en la app?</summary><p>Sí. Guarda el MP3 desde el reproductor de esta página y ponlo en una carpeta que SpotMel tenga configurada para buscar música local. Son grabaciones sintéticas creadas para la demo a partir de melodías de dominio público.</p></details></section>
     <section class="atmospheres" id="atmosferas" aria-labelledby="atmos-title">
       <div class="container">
         <div class="section-heading">
