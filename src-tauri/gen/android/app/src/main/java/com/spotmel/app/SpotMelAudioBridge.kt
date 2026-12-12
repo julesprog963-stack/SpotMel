@@ -83,6 +83,8 @@ object SpotMelAudioBridge {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var equalizer: Equalizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var lastBandsDb: FloatArray? = null
+    private var lastNormalize = false
     private var savedVolume = 0.85f
     private var isMuted = false
 
@@ -145,10 +147,21 @@ object SpotMelAudioBridge {
     @JvmStatic
     fun openExternalUrl(url: String) {
         val ctx = appContext ?: return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val trimmed = url.trim()
+        val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return
+        val scheme = parsed.scheme?.lowercase()
+        if ((scheme != "https" && scheme != "http") || parsed.host.isNullOrBlank()) {
+            Log.w(TAG, "Blocked invalid external web URL")
+            return
         }
-        ctx.startActivity(intent)
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }.onFailure { t ->
+            Log.w(TAG, "Could not open external web URL", t)
+        }
     }
 
     @JvmStatic
@@ -257,19 +270,19 @@ object SpotMelAudioBridge {
         })
 
         exoPlayer = player
+        setupAudioEffects(player.audioSessionId)
         return player
     }
 
     private fun setupAudioEffects(sessionId: Int) {
+        runCatching { equalizer?.release() }
+        runCatching { loudnessEnhancer?.release() }
+        equalizer = null
+        loudnessEnhancer = null
         if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) return
-        runCatching {
-            equalizer?.release()
-            equalizer = Equalizer(0, sessionId)
-        }
-        runCatching {
-            loudnessEnhancer?.release()
-            loudnessEnhancer = LoudnessEnhancer(sessionId)
-        }
+        equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()
+        loudnessEnhancer = runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
+        lastBandsDb?.let { applyAudioEffectsOnMain(it, lastNormalize) }
     }
 
     fun mediaSessionPlayer(context: Context): Player {
@@ -506,30 +519,37 @@ object SpotMelAudioBridge {
 
     @JvmStatic
     fun applyAudioEffects(bandsDb: FloatArray, normalize: Boolean) {
+        val snapshot = bandsDb.copyOf()
         mainHandler.post {
-            runCatching {
-                equalizer?.let { eq ->
-                    val bandCount = eq.numberOfBands.toInt()
-                    val levelRange = eq.bandLevelRange
-                    val minMb = levelRange[0].toInt()
-                    val maxMb = levelRange[1].toInt()
-                    val enabled = bandsDb.any { kotlin.math.abs(it) > 0.25f }
-                    eq.enabled = enabled
-                    for (i in 0 until bandCount) {
-                        val srcIdx = if (bandsDb.isNotEmpty()) {
-                            (i * bandsDb.size / bandCount).coerceIn(0, bandsDb.size - 1)
-                        } else 0
-                        val db = bandsDb.getOrNull(srcIdx) ?: 0f
-                        val millibels = (db * 100f).toInt().coerceIn(minMb, maxMb)
-                        eq.setBandLevel(i.toShort(), millibels.toShort())
-                    }
+            lastBandsDb = snapshot
+            lastNormalize = normalize
+            applyAudioEffectsOnMain(snapshot, normalize)
+        }
+    }
+
+    private fun applyAudioEffectsOnMain(bandsDb: FloatArray, normalize: Boolean) {
+        runCatching {
+            equalizer?.let { eq ->
+                val bandCount = eq.numberOfBands.toInt()
+                val levelRange = eq.bandLevelRange
+                val minMb = levelRange[0].toInt()
+                val maxMb = levelRange[1].toInt()
+                val enabled = bandsDb.any { kotlin.math.abs(it) > 0.25f }
+                eq.enabled = enabled
+                for (i in 0 until bandCount) {
+                    val srcIdx = if (bandsDb.isNotEmpty()) {
+                        (i * bandsDb.size / bandCount).coerceIn(0, bandsDb.size - 1)
+                    } else 0
+                    val db = bandsDb.getOrNull(srcIdx) ?: 0f
+                    val millibels = (db * 100f).toInt().coerceIn(minMb, maxMb)
+                    eq.setBandLevel(i.toShort(), millibels.toShort())
                 }
             }
-            runCatching {
-                loudnessEnhancer?.let { le ->
-                    le.enabled = normalize
-                    le.setTargetGain(if (normalize) 450 else 0)
-                }
+        }
+        runCatching {
+            loudnessEnhancer?.let { le ->
+                le.enabled = normalize
+                le.setTargetGain(if (normalize) 450 else 0)
             }
         }
     }

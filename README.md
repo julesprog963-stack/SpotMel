@@ -4,22 +4,22 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **conexión OAuth opcional** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.9--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.9)
+[![Versión](https://img.shields.io/badge/version-v1.0.10--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.10)
 [![Plataformas](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#instalaci%C3%B3n)
 [![Descargar APK](https://img.shields.io/badge/Descargar-APK%20Android%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.9 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="230" /><br />
+      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.10 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="230" /><br />
       <b>MP3 Retro &amp; Rueda Táctil</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel v1.0.9 — Cambio de Atmósferas Pixel Art y control de opacidad en vivo" width="230" /><br />
+      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel v1.0.10 — Cambio de Atmósferas Pixel Art y control de opacidad en vivo" width="230" /><br />
       <b>Atmósferas Pixel Art en vivo</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel v1.0.9 — Letras sincronizadas con seguimiento automático" width="230" /><br />
+      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel v1.0.10 — Letras sincronizadas con seguimiento automático" width="230" /><br />
       <b>Letras sincronizadas</b>
     </td>
   </tr>
@@ -29,10 +29,10 @@
 
 ## Descarga rápida (Android)
 
-> **Versión Alfa endurecida (`v1.0.9`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
+> **Versión Alfa endurecida (`v1.0.10`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
 
-1. Ve a [**Releases → Última versión (`v1.0.9`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
-2. Descarga el archivo **`SpotMel-v1.0.9-android-arm64.apk`**.
+1. Ve a [**Releases → Última versión (`v1.0.10`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
+2. Descarga el archivo **`SpotMel-v1.0.10-android-arm64.apk`**.
 3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ---

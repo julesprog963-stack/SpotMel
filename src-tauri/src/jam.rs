@@ -7,6 +7,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, Mutex};
+use tokio::task::JoinSet;
 
 const JAM_PORT: u16 = 43892;
 const MAX_HTTP_REQ_BYTES: usize = 64 * 1024;
@@ -60,7 +61,7 @@ pub struct JamCoordinator {
     tx: broadcast::Sender<String>,
     http: Client,
     action_callback: Arc<Mutex<Option<tokio::sync::mpsc::UnboundedSender<JamActionRequest>>>>,
-    host_server_started: Arc<Mutex<bool>>,
+    host_server_handle: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>,
     guest_abort: Arc<Mutex<Option<tauri::async_runtime::JoinHandle<()>>>>,
     guest_tokens: Arc<Mutex<HashMap<String, String>>>,
     my_guest_token: Arc<Mutex<Option<String>>>,
@@ -83,7 +84,7 @@ impl JamCoordinator {
             tx,
             http,
             action_callback: Arc::new(Mutex::new(None)),
-            host_server_started: Arc::new(Mutex::new(false)),
+            host_server_handle: Arc::new(Mutex::new(None)),
             guest_abort: Arc::new(Mutex::new(None)),
             guest_tokens: Arc::new(Mutex::new(HashMap::new())),
             my_guest_token: Arc::new(Mutex::new(None)),
@@ -109,24 +110,35 @@ impl JamCoordinator {
         let code = generate_room_code();
         let ip = local_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
         let connect_url = format!("http://{ip}:{JAM_PORT}");
+        self.ensure_host_server().await?;
 
-        {
+        let initial_participants = {
             let mut st = self.state.lock().await;
             if let Some(name) = display_name.filter(|s| !s.trim().is_empty()) {
                 st.display_name = sanitize_display_text(name.trim(), 48);
             }
             st.active = true;
             st.is_host = true;
-            st.room_code = Some(code);
+            st.room_code = Some(code.clone());
             st.connect_url = Some(connect_url);
             st.participants = vec![JamParticipant {
                 id: "host".to_string(),
                 name: st.display_name.clone(),
                 is_host: true,
             }];
-        }
+            st.participants.clone()
+        };
+        *self.latest_payload.lock().await = Some(JamSyncPayload {
+            room_code: code,
+            participants: initial_participants,
+            current_track: None,
+            playing: false,
+            position_ms: 0,
+            server_time_ms: crate::db::unix_now_ms(),
+            next_in_queue: vec![],
+            session_token: None,
+        });
 
-        self.ensure_host_server().await?;
         Ok(self.snapshot().await)
     }
 
@@ -137,16 +149,12 @@ impl JamCoordinator {
         display_name: Option<String>,
         guest_sink: tokio::sync::mpsc::UnboundedSender<JamSyncPayload>,
     ) -> Result<JamState, String> {
-        self.stop_guest_poll().await;
-        self.guest_tokens.lock().await.clear();
-        *self.my_guest_token.lock().await = None;
         let base = server_url.trim().trim_end_matches('/').to_string();
         let code = room_code.trim().to_uppercase();
         if code.is_empty() {
             return Err("Ingresa un código de sala Jam.".to_string());
         }
-
-        let participant_id = format!("guest_{}", crate::db::unix_now_ms());
+        let participant_id = format!("guest_{}", generate_participant_suffix()?);
         let name = {
             let mut st = self.state.lock().await;
             if let Some(n) = display_name.filter(|s| !s.trim().is_empty()) {
@@ -178,6 +186,10 @@ impl JamCoordinator {
             .take()
             .filter(|t| !t.trim().is_empty())
             .ok_or_else(|| "La sala Jam no emitió un token de sesión válido.".to_string())?;
+        self.stop_guest_poll().await;
+        self.stop_host_server().await;
+        self.guest_tokens.lock().await.clear();
+        *self.latest_payload.lock().await = None;
         *self.my_guest_token.lock().await = Some(token.clone());
 
         {
@@ -293,6 +305,7 @@ impl JamCoordinator {
 
     pub async fn leave(&self) -> JamState {
         self.stop_guest_poll().await;
+        self.stop_host_server().await;
         self.guest_tokens.lock().await.clear();
         *self.my_guest_token.lock().await = None;
         *self.latest_payload.lock().await = None;
@@ -319,34 +332,48 @@ impl JamCoordinator {
         let mut guard = self.guest_abort.lock().await;
         if let Some(h) = guard.take() {
             h.abort();
+            let _ = h.await;
+        }
+    }
+
+    async fn stop_host_server(&self) {
+        let mut guard = self.host_server_handle.lock().await;
+        if let Some(h) = guard.take() {
+            h.abort();
+            let _ = h.await;
         }
     }
 
     async fn ensure_host_server(&self) -> Result<(), String> {
-        let mut started = self.host_server_started.lock().await;
-        if *started {
+        let mut handle_guard = self.host_server_handle.lock().await;
+        if handle_guard.is_some() {
             return Ok(());
         }
         let listener = TcpListener::bind(format!("0.0.0.0:{JAM_PORT}"))
             .await
             .map_err(|e| format!("No se pudo abrir puerto Jam {JAM_PORT}: {e}"))?;
-        *started = true;
 
         let state = self.state.clone();
         let latest = self.latest_payload.clone();
         let sink = self.action_callback.clone();
         let guest_tokens = self.guest_tokens.clone();
 
-        tauri::async_runtime::spawn(async move {
+        let handle = tauri::async_runtime::spawn(async move {
+            let mut connections = JoinSet::new();
             loop {
-                let Ok((mut socket, _)) = listener.accept().await else {
+                let accepted = tokio::select! {
+                    result = listener.accept() => result,
+                    _ = connections.join_next(), if !connections.is_empty() => continue,
+                };
+                let Ok((mut socket, _)) = accepted else {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 };
                 let state = state.clone();
                 let latest = latest.clone();
                 let sink = sink.clone();
                 let guest_tokens = guest_tokens.clone();
-                tauri::async_runtime::spawn(async move {
+                connections.spawn(async move {
                     let Some(raw_bytes) = read_http_request_with_limit(&mut socket).await else {
                         return;
                     };
@@ -525,6 +552,7 @@ impl JamCoordinator {
                 });
             }
         });
+        *handle_guard = Some(handle);
         Ok(())
     }
 }
@@ -687,6 +715,12 @@ fn generate_session_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn generate_participant_suffix() -> Result<String, String> {
+    let mut bytes = [0u8; 8];
+    getrandom::getrandom(&mut bytes).map_err(|e| format!("No se pudo crear el ID de Jam: {e}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 fn generate_room_code() -> String {
     const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut bytes = [0u8; 6];
@@ -769,5 +803,95 @@ mod tests {
             serde_json::from_str(r#"{"type":"kick","participant_id":"guest_1"}"#)
                 .expect("deserialize kick");
         assert!(matches!(req, JamActionRequest::Kick { .. }));
+    }
+
+    #[test]
+    fn participant_suffix_is_16_hex_chars_and_unique() {
+        let a = generate_participant_suffix().expect("random participant ID");
+        let b = generate_participant_suffix().expect("random participant ID");
+        assert_eq!(a.len(), 16);
+        assert_eq!(b.len(), 16);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+    }
+
+    #[tokio::test]
+    async fn host_http_server_joins_rejects_bad_code_and_releases_port_on_leave() {
+        let http = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(3))
+            .build()
+            .expect("http client");
+
+        let host = JamCoordinator::new(http.clone());
+        let host_state = host
+            .start_host(Some("Host Test".to_string()))
+            .await
+            .expect("start_host");
+        assert!(host_state.active);
+        assert!(host_state.is_host);
+        let code = host_state.room_code.clone().expect("room code");
+        assert_eq!(code.len(), 6);
+
+        // A failed attempt to join another room must leave the current server running.
+        let (tx_failed, _rx_failed) = tokio::sync::mpsc::unbounded_channel();
+        let failed = host
+            .join_room("http://127.0.0.1:43892", "INVALID", None, tx_failed)
+            .await;
+        assert!(failed.is_err());
+        assert!(host.snapshot().await.is_host);
+
+        // Wrong room code must be rejected
+        let guest_bad = JamCoordinator::new(http.clone());
+        let (tx_bad, _rx_bad) = tokio::sync::mpsc::unbounded_channel();
+        let bad_res = guest_bad
+            .join_room("http://127.0.0.1:43892", "WRONG1", Some("Intruder".to_string()), tx_bad)
+            .await;
+        assert!(bad_res.is_err(), "wrong room code must be rejected");
+
+        // Two legitimate guests join over real localhost HTTP
+        let guest1 = JamCoordinator::new(http.clone());
+        let (tx1, _rx1) = tokio::sync::mpsc::unbounded_channel();
+        let g1_state = guest1
+            .join_room("http://127.0.0.1:43892", &code, Some("Guest Uno".to_string()), tx1)
+            .await
+            .expect("guest1 join");
+        assert!(g1_state.active);
+        assert!(!g1_state.is_host);
+
+        let guest2 = JamCoordinator::new(http.clone());
+        let (tx2, _rx2) = tokio::sync::mpsc::unbounded_channel();
+        let g2_state = guest2
+            .join_room("http://127.0.0.1:43892", &code, Some("Guest Dos".to_string()), tx2)
+            .await
+            .expect("guest2 join");
+        assert!(g2_state.active);
+
+        let snap = host.snapshot().await;
+        assert_eq!(snap.participants.len(), 3, "host + 2 guests expected");
+        let guest_ids: Vec<&str> = snap
+            .participants
+            .iter()
+            .filter(|p| !p.is_host)
+            .map(|p| p.id.as_str())
+            .collect();
+        assert_eq!(guest_ids.len(), 2);
+        assert_ne!(guest_ids[0], guest_ids[1], "guest IDs must never collide");
+        assert!(guest_ids.iter().all(|id| id.starts_with("guest_") && id.len() == 22));
+
+        // Clean up guests and host: stop_host_server must release port 43892
+        let _ = guest1.leave().await;
+        let _ = guest2.leave().await;
+        let left = host.leave().await;
+        assert!(!left.active);
+
+        // Verify port 43892 is released and a new host can bind immediately
+        let host2 = JamCoordinator::new(http.clone());
+        let host2_state = host2
+            .start_host(Some("Host Rebind".to_string()))
+            .await
+            .expect("rebind on 43892 after leave");
+        assert!(host2_state.active);
+        let _ = host2.leave().await;
     }
 }

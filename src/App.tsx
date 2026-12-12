@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { useShallow } from "zustand/react/shallow";
 import {
   Home,
   Layers,
@@ -72,7 +73,43 @@ export default function App() {
     networkOffline,
     maybeAutoCheckUpdates,
     showToast,
-  } = useSpotMelStore();
+  } = useSpotMelStore(
+    useShallow((s) => ({
+      initialized: s.initialized,
+      bootstrap: s.bootstrap,
+      setPlayerState: s.setPlayerState,
+      setPositionMs: s.setPositionMs,
+      setDownloads: s.setDownloads,
+      upsertDownloadEntries: s.upsertDownloadEntries,
+      refreshDownloads: s.refreshDownloads,
+      refreshLibrary: s.refreshLibrary,
+      refreshHome: s.refreshHome,
+      setNetworkOffline: s.setNetworkOffline,
+      toast: s.toast,
+      history: s.history,
+      historyIndex: s.historyIndex,
+      navigate: s.navigate,
+      rightPanel: s.rightPanel,
+      setRightPanel: s.setRightPanel,
+      mobileDrawerOpen: s.mobileDrawerOpen,
+      setMobileDrawerOpen: s.setMobileDrawerOpen,
+      mobileCreateOpen: s.mobileCreateOpen,
+      setMobileCreateOpen: s.setMobileCreateOpen,
+      setSceneDrawerOpen: s.setSceneDrawerOpen,
+      setSkinDrawerOpen: s.setSkinDrawerOpen,
+      pixelScene: s.pixelScene,
+      sceneTheme: s.sceneTheme,
+      sceneOpacity: s.sceneOpacity,
+      openCreatePlaylist: s.openCreatePlaylist,
+      settings: s.settings,
+      themeStyle: s.themeStyle,
+      languagePref: s.languagePref,
+      setLanguagePref: s.setLanguagePref,
+      networkOffline: s.networkOffline,
+      maybeAutoCheckUpdates: s.maybeAutoCheckUpdates,
+      showToast: s.showToast,
+    })),
+  );
 
   const currentView = history[historyIndex];
 
@@ -93,6 +130,7 @@ export default function App() {
   }, [initialized, networkOffline, settings?.offlineMode, maybeAutoCheckUpdates]);
 
   useEffect(() => {
+    let cancelled = false;
     const unlisteners: (() => void)[] = [];
     const pendingItems = new Map<string, DownloadEntry>();
     let flushTimer: number | null = null;
@@ -104,7 +142,7 @@ export default function App() {
       upsertDownloadEntries(batch);
     };
 
-    void Promise.all([
+    const registrations = [
       listen<PlayerStateSnapshot>("player-state", (e) => {
         setPlayerState(e.payload);
         if (e.payload.status === "error" && e.payload.error) {
@@ -219,10 +257,15 @@ export default function App() {
           showToast(e.payload);
         }
       }),
-    ]).then((fns) => {
-      unlisteners.push(...fns);
-    });
+    ];
+    for (const registration of registrations) {
+      void registration.then((unlisten) => {
+        if (cancelled) unlisten();
+        else unlisteners.push(unlisten);
+      }).catch((error) => console.error("Could not register a SpotMel event listener", error));
+    }
     return () => {
+      cancelled = true;
       if (flushTimer !== null) window.clearTimeout(flushTimer);
       for (const unlisten of unlisteners) unlisten();
     };
