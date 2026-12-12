@@ -42,6 +42,16 @@ const hardwareButtons = {
   cassette: [[72.258, 4.032, 19.785, 3.802], [46.022, 88.825, 11.183, 4.839]],
   titanium: [[72.21, 3.814, 19.912, 3.814], [45.295, 88.796, 11.379, 4.768]],
 };
+const shellKeyRects = {
+  dmg: [[14.26, 50.054, 11.408, 6.889], [74.332, 50.054, 11.408, 6.889], [13.725, 87.729, 9.269, 4.952], [29.59, 87.729, 9.269, 4.952], [61.319, 87.729, 9.269, 4.952], [77.184, 87.729, 9.269, 4.952], [30.62368, 68.07293, 10.196119999999999, 6.15714], [59.3582, 68.07293, 10.196119999999999, 6.15714], [44.990939999999995, 59.117090000000005, 10.196119999999999, 6.15714], [44.990939999999995, 77.02877, 10.196119999999999, 6.15714]],
+  cyber: [[8.732, 46.127, 12.89, 7.168], [78.17, 46.127, 12.89, 7.168], [8.732, 87.168, 10.811, 4.855], [26.611, 87.168, 10.811, 4.855], [62.37, 87.168, 10.811, 4.855], [80.249, 87.168, 10.811, 4.855], [26.49436, 66.30337, 12.25774, 6.81626], [61.0389, 66.30337, 12.25774, 6.81626], [43.76663, 56.38881, 12.25774, 6.81626], [43.76663, 76.21793, 12.25774, 6.81626]],
+  walkman: [[7.937, 46.087, 13.152, 7.205], [79.138, 46.087, 13.152, 7.205], [8.163, 88.447, 11.791, 4.472], [26.304, 88.447, 11.791, 4.472], [62.358, 88.447, 11.791, 4.472], [80.272, 88.447, 11.791, 4.472], [27.864199999999997, 67.33463, 11.7733, 6.44974], [61.043499999999995, 67.33463, 11.7733, 6.44974], [44.45385, 57.953190000000006, 11.7733, 6.44974], [44.45385, 76.71607, 11.7733, 6.44974]],
+  minimal: [[8.725, 57.901, 12.528, 6.321], [81.432, 57.901, 12.528, 6.321], [8.949, 91.196, 11.633, 4.402], [27.293, 91.196, 11.633, 4.402], [63.982, 91.196, 11.633, 4.402], [82.327, 91.196, 11.633, 4.402], [30.03156, 73.46726, 11.22154, 5.66148], [61.655899999999995, 73.46726, 11.22154, 5.66148], [45.84373, 65.23237999999999, 11.22154, 5.66148], [45.84373, 81.70214, 11.22154, 5.66148]],
+  atomic: [[6.459, 45.192, 13.363, 7.212], [79.287, 45.192, 13.363, 7.212], [6.682, 88.101, 11.581, 4.808], [25.167, 88.101, 11.581, 4.808], [62.138, 88.101, 11.581, 4.808], [80.624, 88.101, 11.581, 4.808], [24.74876, 66.94209000000001, 12.93534, 6.9808200000000005], [61.2029, 66.94209000000001, 12.93534, 6.9808200000000005], [42.97583, 56.78817, 12.93534, 6.9808200000000005], [42.97583, 77.09601, 12.93534, 6.9808200000000005]],
+  classic: [[7.094, 46.154, 13.272, 7.082], [78.719, 46.154, 13.272, 7.082], [7.323, 88.523, 11.899, 4.884], [25.4, 88.523, 11.899, 4.884], [61.785, 88.523, 11.899, 4.884], [79.863, 88.523, 11.899, 4.884], [25.43728, 67.55591, 12.68652, 6.7691799999999995], [61.19019999999999, 67.55591, 12.68652, 6.7691799999999995], [43.31374, 57.70983, 12.68652, 6.7691799999999995], [43.31374, 77.40199, 12.68652, 6.7691799999999995]],
+  cassette: [[10.323, 49.309, 12.903, 6.912], [80.0, 49.309, 12.903, 6.912], [10.753, 88.825, 11.183, 4.839], [28.387, 88.825, 11.183, 4.839], [63.656, 88.825, 11.183, 4.839], [81.29, 88.825, 11.183, 4.839], [27.630319999999998, 69.56727, 12.111880000000001, 6.48846], [61.763799999999996, 69.56727, 12.111880000000001, 6.48846], [44.69706, 60.129509999999996, 12.111880000000001, 6.48846], [44.69706, 79.00502999999999, 12.111880000000001, 6.48846]],
+  titanium: [[10.284, 46.484, 12.691, 6.913], [80.088, 46.484, 12.691, 6.913], [10.503, 88.796, 11.379, 4.768], [27.79, 88.796, 11.379, 4.768], [63.02, 88.796, 11.379, 4.768], [80.306, 88.796, 11.379, 4.768], [27.973360000000003, 67.54701, 11.938740000000001, 6.50298], [61.6189, 67.54701, 11.938740000000001, 6.50298], [44.796130000000005, 58.08813, 11.938740000000001, 6.50298], [44.796130000000005, 77.00589, 11.938740000000001, 6.50298]],
+};
 const likedTracks = new Set();
 const shellStyle = document.querySelector(".shell-style");
 const shellLike = document.querySelector(".shell-like");
@@ -89,6 +99,10 @@ function selectSkin(index) {
     const [left, top, width, height] = rect;
     Object.assign(button.style, { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` });
   }
+  device.querySelectorAll("[data-shell-key]").forEach((button, i) => {
+    const [left, top, width, height] = shellKeyRects[file][i];
+    Object.assign(button.style, { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` });
+  });
   galleryPhoto.src = picture;
   playerPhoto.alt = messages.skin(name);
   galleryPhoto.alt = playerPhoto.alt;
@@ -234,36 +248,63 @@ async function loadLatestRelease() {
 loadLatestRelease().catch(() => {});
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const tracks = ["ode-to-joy", "twinkle", "brother-john"];
-const trackPicker = document.querySelector("#track-picker");
+const tracks = [...document.querySelectorAll("[data-track]")];
 const trackTitle = document.querySelector("#track-title");
 const deckDownload = document.querySelector("#deck-download");
-const deckScene = document.querySelector("#deck-scene");
 const deckSeek = document.querySelector("#deck-seek");
 const deckVolume = document.querySelector("#deck-volume");
+const deckPlay = document.querySelector(".deck-play");
+const deckFavorite = document.querySelector(".deck-favorite");
+let trackIndex = 0;
 playback.volume = Number(deckVolume.value) / 100;
 
-async function selectTrack() {
-  const continuePlayback = !playback.paused;
-  const file = new URL(`classical/${tracks[trackPicker.selectedIndex]}.mp3`, assetRoot);
-  playback.src = file;
-  deckDownload.href = file;
-  trackTitle.textContent = trackPicker.selectedOptions[0].text;
-  deckSeek.value = progress.value = 0;
-  if (continuePlayback) {
+async function selectTrack(index, shouldPlay = !playback.paused) {
+  if (index !== trackIndex) {
+    trackIndex = index;
+    const track = tracks[index];
+    const file = new URL(`classical/${track.dataset.track}.mp3`, assetRoot);
+    playback.src = file;
+    deckDownload.href = file;
+    trackTitle.textContent = track.querySelector("strong").textContent;
+    deckSeek.value = progress.value = 0;
+    tracks.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+    updateLike();
+    updateLcd();
+  }
+  if (shouldPlay && playback.paused) {
     try {
       await playback.play();
-    } catch {
-      audioState.textContent = messages.audioError;
+    } catch (error) {
+      if (trackIndex === index && error.name !== "AbortError") audioState.textContent = messages.audioError;
     }
   }
 }
 
-trackPicker.addEventListener("change", selectTrack);
-deckScene.addEventListener("change", () => {
-  const artwork = new URL(`${deckScene.value}.webp`, assetRoot);
-  document.querySelector(".player-display").style.setProperty("--deck-scene", `url("${artwork}")`);
+tracks.forEach((button, index) => button.addEventListener("click", () => selectTrack(index, true)));
+document.querySelectorAll("[data-track-step]").forEach((button) => {
+  button.addEventListener("click", () => {
+    selectTrack((trackIndex + Number(button.dataset.trackStep) + tracks.length) % tracks.length);
+  });
 });
+deckPlay.addEventListener("click", () => playButton.click());
+deckFavorite.addEventListener("click", () => shellLike.click());
+const panelButtons = [...document.querySelectorAll("[data-deck-panel]")];
+panelButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    const opening = button.getAttribute("aria-expanded") === "false";
+    panelButtons.forEach((control) => {
+      const visible = control === button && opening;
+      control.setAttribute("aria-expanded", String(visible));
+      document.getElementById(control.dataset.deckPanel).hidden = !visible;
+    });
+  });
+});
+const deckScenes = [...document.querySelectorAll("[data-preview-scene]")];
+deckScenes.forEach((button) => button.addEventListener("click", () => {
+  const artwork = new URL(`${button.dataset.previewScene}.webp`, assetRoot);
+  document.querySelector(".player-display").style.setProperty("--deck-scene", `url("${artwork}")`);
+  deckScenes.forEach((scene) => scene.setAttribute("aria-pressed", String(scene === button)));
+}));
 deckVolume.addEventListener("input", () => {
   playback.volume = Number(deckVolume.value) / 100;
 });
@@ -341,7 +382,7 @@ function moveShell(index, direction, offset = 0, galleryOffset = 0) {
 }
 
 deck.addEventListener("pointerdown", (event) => {
-  if (!event.isPrimary || event.button !== 0 || event.target.closest("button, input")) return;
+  if (!event.isPrimary || event.button !== 0 || event.target.closest("button, input, progress")) return;
   swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, offset: 0 };
 });
 deck.addEventListener("pointermove", (event) => {
@@ -376,16 +417,28 @@ for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) deck.a
 const lcdShuffle = document.querySelector("#lcd-shuffle");
 const elapsed = document.querySelector("#lcd-elapsed");
 const remaining = document.querySelector("#lcd-remaining");
-const artists = ["Ludwig van Beethoven", english ? "Traditional French" : "Tradicional francesa", english ? "Traditional French" : "Tradicional francesa"];
-const coverFiles = ["plaza", "beach_boardwalk", "rain"];
 const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${formatIndex(Math.floor(seconds % 60))}`;
 function updateLcd() {
   elapsed.textContent = timeLabel(playback.currentTime);
   remaining.textContent = `−${timeLabel(Number.isFinite(playback.duration) ? Math.max(0, playback.duration - playback.currentTime) : 0)}`;
   document.querySelector("#lcd-vol").textContent = `${Math.round(playback.volume * 100)}%`;
-  document.querySelector("#lcd-count").textContent = `${formatIndex(trackPicker.selectedIndex + 1)} / 03`;
-  document.querySelector("#lcd-artist").textContent = artists[trackPicker.selectedIndex];
-  document.querySelector("#lcd-cover").src = new URL(`${coverFiles[trackPicker.selectedIndex]}.webp`, assetRoot);
+  document.querySelector("#lcd-count").textContent = `${formatIndex(trackIndex + 1)} / ${formatIndex(tracks.length)}`;
+  const track = tracks[trackIndex];
+  const artist = track.querySelector("small").textContent;
+  document.querySelector("#lcd-artist").textContent = artist;
+  const cover = document.querySelector("#lcd-cover");
+  const coverUrl = new URL(`${track.dataset.cover}.webp`, assetRoot).href;
+  if (cover.src !== coverUrl) cover.src = coverUrl;
+  document.querySelector("#deck-title").textContent = trackTitle.textContent;
+  document.querySelector("#deck-artist").textContent = artist;
+  document.querySelector("#deck-elapsed").textContent = elapsed.textContent;
+  document.querySelector("#deck-remaining").textContent = remaining.textContent;
+  const volumeLabel = document.querySelector("#lcd-vol").textContent;
+  document.querySelector("#deck-volume-value").textContent = volumeLabel;
+  deckVolume.style.setProperty("--fill", volumeLabel);
+  deckSeek.style.setProperty("--fill", `${Number.isFinite(playback.duration) ? playback.currentTime / playback.duration * 100 : 0}%`);
+  deckPlay.querySelector("use").setAttribute("href", playIcon.getAttribute("href"));
+  deckPlay.setAttribute("aria-label", playButton.getAttribute("aria-label"));
   device.dataset.playing = String(!playback.paused && !playback.ended);
   syncGalleryLcd();
 }
@@ -393,31 +446,25 @@ lcdShuffle.addEventListener("click", () => {
   const shuffle = lcdShuffle.getAttribute("aria-pressed") === "true";
   lcdShuffle.setAttribute("aria-pressed", String(!shuffle));
 });
-playback.addEventListener("ended", async () => {
+playback.addEventListener("ended", () => {
   const random = lcdShuffle.getAttribute("aria-pressed") === "true";
-  if (!random && trackPicker.selectedIndex === tracks.length - 1) return;
-  trackPicker.selectedIndex = (trackPicker.selectedIndex + (random && Math.random() > .5 ? 2 : 1)) % tracks.length;
-  await selectTrack();
-  updateLcd();
-  updateLike();
-  playback.play().catch(() => {});
+  if (!random && trackIndex === tracks.length - 1) return;
+  const step = random ? 1 + Math.floor(Math.random() * (tracks.length - 1)) : 1;
+  selectTrack((trackIndex + step) % tracks.length, true);
 });
 for (const event of ["play", "pause", "ended", "timeupdate", "volumechange", "loadedmetadata"]) playback.addEventListener(event, updateLcd);
-trackPicker.addEventListener("change", () => {
-  updateLcd();
-  updateLike();
-});
 function updateLike() {
-  const liked = likedTracks.has(trackPicker.selectedIndex);
+  const liked = likedTracks.has(trackIndex);
   shellLike.setAttribute("aria-pressed", String(liked));
+  deckFavorite.setAttribute("aria-pressed", String(liked));
   const suffix = liked ? "_liked" : "";
   playerPhoto.src = new URL(`skins/${skins[activeSkin].file}${suffix}.webp`, assetRoot);
   galleryDevice.querySelector(".gallery-shell-photo").src = playerPhoto.src;
   galleryDevice.querySelector(".shell-like").setAttribute("aria-pressed", String(liked));
 }
-shellStyle.addEventListener("click", () => moveShell(wrapSkin(activeSkin + 1), 1));
+shellStyle.addEventListener("click", openStyles);
 shellLike.addEventListener("click", () => {
-  const index = trackPicker.selectedIndex;
+  const index = trackIndex;
   if (!likedTracks.delete(index)) likedTracks.add(index);
   updateLike();
 });
@@ -460,6 +507,9 @@ function syncGallery() {
   for (const type of [".shell-style", ".shell-like"]) {
     galleryDevice.querySelector(type).style.cssText = device.querySelector(type).style.cssText;
   }
+  galleryDevice.querySelectorAll("[data-shell-key]").forEach((button, i) => {
+    button.style.cssText = device.querySelectorAll("[data-shell-key]")[i].style.cssText;
+  });
   syncGalleryLcd();
 }
 
@@ -488,6 +538,7 @@ galleryDevice.addEventListener("click", (event) => {
   if (button.matches(".wheel-play")) playButton.click();
   if (button.matches(".shell-style")) shellStyle.click();
   if (button.matches(".shell-like")) shellLike.click();
+  if (button.dataset.shellKey) runShellKey(button.dataset.shellKey);
   if (button.matches('[data-mirror="lcd-shuffle"]')) {
     lcdShuffle.click();
     syncGalleryLcd();
@@ -495,7 +546,7 @@ galleryDevice.addEventListener("click", (event) => {
 });
 let galleryStart;
 galleryStage.addEventListener("pointerdown", (event) => {
-  if (event.isPrimary && event.button === 0 && !event.target.closest("button")) {
+  if (event.isPrimary && event.button === 0 && !event.target.closest("button, progress")) {
     galleryStart = { x: event.clientX, y: event.clientY };
     galleryStage.setPointerCapture(event.pointerId);
   }
@@ -533,6 +584,10 @@ const stage = story.querySelector(".story-stage");
 let chapter = -1;
 let pendingFrame;
 let inView = false;
+let chapterTimer;
+let lastChapterChange = -Infinity;
+const chapterNav = stage.querySelector(".story-navigation");
+const chapterPosition = stage.querySelector("#story-position");
 
 function syncStoryVideo() {
   const clip = visuals[chapter]?.querySelector("video");
@@ -541,29 +596,57 @@ function syncStoryVideo() {
   else clip.pause();
 }
 
-function renderChapter() {
-  pendingFrame = undefined;
+function storyScroll() {
   const layout = story.querySelector(".story-layout").getBoundingClientRect();
   const travel = Math.max(1, layout.height - stage.offsetHeight);
   const pinTop = Number.parseFloat(getComputedStyle(stage).top) || 0;
-  const progress = Math.max(0, Math.min(1, (pinTop - layout.top) / travel));
-  const position = progress * (chapters.length - 1);
-  const next = Math.round(position);
-  stage.style.setProperty("--story-drift", `${(position - next) * -40}px`);
-  stage.style.setProperty("--story-angle", `${(position - next) * -14}deg`);
-  meter.style.transform = `scaleX(${(position + 1) / chapters.length})`;
+  return { travel, origin: scrollY + layout.top - pinTop };
+}
+
+function showChapter(next) {
   if (next === chapter) return;
   const previous = chapter;
   chapter = next;
+  lastChapterChange = performance.now();
+  stage.dataset.direction = next >= previous ? "forward" : "backward";
   visuals.forEach((panel, i) => {
     panel.inert = i !== next;
     panel.classList.toggle("is-current", i === next);
-    chapters[i].classList.toggle("is-current", i === next);
     if (i !== next) panel.querySelector("video")?.pause();
   });
-  stage.dataset.direction = next >= previous ? "forward" : "backward";
+  chapterPosition.textContent = `${formatIndex(next + 1)} / ${formatIndex(chapters.length)}`;
+  chapterNav.querySelector('[data-chapter-step="-1"]').disabled = next === 0;
+  chapterNav.querySelector('[data-chapter-step="1"]').disabled = next === chapters.length - 1;
+  meter.style.transform = `scaleX(${(next + 1) / chapters.length})`;
   syncStoryVideo();
 }
+
+function renderChapter() {
+  pendingFrame = undefined;
+  const { travel, origin } = storyScroll();
+  const ratio = Math.max(0, Math.min(1, (scrollY - origin) / travel));
+  const position = ratio * (chapters.length - 1);
+  const next = Math.round(position);
+  if (chapter < 0) showChapter(next);
+  const drift = Math.max(-.55, Math.min(.55, position - chapter));
+  stage.style.setProperty("--story-drift", `${drift * -23}px`);
+  stage.style.setProperty("--story-angle", `${drift * -7}deg`);
+  clearTimeout(chapterTimer);
+  if (next === chapter) return;
+  // Wait for a swipe or wheel burst to settle. Never restart an in-flight transition.
+  const delay = reduceMotion.matches ? 0 : Math.max(130, 620 - (performance.now() - lastChapterChange));
+  chapterTimer = setTimeout(() => showChapter(next), delay);
+}
+chapterNav.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-chapter-step]");
+  if (!button) return;
+  if (!reduceMotion.matches && performance.now() - lastChapterChange < 450 && chapter >= 0) return;
+  const next = Math.max(0, Math.min(chapters.length - 1, chapter + Number(button.dataset.chapterStep)));
+  const { travel, origin } = storyScroll();
+  clearTimeout(chapterTimer);
+  showChapter(next);
+  scrollTo({ top: origin + travel * (next / (chapters.length - 1)), behavior: "instant" });
+});
 function requestChapter() {
   if (pendingFrame === undefined) pendingFrame = requestAnimationFrame(renderChapter);
 }
@@ -662,3 +745,171 @@ faqFilm.addEventListener("scroll", () => {
   const index = Math.round(faqFilm.scrollLeft / Math.max(1, faqFilm.clientWidth));
   showFaqPosition(Math.min(index, faqSlides.length - 1));
 }, { passive: true });
+
+const drawer = document.querySelector(".shell-drawer");
+const drawerTitle = drawer.querySelector("h2");
+const drawerBody = drawer.querySelector(".shell-drawer-content");
+const copy = (es, en) => english ? en : es;
+const scrollBehavior = () => reduceMotion.matches ? "instant" : "smooth";
+let lyricRows = [];
+let lyricTrack;
+let lyricsIndex = -2;
+
+function showDrawer(title) {
+  drawer.dataset.view = "";
+  drawerTitle.textContent = title;
+  drawerBody.replaceChildren();
+  if (!drawer.open) drawer.showModal();
+  return drawerBody;
+}
+
+function openStyles() {
+  const body = showDrawer(copy("Estilo del reproductor", "Player style"));
+  body.className = "shell-drawer-content shell-models";
+  skins.forEach((skin, index) => {
+    const control = document.createElement("button");
+    const image = new Image();
+    image.src = new URL(`skins/${skin.file}.webp`, assetRoot);
+    image.alt = "";
+    control.append(image, skin.name);
+    control.type = "button";
+    control.setAttribute("aria-pressed", String(index === activeSkin));
+    control.addEventListener("click", () => {
+      drawer.close();
+      moveShell(index, Math.sign(index - activeSkin));
+    });
+    body.append(control);
+  });
+}
+function openDeckPanel(name) {
+  const button = panelButtons.find((control) => control.dataset.deckPanel === name);
+  if (button.getAttribute("aria-expanded") !== "true") button.click();
+  button.focus({ preventScroll: true });
+  button.scrollIntoView({ block: "center", behavior: scrollBehavior() });
+}
+
+function markLyric() {
+  if (drawer.dataset.view !== "lyrics" || !drawer.open || !lyricRows.length) return;
+  const current = lyricRows.findIndex(({ start, end }) => playback.currentTime >= start && playback.currentTime < end);
+  if (current === lyricsIndex) return;
+  lyricRows[lyricsIndex]?.node.classList.remove("is-current");
+  lyricsIndex = current;
+  if (current < 0) return;
+  const node = lyricRows[current].node;
+  node.classList.add("is-current");
+  drawerBody.scrollTo({ top: node.offsetTop - drawerBody.offsetTop - drawerBody.clientHeight / 2 + node.offsetHeight / 2, behavior: scrollBehavior() });
+}
+
+async function showLyrics() {
+  const track = tracks[trackIndex];
+  const body = showDrawer(copy("Letra", "Lyrics"));
+  const heading = document.createElement("strong");
+  heading.textContent = track.querySelector("strong").textContent;
+  body.className = "shell-drawer-content shell-lyrics";
+  body.append(heading);
+  lyricRows = [];
+  lyricsIndex = -2;
+  drawer.dataset.view = "lyrics";
+  lyricTrack = track;
+  if (track.dataset.track !== "la-donna-e-mobile") {
+    body.append(document.createElement("p"));
+    body.lastElementChild.textContent = copy("Pista instrumental", "Instrumental track");
+    return;
+  }
+  try {
+    const response = await fetch(new URL("classical/rigoletto-cues.json", assetRoot));
+    if (!response.ok) throw new Error("Lyrics unavailable");
+    const lines = await response.json();
+    if (!drawer.open || drawer.dataset.view !== "lyrics" || lyricTrack !== track) return;
+    lyricRows = lines.map(([start, end, text]) => {
+      const node = document.createElement("button");
+      node.type = "button";
+      node.textContent = text;
+      node.addEventListener("click", () => { if (Number.isFinite(playback.duration)) playback.currentTime = start; });
+      body.append(node);
+      return { start, end, node };
+    });
+    markLyric();
+  } catch {
+    if (drawer.dataset.view === "lyrics" && lyricTrack === track) body.append(copy("Letra no disponible", "Lyrics unavailable"));
+  }
+}
+
+function adjustVolume(delta) {
+  deckVolume.value = Math.max(0, Math.min(100, Number(deckVolume.value) + delta));
+  deckVolume.dispatchEvent(new Event("input"));
+}
+
+function runShellKey(action) {
+  if (action === "prev" || action === "next") {
+    selectTrack((trackIndex + (action === "prev" ? -1 : 1) + tracks.length) % tracks.length);
+  } else if (action === "up" || action === "down") {
+    adjustVolume(action === "up" ? 6 : -6);
+  } else if (action === "option" || action === "scene") {
+    openDeckPanel(action === "option" ? "deck-queue" : "deck-atmospheres");
+  } else if (action === "lyrics") {
+    showLyrics();
+  } else if (action === "src") {
+    const body = showDrawer(copy("Fuente de audio", "Audio source"));
+    body.className = "shell-drawer-content";
+    const info = document.createElement("p");
+    info.textContent = copy("Archivo MP3 de la colección de la demo", "MP3 from the demo collection");
+    const link = deckDownload.cloneNode(true);
+    link.removeAttribute("id");
+    body.append(info, link);
+  } else {
+    const target = document.querySelector(action === "home" ? "#inicio" : ".deck-now");
+    target.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+  }
+}
+
+let rotary;
+function rotaryAngle(target, event) {
+  const rect = target.closest(".player-device").querySelector(".wheel-play").getBoundingClientRect();
+  return Math.atan2(event.clientY - rect.top - rect.height / 2, event.clientX - rect.left - rect.width / 2);
+}
+for (const unit of [device, galleryDevice]) {
+  unit.addEventListener("pointerdown", (event) => {
+    const key = event.target.closest("[data-shell-key]");
+    if (!key || !["prev", "next", "up", "down"].includes(key.dataset.shellKey)) return;
+    rotary = { id: event.pointerId, key, angle: rotaryAngle(key, event), moved: false, delta: 0 };
+    key.setPointerCapture(event.pointerId);
+  });
+  unit.addEventListener("pointermove", (event) => {
+    if (rotary?.id !== event.pointerId) return;
+    const angle = rotaryAngle(rotary.key, event);
+    const change = angle - rotary.angle;
+    rotary.angle = angle;
+    rotary.delta += Math.atan2(Math.sin(change), Math.cos(change));
+    if (Math.abs(rotary.delta) < .19) return;
+    adjustVolume(rotary.delta > 0 ? 2 : -2);
+    rotary.delta = 0;
+    rotary.moved = true;
+  });
+  unit.addEventListener("pointercancel", () => { rotary = undefined; });
+  unit.addEventListener("pointerup", () => { setTimeout(() => { rotary = undefined; }, 0); });
+}
+galleryDevice.addEventListener("click", (event) => {
+  if (rotary?.moved && event.target.closest("[data-shell-key]")) event.stopImmediatePropagation();
+}, true);
+device.addEventListener("click", (event) => {
+  const key = event.target.closest("[data-shell-key]");
+  if (key && !rotary?.moved) runShellKey(key.dataset.shellKey);
+});
+playback.addEventListener("timeupdate", () => {
+  if (drawer.dataset.view === "lyrics" && drawer.open && lyricTrack !== tracks[trackIndex]) showLyrics();
+  markLyric();
+});
+
+document.querySelectorAll("[data-deck-action]").forEach((button) => {
+  button.addEventListener("click", () => runShellKey(button.dataset.deckAction));
+});
+
+for (const unit of [device, galleryDevice]) {
+  unit.querySelector("progress").addEventListener("click", (event) => {
+    if (!Number.isFinite(playback.duration)) return;
+    const rail = event.currentTarget.getBoundingClientRect();
+    const fraction = Math.max(0, Math.min(1, (event.clientX - rail.left) / rail.width));
+    playback.currentTime = fraction * playback.duration;
+  });
+}

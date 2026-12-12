@@ -14,8 +14,8 @@
   <link rel="icon" type="image/png" sizes="48x48" href="../assets/favicon-48.png">
   <link rel="shortcut icon" href="../favicon.ico" type="image/x-icon">
   <link rel="preload" href="../assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="../styles.css?v=scene-2">
-  <script src="../site.js?v=scene-2" defer></script>
+  <link rel="stylesheet" href="../styles.css?v=deck-3">
+  <script src="../site.js?v=deck-3" defer></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -26,6 +26,14 @@
     <symbol id="right-icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
     <symbol id="external-icon" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
     <symbol id="star-icon" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.9L6.6 20l1-6L3.2 9.4l6.1-.9z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="source-icon" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18M8 4v4m8 2v4m-6 2v4"/></symbol>
+  <symbol id="lyrics-icon" viewBox="0 0 24 24"><path d="M4 20 9 9m3 8 5 1m-13 2a3 3 0 0 0 4 1m1-12a5 5 0 1 0 3-6 5 5 0 0 0-3 6zM10 8l7 3"/></symbol>
+  <symbol id="heart-icon" viewBox="0 0 24 24"><path d="M20.8 4.6a5.3 5.3 0 0 0-7.5 0L12 6l-1.3-1.4a5.3 5.3 0 0 0-7.5 7.5L12 21l8.8-8.9a5.3 5.3 0 0 0 0-7.5Z"/></symbol>
+  <symbol id="previous-icon" viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7z" fill="currentColor"/></symbol>
+  <symbol id="next-icon" viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7z" fill="currentColor"/></symbol>
+  <symbol id="volume-icon" viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9zm13-1a5 5 0 0 1 0 8m3-11a9 9 0 0 1 0 14"/></symbol>
+  <symbol id="scene-icon" viewBox="0 0 24 24"><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></symbol>
+  <symbol id="queue-icon" viewBox="0 0 24 24"><path d="M3 6h15M3 11h10M3 16h7m9 1V9l3-1m-3 9a2 2 0 1 0 0 0z"/></symbol>
   </svg>
   <a class="skip" href="#contenido">Skip to content</a>
   <header class="container header" id="inicio">
@@ -64,7 +72,7 @@
                   <div class="lcd-meta"><strong id="track-title">Ode to Joy</strong>
                     <span id="lcd-artist">Ludwig van Beethoven</span>
                     <span class="lcd-note">Classical collection</span>
-                    <div class="lcd-tech"><span id="lcd-count">01 / 03</span><span id="lcd-vol">75%</span><span class="lcd-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
+                    <div class="lcd-tech"><span id="lcd-count">01 / 11</span><span id="lcd-vol">75%</span><span class="lcd-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
                   </div>
                 </div>
                 <progress id="audio-progress" value="0" max="16" aria-label="Preview progress"></progress>
@@ -75,6 +83,16 @@
               </button>
               <button class="shell-style" type="button" aria-label="Change style"></button>
               <button class="shell-like" type="button" aria-pressed="false" aria-label="Like track"></button>
+              <button type="button" class="shell-key" data-shell-key="back" aria-label="Back"></button>
+              <button type="button" class="shell-key" data-shell-key="option" aria-label="Queue"></button>
+              <button type="button" class="shell-key" data-shell-key="home" aria-label="Home"></button>
+              <button type="button" class="shell-key" data-shell-key="lyrics" aria-label="Lyrics"></button>
+              <button type="button" class="shell-key" data-shell-key="scene" aria-label="Atmosphere"></button>
+              <button type="button" class="shell-key" data-shell-key="src" aria-label="Source"></button>
+              <button type="button" class="shell-key" data-shell-key="prev" aria-label="Previous track"></button>
+              <button type="button" class="shell-key" data-shell-key="next" aria-label="Next track"></button>
+              <button type="button" class="shell-key" data-shell-key="up" aria-label="Volume up"></button>
+              <button type="button" class="shell-key" data-shell-key="down" aria-label="Volume down"></button>
             </div>
           </div>
           <figcaption class="player-caption">
@@ -85,16 +103,30 @@
             </div>
           </figcaption>
           <div class="deck-controls">
- <label>Track <select id="track-picker">
- <option>Ode to Joy</option><option>Ah ! vous dirai-je, maman</option><option>Frère Jacques</option>
- </select></label>
- <label>Scene <select id="deck-scene">
- <option value="rain">Rain</option><option value="plaza">Town square</option><option value="beach_boardwalk">Boardwalk</option><option value="club_arcade">Arcade</option>
- </select></label>
- <label>Position <input id="deck-seek" type="range" min="0" max="1" step=".1" value="0"></label>
- <label>Volume <input id="deck-volume" type="range" min="0" max="100" value="75"></label>
- <a class="deck-download" id="deck-download" href="../assets/classical/ode-to-joy.mp3" download>Save MP3 to open in SpotMel</a>
- <a class="demo-credits" href="../assets/classical/README.txt">Track credits and CC0</a>
+            <div class="deck-now">
+              <div><strong id="deck-title">Ode to Joy</strong><span id="deck-artist">Ludwig van Beethoven</span></div>
+              <button class="deck-favorite" type="button" aria-pressed="false" aria-label="Like track"><svg class="icon" aria-hidden="true"><use href="#heart-icon"/></svg></button>
+            </div>
+            <div class="deck-position">
+              <input id="deck-seek" aria-label="Track position" type="range" min="0" max="1" step=".1" value="0">
+              <div><span id="deck-elapsed">0:00</span><span id="deck-remaining">−0:00</span></div>
+            </div>
+            <div class="deck-transport">
+              <button data-track-step="-1" type="button" aria-label="Previous track"><svg class="icon" aria-hidden="true"><use href="#previous-icon"/></svg></button>
+              <button class="deck-play" type="button" aria-label="Play"><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button>
+              <button data-track-step="1" type="button" aria-label="Next track"><svg class="icon" aria-hidden="true"><use href="#next-icon"/></svg></button>
+            </div>
+            <label class="deck-volume"><svg class="icon" aria-hidden="true"><use href="#volume-icon"/></svg><input id="deck-volume" aria-label="Volume" type="range" min="0" max="100" value="75"><output id="deck-volume-value">75%</output></label>
+            <div class="deck-tools">
+              <button type="button" data-deck-action="src"><svg class="icon" aria-hidden="true"><use href="#source-icon"/></svg>Source</button>
+              <button type="button" data-deck-action="lyrics"><svg class="icon" aria-hidden="true"><use href="#lyrics-icon"/></svg>Lyrics</button>
+              <button type="button" data-deck-panel="deck-atmospheres" aria-expanded="false" aria-controls="deck-atmospheres"><svg class="icon" aria-hidden="true"><use href="#scene-icon"/></svg>Atmosphere</button>
+              <button type="button" data-deck-panel="deck-queue" aria-expanded="false" aria-controls="deck-queue"><svg class="icon" aria-hidden="true"><use href="#queue-icon"/></svg>Queue</button>
+            </div>
+            <div class="deck-atmospheres" id="deck-atmospheres" hidden><button type="button" data-preview-scene="rain" aria-pressed="true"><img src="../assets/rain.webp" alt=""><span>Rain</span></button><button type="button" data-preview-scene="plaza" aria-pressed="false"><img src="../assets/plaza.webp" alt=""><span>Town square</span></button><button type="button" data-preview-scene="beach_boardwalk" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt=""><span>Boardwalk</span></button><button type="button" data-preview-scene="club_arcade" aria-pressed="false"><img src="../assets/club_arcade.webp" alt=""><span>Arcade</span></button></div>
+            <ol class="deck-queue" id="deck-queue" hidden><li><button type="button" data-track="ode-to-joy" data-cover="plaza" aria-pressed="true"><img src="../assets/plaza.webp" alt=""><span><strong>Ode to Joy</strong><small>Ludwig van Beethoven</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="la-donna-e-mobile" data-cover="plaza" aria-pressed="false"><img src="../assets/plaza.webp" alt=""><span><strong>La donna è mobile</strong><small>Giuseppe Verdi · Enrico Caruso</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="twinkle" data-cover="beach_boardwalk" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt=""><span><strong>Ah ! vous dirai-je, maman</strong><small>Traditional French</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="brother-john" data-cover="rain" aria-pressed="false"><img src="../assets/rain.webp" alt=""><span><strong>Frère Jacques</strong><small>Traditional French</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="fur-elise" data-cover="rain" aria-pressed="false"><img src="../assets/rain.webp" alt=""><span><strong>Für Elise</strong><small>Ludwig van Beethoven</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="bach-prelude" data-cover="plaza" aria-pressed="false"><img src="../assets/plaza.webp" alt=""><span><strong>Prelude in C major</strong><small>Johann Sebastian Bach</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="morning-mood" data-cover="beach_boardwalk" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt=""><span><strong>Morning Mood</strong><small>Edvard Grieg</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="swan-lake" data-cover="rain" aria-pressed="false"><img src="../assets/rain.webp" alt=""><span><strong>Swan Lake</strong><small>Pyotr Ilyich Tchaikovsky</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="new-world-largo" data-cover="plaza" aria-pressed="false"><img src="../assets/plaza.webp" alt=""><span><strong>New World Largo</strong><small>Antonín Dvořák</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="mozart-k545" data-cover="club_arcade" aria-pressed="false"><img src="../assets/club_arcade.webp" alt=""><span><strong>Sonata K. 545</strong><small>Wolfgang Amadeus Mozart</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li><li><button type="button" data-track="vivaldi-spring" data-cover="beach_boardwalk" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt=""><span><strong>Spring</strong><small>Antonio Vivaldi</small></span><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg></button></li></ol>
+            <div class="deck-files"><a class="deck-download" id="deck-download" href="../assets/classical/ode-to-joy.mp3" download>Save MP3</a>
+              <a class="demo-credits" href="../assets/classical/README.txt">Credits and CC0</a></div>
  </div><audio id="player-audio" src="../assets/classical/ode-to-joy.mp3" preload="none"></audio>
         </figure>
       </div>
@@ -112,6 +144,11 @@
       <div class="story-visual" data-story-visual="5" style="--story-scene:url('../assets/plaza.webp')"><div class="story-product"><div class="model-panel"><small>Jam preview</small><strong>Local network session</strong><button type="button" data-jam>Show an example code</button><output id="jam-code" hidden>JM–2408</output></div></div><div class="story-copy"><h3>Jam on the same network</h3><p>Host a session and share its code with someone on your Wi-Fi network. Try the code screen in this preview.</p></div></div>
       <div class="story-visual" data-story-visual="6" style="--story-scene:url('../assets/club_arcade.webp')"><div class="story-product"><div class="model-panel"><small>Settings preview</small><strong>Spotify</strong><details><summary>What syncs</summary><p>Playlists and likes</p></details></div></div><div class="story-copy"><h3>Import Spotify playlists</h3><p>Connect your account in Settings to bring over playlists and sync likes. The connection is optional.</p></div></div>
 
+      <div class="story-navigation">
+        <button type="button" data-chapter-step="-1" aria-label="Previous chapter"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg></button>
+        <span id="story-position">01 / 07</span>
+        <button type="button" data-chapter-step="1" aria-label="Next chapter"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
+      </div>
       <div class="story-meter" aria-hidden="true"><span></span></div>
     </div>
     <div class="story-chapters" aria-hidden="true">
@@ -144,7 +181,7 @@
       </article>
       <article class="faq-slide" style="--faq-scene:url('../assets/plaza.webp')">
         <img src="../assets/skins/dmg.webp" alt="" loading="lazy">
-        <div><h3>Can I use the demo tracks in the app?</h3><p>Yes. Save the MP3 from the player on this page and put it in a folder SpotMel scans for local music. These recordings were synthesized for the demo from public domain melodies.</p></div>
+        <div><h3>Can I use the demo tracks in the app?</h3><p>Yes. Save the MP3 from the player on this page and put it in a folder SpotMel scans for local music. The collection includes synthesized arrangements and a historical recording. See the credits next to the player.</p></div>
       </article>
     </div>
     <div class="faq-controls" hidden>
@@ -248,5 +285,9 @@
     <a class="brand" href="#inicio"><img src="../assets/logo.png" width="32" height="32" alt=""><span>SpotMel</span></a>
     <a class="star-link" href="https://github.com/julesprog963-stack/SpotMel"><svg class="icon" aria-hidden="true"><use href="#star-icon"/></svg> Like SpotMel? Give it a star on GitHub.</a>
   </footer>
+  <dialog class="shell-drawer" aria-labelledby="shell-drawer-title">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <h2 id="shell-drawer-title"></h2><div class="shell-drawer-content"></div>
+  </dialog>
 </body>
 </html>
