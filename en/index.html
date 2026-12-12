@@ -14,8 +14,8 @@
   <link rel="icon" type="image/png" sizes="48x48" href="../assets/favicon-48.png">
   <link rel="shortcut icon" href="../favicon.ico" type="image/x-icon">
   <link rel="preload" href="../assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="../styles.css?v=deck-4">
-  <script src="../site.js?v=deck-4" defer></script>
+  <link rel="stylesheet" href="../styles.css?v=immersive-5">
+  <script src="../site.js?v=immersive-5" defer></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -136,10 +136,10 @@
       </div>
     </section>
 
-<section class="container feature-tour scroll-story" id="features">
-  <h2>Inside SpotMel</h2>
+<section class="feature-tour scroll-story" id="features">
   <div class="story-layout">
-    <div class="story-stage">
+    <div class="story-stage immersive-stage" tabindex="0" aria-label="Inside SpotMel">
+      <h2 class="immersive-heading">Inside SpotMel</h2>
       <div class="story-visual" data-story-visual="0" style="--story-scene:url('../assets/rain.webp')"><div class="story-product"><img src="../assets/home.webp" alt="Library and offline playback" width="360" height="780" loading="lazy"></div><div class="story-copy"><h3>Library and offline playback</h3><p>Open a playlist, go back to favorites, or play files from your phone. Downloads continue in the background. When the connection drops, SpotMel shows what you can still play.</p></div></div>
       <div class="story-visual" data-story-visual="1" style="--story-scene:url('../assets/plaza.webp')"><div class="story-product"><video muted loop playsinline preload="none" poster="../assets/tour/spotmel-demo.webp" aria-label="One song, eight shells"><source src="../assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div><div class="story-copy"><h3>One song, eight shells</h3><p>Switch players without interrupting the track. Turn the wheel for volume and press Like to light up the button. You can also return to the modern view and resume where you left off.</p></div></div>
       <div class="story-visual" data-story-visual="2" style="--story-scene:url('../assets/beach_boardwalk.webp')"><div class="story-product"><video muted loop playsinline preload="none" poster="../assets/tour/atmosphere-demo.webp" aria-label="24 pixel art scenes"><source src="../assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div><div class="story-copy"><h3>24 pixel art scenes</h3><p>Rain, town squares, the coast, and nightlife. Keep one scene or let it change between screens. Adjust opacity and choose from twelve accent colors.</p></div></div>
@@ -148,15 +148,13 @@
       <div class="story-visual" data-story-visual="5" style="--story-scene:url('../assets/plaza.webp')"><div class="story-product"><div class="model-panel"><small>Jam preview</small><strong>Local network session</strong><button type="button" data-jam>Show an example code</button><output id="jam-code" hidden>JM–2408</output></div></div><div class="story-copy"><h3>Jam on the same network</h3><p>Host a session and share its code with someone on your Wi-Fi network. Try the code screen in this preview.</p></div></div>
       <div class="story-visual" data-story-visual="6" style="--story-scene:url('../assets/club_arcade.webp')"><div class="story-product"><div class="model-panel"><small>Settings preview</small><strong>Spotify</strong><details><summary>What syncs</summary><p>Playlists and likes</p></details></div></div><div class="story-copy"><h3>Import Spotify playlists</h3><p>Connect your account in Settings to bring over playlists and sync likes. The connection is optional.</p></div></div>
 
+      <a class="stage-skip" href="#atmosferas">Skip tour</a>
       <div class="story-navigation">
         <button type="button" data-chapter-step="-1" aria-label="Previous chapter"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg></button>
-        <span id="story-position">01 / 07</span>
+        <span id="story-position" aria-live="polite">01 / 07</span>
         <button type="button" data-chapter-step="1" aria-label="Next chapter"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
       </div>
       <div class="story-meter" aria-hidden="true"><span></span></div>
-    </div>
-    <div class="story-chapters" aria-hidden="true">
-      <div class="story-step" id="story-0"></div><div class="story-step" id="story-1"></div><div class="story-step" id="story-2"></div><div class="story-step" id="story-3"></div><div class="story-step" id="story-4"></div><div class="story-step" id="story-5"></div><div class="story-step" id="story-6"></div>
     </div>
   </div>
 </section>
@@ -194,29 +192,23 @@
       <button type="button" data-faq="1" aria-label="Next question"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
     </div>
   </section>
-    <section class="atmospheres" id="atmosferas" aria-labelledby="atmos-title">
-      <div class="container">
-        <div class="section-heading">
-          <h2 id="atmos-title">Pixel-art backgrounds</h2>
-          <p>SpotMel comes with 24 backgrounds. Stick with one or set it to change as you move between Home, Search, and Library.</p>
-        </div>
-        <div class="atmos-layout">
-          <figure class="scene">
-            <img id="scene-photo" src="../assets/rain.webp" width="768" height="1376" alt="A streetlamp lights an empty street in the rain" loading="lazy">
-            <figcaption id="scene-name" role="status">Rainy street</figcaption>
-          </figure>
-          <div class="atmos-rail">
-            <div class="scene-options" hidden aria-label="SpotMel backgrounds">
-              <button type="button" data-scene="rain" aria-pressed="true"><img src="../assets/rain.webp" alt="" loading="lazy"><span>Rainy night</span></button>
-              <button type="button" data-scene="plaza" aria-pressed="false"><img src="../assets/plaza.webp" alt="" loading="lazy"><span>Folk scenes</span></button>
-              <button type="button" data-scene="beach_boardwalk" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt="" loading="lazy"><span>By the coast</span></button>
-              <button type="button" data-scene="club_arcade" aria-pressed="false"><img src="../assets/club_arcade.webp" alt="" loading="lazy"><span>Nightlife</span></button>
-            </div>
-            <figure class="app-detail">
-              <img src="../assets/atmosphere-night.webp" width="540" height="1170" alt="SpotMel backgrounds menu showing all four collections" loading="lazy">
-              <figcaption>In the app, open <strong>Atmospheres</strong> to adjust the background or pick a collection.</figcaption>
-            </figure>
-          </div>
+    <section class="atmospheres immersive-stage" id="atmosferas" aria-labelledby="atmos-title" tabindex="0">
+      <div class="atmos-panorama"><figure class="atmos-panel" data-atmos-panel="0"><img src="../assets/rain.webp" alt="" loading="lazy"><figcaption>Rainy street</figcaption></figure>
+<figure class="atmos-panel" data-atmos-panel="1"><img src="../assets/plaza.webp" alt="" loading="lazy"><figcaption>Town square</figcaption></figure>
+<figure class="atmos-panel" data-atmos-panel="2"><img src="../assets/beach_boardwalk.webp" alt="" loading="lazy"><figcaption>Seaside boardwalk</figcaption></figure>
+<figure class="atmos-panel" data-atmos-panel="3"><img src="../assets/club_arcade.webp" alt="" loading="lazy"><figcaption>Late-night arcade</figcaption></figure>
+</div>
+      <div class="atmos-copy">
+        <h2 id="atmos-title">Pixel art atmospheres</h2>
+        <p>SpotMel includes 24 scenes. Keep one or switch atmospheres as you move between screens.</p>
+      </div>
+      <a class="stage-skip" href="#reproductores">See players</a>
+      <div class="atmos-picker">
+        <div class="atmos-thumbs" aria-label="Choose an atmosphere"><button type="button" data-atmos-index="0" aria-pressed="true"><img src="../assets/rain.webp" alt="" loading="lazy"><span>Rainy night</span></button><button type="button" data-atmos-index="1" aria-pressed="false"><img src="../assets/plaza.webp" alt="" loading="lazy"><span>Folk scenes</span></button><button type="button" data-atmos-index="2" aria-pressed="false"><img src="../assets/beach_boardwalk.webp" alt="" loading="lazy"><span>By the coast</span></button><button type="button" data-atmos-index="3" aria-pressed="false"><img src="../assets/club_arcade.webp" alt="" loading="lazy"><span>Nightlife</span></button></div>
+        <div class="story-navigation atmos-navigation">
+          <button type="button" data-atmos-step="-1" aria-label="Previous atmosphere"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg></button>
+          <span id="atmos-position" aria-live="polite">01 / 04</span>
+          <button type="button" data-atmos-step="1" aria-label="Next atmosphere"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
         </div>
       </div>
     </section>

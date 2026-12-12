@@ -174,37 +174,6 @@ playback.addEventListener("loadedmetadata", () => { progress.max = playback.dura
 playback.addEventListener("timeupdate", () => { progress.value = playback.currentTime; });
 showcase.addEventListener("play", () => playback.pause());
 
-const scenes = english ? {
-  rain: ["Rainy street", "A streetlamp lights an empty street in the rain"],
-  plaza: ["Town square", "A lit gazebo beneath rows of paper flags"],
-  beach_boardwalk: ["Seaside boardwalk", "A seaside boardwalk with palms and streetlamps"],
-  club_arcade: ["Late-night arcade", "Arcade cabinets lit in purple and blue"],
-} : {
-  rain: ["Calle lluviosa", "Una farola ilumina una calle vacía bajo la lluvia"],
-  plaza: ["Plaza y kiosco", "Un kiosco iluminado bajo banderines de papel picado"],
-  beach_boardwalk: ["Malecón nocturno", "Un malecón con palmeras y faroles junto al mar"],
-  club_arcade: ["Arcade nocturno", "Máquinas arcade iluminadas por luces violetas y azules"],
-};
-
-const sceneControls = document.querySelector(".scene-options");
-const scenePhoto = document.querySelector("#scene-photo");
-const sceneName = document.querySelector("#scene-name");
-
-sceneControls.hidden = false;
-sceneControls.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-scene]");
-  if (!button || button.getAttribute("aria-pressed") === "true") return;
-
-  const scene = button.dataset.scene;
-  const [name, description] = scenes[scene];
-  sceneControls.querySelector("[aria-pressed='true']").setAttribute("aria-pressed", "false");
-  button.setAttribute("aria-pressed", "true");
-  scenePhoto.src = new URL(`${scene}.webp`, assetRoot);
-  scenePhoto.alt = description;
-  sceneName.textContent = name;
-});
-
-
 async function loadLatestRelease() {
   const repository = "julesprog963-stack/SpotMel";
   const githubRepo = `https://github.com/${repository}`;
@@ -578,89 +547,165 @@ galleryStage.addEventListener("pointercancel", () => {
 });
 updateLcd();
 
-const story = document.querySelector(".scroll-story");
-const chapters = [...story.querySelectorAll(".story-step")];
-const visuals = [...story.querySelectorAll(".story-visual")];
-const meter = story.querySelector(".story-meter span");
-const stage = story.querySelector(".story-stage");
-let chapter = -1;
-let pendingFrame;
-let inView = false;
-let chapterTimer;
-let lastChapterChange = -Infinity;
-const chapterNav = stage.querySelector(".story-navigation");
-const chapterPosition = stage.querySelector("#story-position");
+function mountImmersiveStage(stage, panels, prefix, onChange) {
+  const back = stage.querySelector(`[data-${prefix}-step="-1"]`);
+  const next = stage.querySelector(`[data-${prefix}-step="1"]`);
+  const position = stage.querySelector(`#${prefix === "chapter" ? "story" : prefix}-position`);
+  let index = 0;
+  let moving = false;
+  let lastWheel = -Infinity;
+  let wheelUsed = false;
+  let wheelDistance = 0;
+  let touch;
 
-function syncStoryVideo() {
-  const clip = visuals[chapter]?.querySelector("video");
-  if (!clip) return;
-  if (inView && !reduceMotion.matches) clip.play().catch(() => {});
-  else clip.pause();
-}
+  function update() {
+    panels.forEach((panel, i) => {
+      panel.inert = i !== index;
+      panel.classList.toggle("is-current", i === index);
+    });
+    position.textContent = `${formatIndex(index + 1)} / ${formatIndex(panels.length)}`;
+    back.disabled = index === 0;
+    next.disabled = index === panels.length - 1;
+    onChange(index);
+  }
 
-function storyScroll() {
-  const layout = story.querySelector(".story-layout").getBoundingClientRect();
-  const travel = Math.max(1, layout.height - stage.offsetHeight);
-  const pinTop = Number.parseFloat(getComputedStyle(stage).top) || 0;
-  return { travel, origin: scrollY + layout.top - pinTop };
-}
+  function go(to) {
+    if (moving || to === index || to < 0 || to >= panels.length) return;
+    alignStage();
+    const previous = panels[index];
+    const direction = Math.sign(to - index);
+    index = to;
+    update();
+    if (reduceMotion.matches || !previous.animate) return;
 
-function showChapter(next) {
-  if (next === chapter) return;
-  const previous = chapter;
-  chapter = next;
-  lastChapterChange = performance.now();
-  stage.dataset.direction = next >= previous ? "forward" : "backward";
-  visuals.forEach((panel, i) => {
-    panel.inert = i !== next;
-    panel.classList.toggle("is-current", i === next);
-    if (i !== next) panel.querySelector("video")?.pause();
+    moving = true;
+    previous.classList.add("is-exiting");
+    const timing = { duration: 635, easing: "cubic-bezier(.25,.7,.22,1)" };
+    const outgoing = previous.animate([
+      { transform: "translateY(0)", opacity: 1 },
+      { transform: `translateY(${direction * -32}%)`, opacity: .44 },
+    ], timing);
+    const incoming = panels[index].animate([
+      { transform: `translateY(${direction * 100}%)` },
+      { transform: "translateY(0)" },
+    ], timing);
+    Promise.allSettled([outgoing.finished, incoming.finished]).then(() => {
+      previous.classList.remove("is-exiting");
+      moving = false;
+    });
+  }
+
+  function canMove(direction) {
+    return index + direction >= 0 && index + direction < panels.length;
+  }
+
+  function interactive(target) {
+    return target instanceof Element && Boolean(target.closest("input, button, select, textarea, a, summary, video[controls]"));
+  }
+
+  function withinStage() {
+    const rect = stage.getBoundingClientRect();
+    const viewport = window.visualViewport?.height ?? innerHeight;
+    return rect.top <= 30 && rect.bottom >= Math.min(viewport, rect.height) - 40;
+  }
+
+  function alignStage() {
+    const offset = stage.getBoundingClientRect().top;
+    if (Math.abs(offset) > 1) scrollBy({ top: offset, behavior: "instant" });
+  }
+
+  stage.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || interactive(event.target)) return;
+    const now = performance.now();
+    if (now - lastWheel > 210) {
+      wheelUsed = false;
+      wheelDistance = 0;
+    }
+    lastWheel = now;
+    if (!withinStage()) return;
+    const direction = Math.sign(event.deltaY);
+    if (!direction || (!wheelUsed && !moving && !canMove(direction))) return;
+    event.preventDefault();
+    if (wheelUsed || moving) return;
+    wheelDistance += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1);
+    if (Math.abs(wheelDistance) < 32) return;
+    wheelUsed = true;
+    go(index + Math.sign(wheelDistance));
+  }, { passive: false });
+
+  stage.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1 || interactive(event.target) || !withinStage()) return;
+    const point = event.touches[0];
+    touch = { x: point.clientX, y: point.clientY, captured: false, moved: false };
+  }, { passive: true });
+
+  stage.addEventListener("touchmove", (event) => {
+    if (!touch || event.touches.length !== 1) return;
+    const point = event.touches[0];
+    const dx = touch.x - point.clientX;
+    const dy = touch.y - point.clientY;
+    if (!touch.captured) {
+      if (Math.abs(dx) > Math.abs(dy) + 4) {
+        touch = undefined;
+        return;
+      }
+      if (!dy || (!moving && !canMove(Math.sign(dy)))) return;
+      touch.captured = true;
+    }
+    if (event.cancelable) event.preventDefault();
+    if (touch.moved || Math.abs(dy) < 48) return;
+    touch.moved = true;
+    go(index + Math.sign(dy));
+  }, { passive: false });
+
+  for (const event of ["touchend", "touchcancel"]) {
+    stage.addEventListener(event, () => { touch = undefined; }, { passive: true });
+  }
+
+  back.addEventListener("click", () => go(index - 1));
+  next.addEventListener("click", () => go(index + 1));
+  stage.addEventListener("keydown", (event) => {
+    if (interactive(event.target)) return;
+    const direction = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    if (!direction || !canMove(direction)) return;
+    event.preventDefault();
+    go(index + direction);
   });
-  chapterPosition.textContent = `${formatIndex(next + 1)} / ${formatIndex(chapters.length)}`;
-  chapterNav.querySelector('[data-chapter-step="-1"]').disabled = next === 0;
-  chapterNav.querySelector('[data-chapter-step="1"]').disabled = next === chapters.length - 1;
-  meter.style.transform = `scaleX(${(next + 1) / chapters.length})`;
-  syncStoryVideo();
+  stage.classList.add("immersive-ready");
+  update();
+  return go;
 }
 
-function renderChapter() {
-  pendingFrame = undefined;
-  const { travel, origin } = storyScroll();
-  const ratio = Math.max(0, Math.min(1, (scrollY - origin) / travel));
-  const position = ratio * (chapters.length - 1);
-  const next = Math.round(position);
-  if (chapter < 0) showChapter(next);
-  const drift = Math.max(-.55, Math.min(.55, position - chapter));
-  stage.style.setProperty("--story-drift", `${drift * -23}px`);
-  stage.style.setProperty("--story-angle", `${drift * -7}deg`);
-  clearTimeout(chapterTimer);
-  if (next === chapter) return;
-  // Wait for a swipe or wheel burst to settle. Never restart an in-flight transition.
-  const delay = reduceMotion.matches ? 0 : Math.max(130, 620 - (performance.now() - lastChapterChange));
-  chapterTimer = setTimeout(() => showChapter(next), delay);
+const storyStage = document.querySelector(".story-stage");
+const storyPanels = [...storyStage.querySelectorAll(".story-visual")];
+let activeStory = 0;
+let storyInView = false;
+function syncStoryVideo() {
+  storyPanels.forEach((panel, index) => {
+    const clip = panel.querySelector("video");
+    if (!clip) return;
+    if (index === activeStory && storyInView && !reduceMotion.matches) clip.play().catch(() => {});
+    else clip.pause();
+  });
 }
-chapterNav.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-chapter-step]");
-  if (!button) return;
-  if (!reduceMotion.matches && performance.now() - lastChapterChange < 450 && chapter >= 0) return;
-  const next = Math.max(0, Math.min(chapters.length - 1, chapter + Number(button.dataset.chapterStep)));
-  const { travel, origin } = storyScroll();
-  clearTimeout(chapterTimer);
-  showChapter(next);
-  scrollTo({ top: origin + travel * (next / (chapters.length - 1)), behavior: "instant" });
-});
-function requestChapter() {
-  if (pendingFrame === undefined) pendingFrame = requestAnimationFrame(renderChapter);
-}
-story.classList.add("story-ready");
-addEventListener("scroll", requestChapter, { passive: true });
-addEventListener("resize", requestChapter);
-new IntersectionObserver(([entry]) => {
-  inView = entry.isIntersecting;
+mountImmersiveStage(storyStage, storyPanels, "chapter", (index) => {
+  activeStory = index;
+  storyStage.querySelector(".story-meter span").style.transform = `scaleX(${(index + 1) / storyPanels.length})`;
   syncStoryVideo();
-}, { threshold: .35 }).observe(stage);
+});
+new IntersectionObserver(([entry]) => {
+  storyInView = entry.isIntersecting;
+  syncStoryVideo();
+}, { threshold: .35 }).observe(storyStage);
 reduceMotion.addEventListener("change", syncStoryVideo);
-renderChapter();
+
+const atmosStage = document.querySelector(".atmospheres");
+const atmosPanels = [...atmosStage.querySelectorAll(".atmos-panel")];
+const atmosThumbs = [...atmosStage.querySelectorAll("[data-atmos-index]")];
+const selectAtmosphere = mountImmersiveStage(atmosStage, atmosPanels, "atmos", (index) => {
+  atmosThumbs.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+});
+atmosThumbs.forEach((button, i) => button.addEventListener("click", () => selectAtmosphere(i)));
 
 const eqBands = [...document.querySelectorAll("[data-band]")];
 const eqPlay = document.querySelector("#eq-play");
