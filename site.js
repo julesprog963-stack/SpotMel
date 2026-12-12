@@ -31,6 +31,21 @@ const skins = [
   { file: "dmg", name: "SpotMel DMG", ratio: 0.60388, screen: [18.182, 15.823, 63.815, 26.803], wheel: [50.089, 71.151] },
 ];
 
+// Hit regions used by the physical buttons in the app.
+const hardwareButtons = {
+  dmg: [[72.906, 6.351, 17.112, 3.445], [45.455, 87.729, 9.269, 4.952]],
+  cyber: [[70.686, 4.277, 20.374, 3.931], [44.491, 87.168, 10.811, 4.855]],
+  walkman: [[71.655, 4.596, 20.408, 3.975], [44.218, 88.447, 11.791, 4.472]],
+  minimal: [[74.049, 3.499, 19.016, 3.499], [45.638, 91.196, 11.633, 4.402]],
+  atomic: [[70.824, 2.644, 20.935, 4.087], [43.653, 88.101, 11.581, 4.808]],
+  classic: [[71.167, 3.541, 20.595, 3.907], [43.707, 88.523, 11.899, 4.884]],
+  cassette: [[72.258, 4.032, 19.785, 3.802], [46.022, 88.825, 11.183, 4.839]],
+  titanium: [[72.21, 3.814, 19.912, 3.814], [45.295, 88.796, 11.379, 4.768]],
+};
+const likedTracks = new Set();
+const shellStyle = document.querySelector(".shell-style");
+const shellLike = document.querySelector(".shell-like");
+
 const skinControls = document.querySelectorAll(".carousel-controls");
 const skinStrip = document.querySelector(".skin-strip");
 const thumbnails = [...skinStrip.querySelectorAll(".skin-thumb")];
@@ -54,7 +69,6 @@ skinControls.forEach((controls) => { controls.hidden = false; });
 playButton.hidden = false;
 
 function selectSkin(index) {
-  const previousSkin = activeSkin;
   activeSkin = index;
   const { file, name, ratio, screen, wheel } = skins[index];
   const [left, top, width, height] = screen;
@@ -71,15 +85,16 @@ function selectSkin(index) {
   const position = `${formatIndex(index + 1)} / ${formatIndex(skins.length)}`;
   const picture = new URL(`skins/${file}.webp`, assetRoot);
   playerPhoto.src = picture;
+  for (const [button, rect] of [[shellStyle, hardwareButtons[file][0]], [shellLike, hardwareButtons[file][1]]]) {
+    const [left, top, width, height] = rect;
+    Object.assign(button.style, { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` });
+  }
   galleryPhoto.src = picture;
   playerPhoto.alt = messages.skin(name);
   galleryPhoto.alt = playerPhoto.alt;
   skinCount.textContent = position;
   galleryCount.textContent = position;
   skinName.textContent = name;
-  if (previousSkin !== index) {
-    animateSwitch(device, index > previousSkin ? 18 : -18);
-  }
   galleryName.textContent = name;
   thumbnails.forEach((thumbnail, itemIndex) => {
     thumbnail.setAttribute("aria-pressed", String(itemIndex === index));
@@ -94,7 +109,7 @@ skinControls.forEach((controls) => {
     if (!button) return;
 
     const next = (activeSkin + Number(button.dataset.direction) + skins.length) % skins.length;
-    selectSkin(next);
+    moveShell(next, Number(button.dataset.direction));
 
     if (controls.closest(".gallery-preview")) {
       const track = skinStrip.getBoundingClientRect();
@@ -110,9 +125,9 @@ skinControls.forEach((controls) => {
 thumbnails.forEach((thumbnail, index) => {
   thumbnail.disabled = false;
   thumbnail.addEventListener("pointerenter", (event) => {
-    if (event.pointerType === "mouse" && index !== activeSkin) selectSkin(index);
+    if (event.pointerType === "mouse" && index !== activeSkin) moveShell(index, Math.sign(index - activeSkin));
   });
-  thumbnail.addEventListener("click", () => selectSkin(index));
+  thumbnail.addEventListener("click", () => moveShell(index, Math.sign(index - activeSkin)));
 });
 
 playButton.addEventListener("click", async () => {
@@ -219,16 +234,6 @@ async function loadLatestRelease() {
 loadLatestRelease().catch(() => {});
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
-function animateSwitch(element, distance) {
-  if (reduceMotion.matches || !element.animate) return;
-  element.getAnimations().forEach((animation) => animation.cancel());
-  element.animate(
-    [{ opacity: .55, transform: `translateX(${distance}px) scale(.98)` },
-      { opacity: 1, transform: "translateX(0) scale(1)" }],
-    { duration: 280, easing: "cubic-bezier(.16,1,.3,1)" },
-  );
-}
-
 const tracks = ["ode-to-joy", "twinkle", "brother-john"];
 const trackPicker = document.querySelector("#track-picker");
 const trackTitle = document.querySelector("#track-title");
@@ -268,34 +273,249 @@ deckSeek.addEventListener("input", () => {
 playback.addEventListener("loadedmetadata", () => { deckSeek.max = playback.duration; });
 playback.addEventListener("timeupdate", () => { deckSeek.value = playback.currentTime; });
 
-const tour = document.querySelector(".feature-tour");
-const tourButtons = [...tour.querySelectorAll("[data-tour]")];
-const tourPanels = [...tour.querySelectorAll(".tour-panel")];
-let tourIndex = 0;
-const tourObserver = new IntersectionObserver(([entry]) => {
-  const clip = tourPanels[tourIndex].querySelector("video");
-  if (!clip) return;
-  if (entry.isIntersecting && !reduceMotion.matches) clip.play().catch(() => {});
-  else clip.pause();
-}, { threshold: .2 });
-tourObserver.observe(tour.querySelector(".tour-stage"));
 
-tourButtons.forEach((button, index) => {
-  button.addEventListener("click", () => {
-    if (index === tourIndex) return;
-    const previous = tourIndex;
-    tourPanels[previous].querySelector("video")?.pause();
-    tourPanels[previous].hidden = true;
-    tourButtons[previous].setAttribute("aria-pressed", "false");
-    tourIndex = index;
-    const panel = tourPanels[index];
-    panel.hidden = false;
-    button.setAttribute("aria-pressed", "true");
-    animateSwitch(panel.querySelector(".tour-phone"), index > previous ? 24 : -24);
-    const clip = panel.querySelector("video");
-    if (clip && !reduceMotion.matches) clip.play().catch(() => {});
+const deck = document.querySelector(".player-display");
+const wrapSkin = (index) => (index + skins.length) % skins.length;
+let swipe;
+let shellGhost;
+
+function paintGhost(direction, offset) {
+  const skin = skins[wrapSkin(activeSkin + direction)];
+  if (!shellGhost) {
+    shellGhost = new Image();
+    shellGhost.className = "shell-ghost";
+    shellGhost.alt = "";
+    deck.append(shellGhost);
+  }
+  const src = new URL(`skins/${skin.file}.webp`, assetRoot).href;
+  if (shellGhost.src !== src) shellGhost.src = src;
+  shellGhost.style.width = `${device.offsetHeight * skin.ratio}px`;
+  shellGhost.style.transform = `translateX(calc(-50% + ${direction * deck.clientWidth + offset}px))`;
+}
+
+function clearShellDrag() {
+  shellGhost?.remove();
+  shellGhost = null;
+  device.style.removeProperty("transform");
+  device.style.removeProperty("opacity");
+}
+
+function moveShell(index, direction, offset = 0) {
+  if (index === activeSkin) return;
+  const clone = device.cloneNode(true);
+  const width = deck.clientWidth;
+  const easing = "cubic-bezier(.22,1,.36,1)";
+  clearShellDrag();
+  device.getAnimations().forEach((animation) => animation.cancel());
+  selectSkin(index);
+  updateLike();
+  if (reduceMotion.matches) return;
+  clone.classList.add("shell-outgoing");
+  clone.removeAttribute("style");
+  clone.style.cssText = device.style.cssText;
+  const previous = skins.find((skin) => skin.file === clone.dataset.skin);
+  clone.style.setProperty("--device-ratio", previous.ratio);
+  const [left, top, screenWidth, height] = previous.screen;
+  for (const [name, value] of Object.entries({left, top, width: screenWidth, height})) {
+    clone.style.setProperty(`--screen-${name}`, `${value}%`);
+  }
+  clone.style.setProperty("--wheel-x", `${previous.wheel[0]}%`);
+  clone.style.setProperty("--wheel-y", `${previous.wheel[1]}%`);
+  clone.inert = true;
+  clone.setAttribute("aria-hidden", "true");
+  clone.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+  deck.querySelector(".shell-outgoing")?.remove();
+  deck.append(clone);
+  const duration = 420;
+  clone.animate([
+    { transform: `translateX(calc(-50% + ${offset}px))`, opacity: 1 },
+    { transform: `translateX(calc(-50% - ${direction * width}px))`, opacity: 0 },
+  ], { duration, easing }).finished.then(() => clone.remove(), () => clone.remove());
+  device.animate([
+    { transform: `translateX(${direction * width + offset}px)`, opacity: .38 },
+    { transform: "translateX(0)", opacity: 1 },
+  ], { duration, easing });
+}
+
+deck.addEventListener("pointerdown", (event) => {
+  if (!event.isPrimary || event.button !== 0 || event.target.closest("button, input")) return;
+  swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, offset: 0 };
+});
+deck.addEventListener("pointermove", (event) => {
+  if (swipe?.id !== event.pointerId) return;
+  const x = event.clientX - swipe.x;
+  const y = event.clientY - swipe.y;
+  if (!swipe.offset && Math.abs(x) < Math.max(9, Math.abs(y))) return;
+  deck.setPointerCapture(event.pointerId);
+  swipe.offset = Math.max(-deck.clientWidth, Math.min(deck.clientWidth, x));
+  if (reduceMotion.matches) return;
+  device.style.transform = `translateX(${swipe.offset}px)`;
+  device.style.opacity = String(1 - Math.abs(swipe.offset) / deck.clientWidth * .55);
+  paintGhost(x < 0 ? 1 : -1, swipe.offset);
+});
+function endSwipe(event) {
+  if (swipe?.id !== event.pointerId) return;
+  const { offset } = swipe;
+  swipe = null;
+  if (event.type === "pointerup" && Math.abs(offset) > Math.min(64, deck.clientWidth * .18)) {
+    const direction = offset < 0 ? 1 : -1;
+    moveShell(wrapSkin(activeSkin + direction), direction, offset);
+    return;
+  }
+  clearShellDrag();
+  if (offset && !reduceMotion.matches) device.animate(
+    [{ transform: `translateX(${offset}px)` }, { transform: "translateX(0)" }],
+    { duration: 200, easing: "ease-out" },
+  );
+}
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) deck.addEventListener(event, endSwipe);
+
+const lcdShuffle = document.querySelector("#lcd-shuffle");
+const elapsed = document.querySelector("#lcd-elapsed");
+const remaining = document.querySelector("#lcd-remaining");
+const artists = ["Ludwig van Beethoven", english ? "Traditional French" : "Tradicional francesa", english ? "Traditional French" : "Tradicional francesa"];
+const coverFiles = ["plaza", "beach_boardwalk", "rain"];
+const timeLabel = (seconds) => `${Math.floor(seconds / 60)}:${formatIndex(Math.floor(seconds % 60))}`;
+function updateLcd() {
+  elapsed.textContent = timeLabel(playback.currentTime);
+  remaining.textContent = `−${timeLabel(Number.isFinite(playback.duration) ? Math.max(0, playback.duration - playback.currentTime) : 0)}`;
+  document.querySelector("#lcd-vol").textContent = `${Math.round(playback.volume * 100)}%`;
+  document.querySelector("#lcd-count").textContent = `${formatIndex(trackPicker.selectedIndex + 1)} / 03`;
+  document.querySelector("#lcd-artist").textContent = artists[trackPicker.selectedIndex];
+  document.querySelector("#lcd-cover").src = new URL(`${coverFiles[trackPicker.selectedIndex]}.webp`, assetRoot);
+  device.dataset.playing = String(!playback.paused && !playback.ended);
+}
+lcdShuffle.addEventListener("click", () => {
+  const shuffle = lcdShuffle.getAttribute("aria-pressed") === "true";
+  lcdShuffle.setAttribute("aria-pressed", String(!shuffle));
+});
+playback.addEventListener("ended", async () => {
+  const random = lcdShuffle.getAttribute("aria-pressed") === "true";
+  if (!random && trackPicker.selectedIndex === tracks.length - 1) return;
+  trackPicker.selectedIndex = (trackPicker.selectedIndex + (random && Math.random() > .5 ? 2 : 1)) % tracks.length;
+  await selectTrack();
+  updateLcd();
+  updateLike();
+  playback.play().catch(() => {});
+});
+for (const event of ["play", "pause", "ended", "timeupdate", "volumechange", "loadedmetadata"]) playback.addEventListener(event, updateLcd);
+trackPicker.addEventListener("change", () => {
+  updateLcd();
+  updateLike();
+});
+updateLcd();
+
+function updateLike() {
+  const liked = likedTracks.has(trackPicker.selectedIndex);
+  shellLike.setAttribute("aria-pressed", String(liked));
+  const suffix = liked ? "_liked" : "";
+  playerPhoto.src = new URL(`skins/${skins[activeSkin].file}${suffix}.webp`, assetRoot);
+}
+shellStyle.addEventListener("click", () => moveShell(wrapSkin(activeSkin + 1), 1));
+shellLike.addEventListener("click", () => {
+  const index = trackPicker.selectedIndex;
+  if (!likedTracks.delete(index)) likedTracks.add(index);
+  updateLike();
+});
+
+const story = document.querySelector(".scroll-story");
+const chapters = [...story.querySelectorAll(".story-step")];
+const visuals = [...story.querySelectorAll(".story-visual")];
+const meter = story.querySelector(".story-meter span");
+const stage = story.querySelector(".story-stage");
+let chapter = -1;
+let pendingFrame;
+let inView = false;
+
+function syncStoryVideo() {
+  const clip = visuals[chapter]?.querySelector("video");
+  if (!clip) return;
+  if (inView && !reduceMotion.matches) clip.play().catch(() => {});
+  else clip.pause();
+}
+
+function renderChapter() {
+  pendingFrame = undefined;
+  const mobile = matchMedia("(max-width: 700px)").matches;
+  const anchor = mobile ? stage.getBoundingClientRect().bottom + 72 : innerHeight * .53;
+  const next = Math.max(0, chapters.findLastIndex((step) => step.getBoundingClientRect().top <= anchor));
+  if (next === chapter) return;
+  const previous = chapter;
+  chapter = next;
+  visuals.forEach((panel, i) => {
+    panel.inert = i !== next;
+    panel.classList.toggle("is-current", i === next);
+    chapters[i].classList.toggle("is-current", i === next);
+    if (i !== next) panel.querySelector("video")?.pause();
+  });
+  stage.dataset.direction = next >= previous ? "forward" : "backward";
+  meter.style.transform = `scaleX(${(next + 1) / chapters.length})`;
+  syncStoryVideo();
+}
+function requestChapter() {
+  if (pendingFrame === undefined) pendingFrame = requestAnimationFrame(renderChapter);
+}
+story.classList.add("story-ready");
+addEventListener("scroll", requestChapter, { passive: true });
+addEventListener("resize", requestChapter);
+new IntersectionObserver(([entry]) => {
+  inView = entry.isIntersecting;
+  syncStoryVideo();
+}, { threshold: .35 }).observe(stage);
+reduceMotion.addEventListener("change", syncStoryVideo);
+renderChapter();
+
+const eqBands = [...document.querySelectorAll("[data-band]")];
+const eqPlay = document.querySelector("#eq-play");
+const eqGraph = [];
+let audioContext;
+
+async function enableEqualizer() {
+  if (!audioContext) {
+    audioContext = new AudioContext();
+    const source = audioContext.createMediaElementSource(playback);
+    let previous = source;
+    for (const band of eqBands) {
+      const filter = audioContext.createBiquadFilter();
+      filter.type = "peaking";
+      filter.frequency.value = Number(band.dataset.band);
+      filter.gain.value = Number(band.value);
+      previous.connect(filter);
+      eqGraph.push(filter);
+      previous = filter;
+    }
+    previous.connect(audioContext.destination);
+  }
+  await audioContext.resume();
+}
+eqPlay.addEventListener("click", async () => {
+  if (!playback.paused) {
+    playback.pause();
+    return;
+  }
+  try {
+    await enableEqualizer();
+    await playback.play();
+  } catch {
+    audioState.textContent = messages.audioError;
+  }
+});
+for (const event of ["play", "pause", "ended"]) playback.addEventListener(event, () => {
+  eqPlay.textContent = playback.paused || playback.ended
+    ? (english ? "Play sample" : "Reproducir muestra")
+    : (english ? "Pause sample" : "Pausar muestra");
+});
+eqBands.forEach((band, index) => band.addEventListener("input", () => {
+  if (eqGraph[index]) eqGraph[index].gain.value = Number(band.value);
+  band.setAttribute("aria-valuetext", `${band.value} dB`);
+}));
+document.querySelector("#eq-reset").addEventListener("click", () => {
+  eqBands.forEach((band) => {
+    band.value = 0;
+    band.dispatchEvent(new Event("input"));
   });
 });
-reduceMotion.addEventListener("change", () => {
-  if (reduceMotion.matches) tourPanels[tourIndex].querySelector("video")?.pause();
+document.querySelector("[data-jam]").addEventListener("click", () => {
+  const code = document.querySelector("#jam-code");
+  code.hidden = !code.hidden;
 });

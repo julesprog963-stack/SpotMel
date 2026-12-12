@@ -46,7 +46,7 @@
       <div class="container hero-layout">
         <div class="hero-copy">
           <h1 id="portada">SpotMel<span>Music player for Android</span></h1>
-          <p class="intro">Switch player skins while a song is playing. Pick a pixel-art background and play downloaded tracks in airplane mode.</p>
+          <p class="intro">Switch player skins while a song is playing. Pick a pixel-art background and play downloaded tracks offline.</p>
           <div class="actions">
             <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Download APK</a>
             <a class="button button-outline" href="#demo"><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg> Watch demo</a>
@@ -54,18 +54,27 @@
           <p class="release" id="release-info">Latest release on GitHub</p>
         </div>
         <figure class="player-panel" aria-label="Interactive SpotMel player">
-          <div class="player-display">
+          <div class="player-display" aria-label="Swipe to change shell">
             <div class="player-device">
               <img id="player-photo" src="../assets/skins/atomic.webp" alt="Atomic // 98 player skin">
               <div class="player-lcd">
-                <span class="lcd-state" id="audio-state">Paused</span>
-                <strong id="track-title">Ode to Joy</strong>
-                <span class="lcd-note">Audio preview</span>
-                <progress id="audio-progress" value="0" max="16" aria-label="Preview playback progress"></progress>
+                <div class="lcd-status"><span class="lcd-state" id="audio-state">Paused</span><button id="lcd-shuffle" type="button" aria-pressed="false">Shuffle</button></div>
+                <div class="lcd-body">
+                  <img id="lcd-cover" src="../assets/plaza.webp" alt="" draggable="false">
+                  <div class="lcd-meta"><strong id="track-title">Ode to Joy</strong>
+                    <span id="lcd-artist">Ludwig van Beethoven</span>
+                    <span class="lcd-note">Classical collection</span>
+                    <div class="lcd-tech"><span id="lcd-count">01 / 03</span><span id="lcd-vol">75%</span><span class="lcd-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
+                  </div>
+                </div>
+                <progress id="audio-progress" value="0" max="16" aria-label="Preview progress"></progress>
+                <div class="lcd-timing"><span id="lcd-elapsed">0:00</span><span id="lcd-remaining">−0:00</span></div>
               </div>
               <button class="wheel-play" type="button" aria-label="Play audio preview" hidden>
                 <svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg>
               </button>
+              <button class="shell-style" type="button" aria-label="Change style"></button>
+              <button class="shell-like" type="button" aria-pressed="false" aria-label="Like track"></button>
             </div>
           </div>
           <figcaption class="player-caption">
@@ -91,14 +100,28 @@
       </div>
     </section>
 
-<section class="container feature-tour" id="features">
- <h2>Inside SpotMel</h2>
- <p class="tour-intro">Screenshots and screen recordings from the Android app.</p>
- <div class="tour-tabs" aria-label="App views"><button type="button" data-tour="0" aria-pressed="true" aria-controls="tour-panel-0">Library and downloads</button><button type="button" data-tour="1" aria-pressed="false" aria-controls="tour-panel-1">Player controls</button><button type="button" data-tour="2" aria-pressed="false" aria-controls="tour-panel-2">24 pixel art scenes</button><button type="button" data-tour="3" aria-pressed="false" aria-controls="tour-panel-3">Synced lyrics</button></div>
- <div class="tour-stage"><article id="tour-panel-0" class="tour-panel" ><div class="tour-phone"><img src="../assets/home.webp" alt="Library and downloads" loading="lazy"></div><div><h3>Library and downloads</h3><p>Search for music, open playlists and mixes, or play files from your phone. Downloads run in the background. When the connection drops, the library shows tracks you can already play.</p></div></article><article id="tour-panel-1" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="../assets/tour/spotmel-demo.webp" aria-label="Player controls"><source src="../assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div><div><h3>Player controls</h3><p>Switch between eight shells and the modern view, turn the volume wheel, and save favorites with the LED button. Swipe a track to queue it. Shuffle within the current list or add recommendations. Reopen the app to resume at the same second.</p></div></article><article id="tour-panel-2" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="../assets/atmosphere-night.webp" aria-label="24 pixel art scenes"><source src="../assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div><div><h3>24 pixel art scenes</h3><p>Pick from rainy streets, town squares, seaside scenes, and nightlife. Adjust opacity, keep one scene, or change scenes between screens. Choose from twelve accent colors.</p></div></article><article id="tour-panel-3" class="tour-panel" hidden><div class="tour-phone"><video muted loop playsinline controls preload="none" poster="../assets/tour/lyrics-demo.webp" aria-label="Synced lyrics"><source src="../assets/tour/lyrics-demo.mp4" type="video/mp4"></video></div><div><h3>Synced lyrics</h3><p>Open the lyrics from the player. The current line is highlighted and follows the track.</p></div></article></div>
- <dl class="tour-extra"><div><dt>Ten-band equalizer</dt><dd>Adjust the sound from the app. Media controls also work in the background.</dd></div><div><dt>Jam</dt><dd>Share a session with people on the same Wi-Fi network.</dd></div><div><dt>Spotify connection</dt><dd>Import playlists and sync likes with an optional connection in Settings.</dd></div></dl>
- </section>
- <section class="container spot-faq" id="faq"><h2>Frequently asked questions</h2><details><summary>Where does the music come from?</summary><p>SpotMel plays local files and uses YouTube Music as its online audio source. The optional Spotify connection brings in playlists and syncs likes.</p></details><details><summary>What plays in airplane mode?</summary><p>Downloaded tracks and files stored on your phone. Searching for and streaming new tracks requires a connection.</p></details><details><summary>Do I need an account?</summary><p>Local playback works without an account. Connect Spotify from Settings to import playlists or sync likes.</p></details><details><summary>Which devices can install it?</summary><p>The published APK targets Android ARM64. You can also build SpotMel for Linux using the README. The app is available in Spanish and English.</p></details><details><summary>How do updates work?</summary><p>The app checks for new versions on launch. Download the latest APK here or follow the repository with Obtainium.</p></details><details><summary>Can I use the demo tracks in the app?</summary><p>Yes. Save the MP3 from the player on this page and put it in a folder SpotMel scans for local music. These recordings were synthesized for the demo from public domain melodies.</p></details></section>
+<section class="container feature-tour scroll-story" id="features">
+  <h2>Inside SpotMel</h2>
+  <div class="story-layout">
+    <div class="story-stage">      <div class="story-visual" data-story-visual="0" style="--story-scene:url('../assets/rain.webp')"><img src="../assets/home.webp" alt="Library and offline playback" width="360" height="780" loading="lazy"></div>
+      <div class="story-visual" data-story-visual="1" style="--story-scene:url('../assets/plaza.webp')"><video muted loop playsinline preload="none" poster="../assets/tour/spotmel-demo.webp" aria-label="One song, eight shells"><source src="../assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div>
+      <div class="story-visual" data-story-visual="2" style="--story-scene:url('../assets/beach_boardwalk.webp')"><video muted loop playsinline preload="none" poster="../assets/tour/atmosphere-demo.webp" aria-label="24 pixel art scenes"><source src="../assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div>
+      <div class="story-visual" data-story-visual="3" style="--story-scene:url('../assets/club_arcade.webp')"><video muted loop playsinline preload="none" poster="../assets/tour/lyrics-demo.webp" aria-label="Lyrics that follow the song"><source src="../assets/tour/lyrics-demo.mp4" type="video/mp4"></video></div>
+      <div class="story-visual" data-story-visual="4" style="--story-scene:url('../assets/rain.webp')"><div class="model-panel"><small>Interactive demo</small><strong>Equalizer</strong><div class="eq-bands"><label><input type="range" min="-12" max="12" value="0" data-band="31" aria-label="31 Hz"><span>31</span></label><label><input type="range" min="-12" max="12" value="0" data-band="62" aria-label="62 Hz"><span>62</span></label><label><input type="range" min="-12" max="12" value="0" data-band="125" aria-label="125 Hz"><span>125</span></label><label><input type="range" min="-12" max="12" value="0" data-band="250" aria-label="250 Hz"><span>250</span></label><label><input type="range" min="-12" max="12" value="0" data-band="500" aria-label="500 Hz"><span>500</span></label><label><input type="range" min="-12" max="12" value="0" data-band="1000" aria-label="1000 Hz"><span>1k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="2000" aria-label="2000 Hz"><span>2k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="4000" aria-label="4000 Hz"><span>4k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="8000" aria-label="8000 Hz"><span>8k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="16000" aria-label="16000 Hz"><span>16k</span></label></div><div class="model-actions"><button type="button" id="eq-play">Play sample</button><button type="button" id="eq-reset">Reset</button></div></div></div>
+      <div class="story-visual" data-story-visual="5" style="--story-scene:url('../assets/plaza.webp')"><div class="model-panel"><small>Jam preview</small><strong>Local network session</strong><button type="button" data-jam>Show an example code</button><output id="jam-code" hidden>JM–2408</output></div></div>
+      <div class="story-visual" data-story-visual="6" style="--story-scene:url('../assets/club_arcade.webp')"><div class="model-panel"><small>Settings preview</small><strong>Spotify</strong><details><summary>What syncs</summary><p>Playlists and likes</p></details></div></div>
+      <div class="story-meter" aria-hidden="true"><span></span></div>
+    </div>
+    <div class="story-chapters">      <article class="story-step" id="story-0"><h3>Library and offline playback</h3><p>Open a playlist, go back to favorites, or play files from your phone. Downloads continue in the background. When the connection drops, SpotMel shows what you can still play.</p></article>
+      <article class="story-step" id="story-1"><h3>One song, eight shells</h3><p>Switch players without interrupting the track. Turn the wheel for volume and press Like to light up the button. You can also return to the modern view and resume where you left off.</p></article>
+      <article class="story-step" id="story-2"><h3>24 pixel art scenes</h3><p>Rain, town squares, the coast, and nightlife. Keep one scene or let it change between screens. Adjust opacity and choose from twelve accent colors.</p></article>
+      <article class="story-step" id="story-3"><h3>Lyrics that follow the song</h3><p>Open the lyrics from the player. SpotMel highlights the current line and scrolls as the song plays.</p></article>
+      <article class="story-step" id="story-4"><h3>Ten-band equalizer</h3><p>Adjust bands from 31 Hz to 16 kHz. These demo controls affect the track playing in the web player above.</p></article>
+      <article class="story-step" id="story-5"><h3>Jam on the same network</h3><p>Host a session and share its code with someone on your Wi-Fi network. Try the code screen in this preview.</p></article>
+      <article class="story-step" id="story-6"><h3>Import Spotify playlists</h3><p>Connect your account in Settings to bring over playlists and sync likes. The connection is optional.</p></article></div>
+  </div>
+</section>
+ <section class="container spot-faq" id="faq"><h2>Frequently asked questions</h2><details><summary>Where does the music come from?</summary><p>SpotMel plays local files and uses YouTube Music as its online audio source. The optional Spotify connection brings in playlists and syncs likes.</p></details><details><summary>What plays offline?</summary><p>Downloaded tracks and files stored on your phone. Searching for and streaming new tracks requires a connection.</p></details><details><summary>Do I need an account?</summary><p>Local playback works without an account. Connect Spotify from Settings to import playlists or sync likes.</p></details><details><summary>Which devices can install it?</summary><p>The published APK targets Android ARM64. You can also build SpotMel for Linux using the README. The app is available in Spanish and English.</p></details><details><summary>How do updates work?</summary><p>The app checks for new versions on launch. Download the latest APK here or follow the repository with Obtainium.</p></details><details><summary>Can I use the demo tracks in the app?</summary><p>Yes. Save the MP3 from the player on this page and put it in a folder SpotMel scans for local music. These recordings were synthesized for the demo from public domain melodies.</p></details></section>
     <section class="atmospheres" id="atmosferas" aria-labelledby="atmos-title">
       <div class="container">
         <div class="section-heading">
@@ -157,7 +180,7 @@
 
     <section class="container demo" id="demo" aria-labelledby="demo-title">
       <div>
-        <h2 id="demo-title">Playback in airplane mode</h2>
+        <h2 id="demo-title">Offline playback</h2>
         <p>At 0:10 the phone is already offline. Tap a downloaded track and its title appears in the mini player as it starts playing. The demo also shows skin switching and synced lyrics.</p>
         <p class="video-meta">32 sec · English audio · Spanish subtitles available</p>
       <figure class="hardware-screens" aria-label="App screenshots">
