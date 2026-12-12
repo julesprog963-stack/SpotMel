@@ -300,16 +300,19 @@ function clearShellDrag() {
   device.style.removeProperty("opacity");
 }
 
-function moveShell(index, direction, offset = 0) {
+function moveShell(index, direction, offset = 0, galleryOffset = 0) {
   if (index === activeSkin) return;
   const clone = device.cloneNode(true);
+  const outgoingGallery = galleryDevice.cloneNode(true);
   const width = deck.clientWidth;
   const easing = "cubic-bezier(.22,1,.36,1)";
   clearShellDrag();
   device.getAnimations().forEach((animation) => animation.cancel());
   selectSkin(index);
   updateLike();
+  syncGallery();
   if (reduceMotion.matches) return;
+  animateGallery(outgoingGallery, direction, galleryOffset);
   clone.classList.add("shell-outgoing");
   clone.removeAttribute("style");
   clone.style.cssText = device.style.cssText;
@@ -384,6 +387,7 @@ function updateLcd() {
   document.querySelector("#lcd-artist").textContent = artists[trackPicker.selectedIndex];
   document.querySelector("#lcd-cover").src = new URL(`${coverFiles[trackPicker.selectedIndex]}.webp`, assetRoot);
   device.dataset.playing = String(!playback.paused && !playback.ended);
+  syncGalleryLcd();
 }
 lcdShuffle.addEventListener("click", () => {
   const shuffle = lcdShuffle.getAttribute("aria-pressed") === "true";
@@ -403,13 +407,13 @@ trackPicker.addEventListener("change", () => {
   updateLcd();
   updateLike();
 });
-updateLcd();
-
 function updateLike() {
   const liked = likedTracks.has(trackPicker.selectedIndex);
   shellLike.setAttribute("aria-pressed", String(liked));
   const suffix = liked ? "_liked" : "";
   playerPhoto.src = new URL(`skins/${skins[activeSkin].file}${suffix}.webp`, assetRoot);
+  galleryDevice.querySelector(".gallery-shell-photo").src = playerPhoto.src;
+  galleryDevice.querySelector(".shell-like").setAttribute("aria-pressed", String(liked));
 }
 shellStyle.addEventListener("click", () => moveShell(wrapSkin(activeSkin + 1), 1));
 shellLike.addEventListener("click", () => {
@@ -417,6 +421,109 @@ shellLike.addEventListener("click", () => {
   if (!likedTracks.delete(index)) likedTracks.add(index);
   updateLike();
 });
+
+const galleryStage = document.querySelector(".gallery-display");
+galleryStage.classList.add("player-display");
+const galleryDevice = device.cloneNode(true);
+galleryDevice.querySelectorAll("[id]").forEach((node) => {
+  node.dataset.mirror = node.id;
+  node.removeAttribute("id");
+});
+galleryDevice.querySelector('[data-mirror="player-photo"]').classList.add("gallery-shell-photo");
+galleryPhoto.hidden = true;
+galleryStage.append(galleryDevice);
+
+function syncGalleryLcd() {
+  galleryDevice.dataset.playing = device.dataset.playing;
+  for (const node of galleryDevice.querySelectorAll("[data-mirror]")) {
+    const source = document.getElementById(node.dataset.mirror);
+    if (node.matches("progress")) {
+      node.max = source.max;
+      node.value = source.value;
+    } else if (node.matches("img")) {
+      if (node.src !== source.src) node.src = source.src;
+    } else if (node.matches("button")) {
+      node.setAttribute("aria-pressed", source.getAttribute("aria-pressed"));
+    } else {
+      node.textContent = source.textContent;
+    }
+  }
+  const galleryPlay = galleryDevice.querySelector(".wheel-play");
+  galleryPlay.setAttribute("aria-label", playButton.getAttribute("aria-label"));
+  galleryPlay.querySelector("use").setAttribute("href", playIcon.getAttribute("href"));
+}
+
+function syncGallery() {
+  galleryDevice.style.cssText = device.style.cssText;
+  galleryDevice.dataset.skin = device.dataset.skin;
+  galleryDevice.querySelector(".gallery-shell-photo").alt = playerPhoto.alt;
+  for (const type of [".shell-style", ".shell-like"]) {
+    galleryDevice.querySelector(type).style.cssText = device.querySelector(type).style.cssText;
+  }
+  syncGalleryLcd();
+}
+
+function animateGallery(outgoing, direction, offset) {
+  galleryStage.querySelector(".shell-outgoing")?.remove();
+  outgoing.classList.add("shell-outgoing");
+  outgoing.inert = true;
+  outgoing.setAttribute("aria-hidden", "true");
+  galleryStage.append(outgoing);
+  const distance = direction * galleryStage.clientWidth;
+  const timing = { duration: 460, easing: "cubic-bezier(.22,1,.36,1)" };
+  outgoing.animate([
+    { transform: `translateX(calc(-50% + ${offset}px))`, opacity: 1 },
+    { transform: `translateX(calc(-50% - ${distance}px))`, opacity: .15 },
+  ], timing).finished.then(() => outgoing.remove(), () => outgoing.remove());
+  galleryDevice.getAnimations().forEach((animation) => animation.cancel());
+  galleryDevice.animate([
+    { transform: `translateX(${distance + offset}px) rotateY(${-direction * 12}deg)`, opacity: .15 },
+    { transform: "translateX(0)", opacity: 1 },
+  ], timing);
+}
+
+galleryDevice.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.matches(".wheel-play")) playButton.click();
+  if (button.matches(".shell-style")) shellStyle.click();
+  if (button.matches(".shell-like")) shellLike.click();
+  if (button.matches('[data-mirror="lcd-shuffle"]')) {
+    lcdShuffle.click();
+    syncGalleryLcd();
+  }
+});
+let galleryStart;
+galleryStage.addEventListener("pointerdown", (event) => {
+  if (event.isPrimary && event.button === 0 && !event.target.closest("button")) {
+    galleryStart = { x: event.clientX, y: event.clientY };
+    galleryStage.setPointerCapture(event.pointerId);
+  }
+});
+galleryStage.addEventListener("pointermove", (event) => {
+  if (!galleryStart || reduceMotion.matches) return;
+  const dx = event.clientX - galleryStart.x;
+  const dy = event.clientY - galleryStart.y;
+  if (Math.abs(dx) > Math.max(8, Math.abs(dy))) {
+    galleryDevice.style.transform = `translateX(${dx * .72}px)`;
+  }
+});
+galleryStage.addEventListener("pointerup", (event) => {
+  if (!galleryStart) return;
+  const dx = event.clientX - galleryStart.x;
+  const dy = event.clientY - galleryStart.y;
+  galleryStart = undefined;
+  galleryDevice.style.removeProperty("transform");
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+    const direction = dx < 0 ? 1 : -1;
+    moveShell(wrapSkin(activeSkin + direction), direction, 0, dx * .72);
+  }
+});
+galleryStage.addEventListener("pointercancel", () => {
+  galleryStart = undefined;
+  galleryDevice.style.removeProperty("transform");
+});
+updateLcd();
 
 const story = document.querySelector(".scroll-story");
 const chapters = [...story.querySelectorAll(".story-step")];
@@ -436,9 +543,15 @@ function syncStoryVideo() {
 
 function renderChapter() {
   pendingFrame = undefined;
-  const mobile = matchMedia("(max-width: 700px)").matches;
-  const anchor = mobile ? stage.getBoundingClientRect().bottom + 72 : innerHeight * .53;
-  const next = Math.max(0, chapters.findLastIndex((step) => step.getBoundingClientRect().top <= anchor));
+  const layout = story.querySelector(".story-layout").getBoundingClientRect();
+  const travel = Math.max(1, layout.height - stage.offsetHeight);
+  const pinTop = Number.parseFloat(getComputedStyle(stage).top) || 0;
+  const progress = Math.max(0, Math.min(1, (pinTop - layout.top) / travel));
+  const position = progress * (chapters.length - 1);
+  const next = Math.round(position);
+  stage.style.setProperty("--story-drift", `${(position - next) * -40}px`);
+  stage.style.setProperty("--story-angle", `${(position - next) * -14}deg`);
+  meter.style.transform = `scaleX(${(position + 1) / chapters.length})`;
   if (next === chapter) return;
   const previous = chapter;
   chapter = next;
@@ -449,7 +562,6 @@ function renderChapter() {
     if (i !== next) panel.querySelector("video")?.pause();
   });
   stage.dataset.direction = next >= previous ? "forward" : "backward";
-  meter.style.transform = `scaleX(${(next + 1) / chapters.length})`;
   syncStoryVideo();
 }
 function requestChapter() {
@@ -519,3 +631,34 @@ document.querySelector("[data-jam]").addEventListener("click", () => {
   const code = document.querySelector("#jam-code");
   code.hidden = !code.hidden;
 });
+
+const faqFilm = document.querySelector(".faq-film");
+const faqSlides = [...faqFilm.querySelectorAll(".faq-slide")];
+const faqControls = document.querySelector(".faq-controls");
+let faqIndex = 0;
+function showFaqPosition(index) {
+  if (index === faqIndex && !faqControls.hidden && faqControls.querySelector(".faq-position").textContent) return;
+  faqIndex = index;
+  faqControls.querySelector(".faq-position").textContent = `${formatIndex(index + 1)} / ${formatIndex(faqSlides.length)}`;
+  faqControls.querySelector('[data-faq="-1"]').disabled = index === 0;
+  faqControls.querySelector('[data-faq="1"]').disabled = index === faqSlides.length - 1;
+}
+function moveFaq(direction) {
+  const next = Math.max(0, Math.min(faqSlides.length - 1, faqIndex + direction));
+  faqFilm.scrollTo({ left: faqSlides[next].offsetLeft, behavior: reduceMotion.matches ? "instant" : "smooth" });
+}
+faqControls.hidden = false;
+showFaqPosition(0);
+faqControls.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-faq]");
+  if (button) moveFaq(Number(button.dataset.faq));
+});
+faqFilm.addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  moveFaq(event.key === "ArrowRight" ? 1 : -1);
+});
+faqFilm.addEventListener("scroll", () => {
+  const index = Math.round(faqFilm.scrollLeft / Math.max(1, faqFilm.clientWidth));
+  showFaqPosition(Math.min(index, faqSlides.length - 1));
+}, { passive: true });

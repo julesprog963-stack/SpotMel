@@ -14,8 +14,8 @@
   <link rel="icon" type="image/png" sizes="48x48" href="assets/favicon-48.png">
   <link rel="shortcut icon" href="favicon.ico" type="image/x-icon">
   <link rel="preload" href="assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css">
-  <script src="site.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=scene-2">
+  <script src="site.js?v=scene-2" defer></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -45,7 +45,7 @@
     <section class="hero" aria-labelledby="portada">
       <div class="container hero-layout">
         <div class="hero-copy">
-          <h1 id="portada">SpotMel<span>Reproductor de música para Android</span></h1>
+          <img class="hero-mark" src="assets/logo.png" alt="" width="64" height="64"><h1 id="portada">SpotMel<span>Reproductor de música para Android</span></h1>
           <p class="intro">Cambia de carcasa mientras suena una canción. Elige un fondo de pixel art y escucha tus descargas sin conexión.</p>
           <div class="actions">
             <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Descargar APK</a>
@@ -103,25 +103,56 @@
 <section class="container feature-tour scroll-story" id="features">
   <h2>Así se usa SpotMel</h2>
   <div class="story-layout">
-    <div class="story-stage">      <div class="story-visual" data-story-visual="0" style="--story-scene:url('assets/rain.webp')"><img src="assets/home.webp" alt="Biblioteca sin conexión" width="360" height="780" loading="lazy"></div>
-      <div class="story-visual" data-story-visual="1" style="--story-scene:url('assets/plaza.webp')"><video muted loop playsinline preload="none" poster="assets/tour/spotmel-demo.webp" aria-label="Una canción, ocho carcasas"><source src="assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div>
-      <div class="story-visual" data-story-visual="2" style="--story-scene:url('assets/beach_boardwalk.webp')"><video muted loop playsinline preload="none" poster="assets/tour/atmosphere-demo.webp" aria-label="24 escenas de pixel art"><source src="assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div>
-      <div class="story-visual" data-story-visual="3" style="--story-scene:url('assets/club_arcade.webp')"><video muted loop playsinline preload="none" poster="assets/tour/lyrics-demo.webp" aria-label="La letra sigue la canción"><source src="assets/tour/lyrics-demo.mp4" type="video/mp4"></video></div>
-      <div class="story-visual" data-story-visual="4" style="--story-scene:url('assets/rain.webp')"><div class="model-panel"><small>Demo interactiva</small><strong>Ecualizador</strong><div class="eq-bands"><label><input type="range" min="-12" max="12" value="0" data-band="31" aria-label="31 Hz"><span>31</span></label><label><input type="range" min="-12" max="12" value="0" data-band="62" aria-label="62 Hz"><span>62</span></label><label><input type="range" min="-12" max="12" value="0" data-band="125" aria-label="125 Hz"><span>125</span></label><label><input type="range" min="-12" max="12" value="0" data-band="250" aria-label="250 Hz"><span>250</span></label><label><input type="range" min="-12" max="12" value="0" data-band="500" aria-label="500 Hz"><span>500</span></label><label><input type="range" min="-12" max="12" value="0" data-band="1000" aria-label="1000 Hz"><span>1k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="2000" aria-label="2000 Hz"><span>2k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="4000" aria-label="4000 Hz"><span>4k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="8000" aria-label="8000 Hz"><span>8k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="16000" aria-label="16000 Hz"><span>16k</span></label></div><div class="model-actions"><button type="button" id="eq-play">Reproducir muestra</button><button type="button" id="eq-reset">Restablecer</button></div></div></div>
-      <div class="story-visual" data-story-visual="5" style="--story-scene:url('assets/plaza.webp')"><div class="model-panel"><small>Vista previa de Jam</small><strong>Sesión en red local</strong><button type="button" data-jam>Ver un código de ejemplo</button><output id="jam-code" hidden>JM–2408</output></div></div>
-      <div class="story-visual" data-story-visual="6" style="--story-scene:url('assets/club_arcade.webp')"><div class="model-panel"><small>Vista previa de Ajustes</small><strong>Spotify</strong><details><summary>Qué se sincroniza</summary><p>Playlists y Me gusta</p></details></div></div>
+    <div class="story-stage">
+      <div class="story-visual" data-story-visual="0" style="--story-scene:url('assets/rain.webp')"><div class="story-product"><img src="assets/home.webp" alt="Biblioteca sin conexión" width="360" height="780" loading="lazy"></div><div class="story-copy"><h3>Biblioteca sin conexión</h3><p>Abre una playlist, vuelve a tus canciones favoritas o escucha los archivos del teléfono. Las descargas siguen en segundo plano. Si pierdes la conexión, SpotMel te muestra las pistas que aún puedes reproducir.</p></div></div>
+      <div class="story-visual" data-story-visual="1" style="--story-scene:url('assets/plaza.webp')"><div class="story-product"><video muted loop playsinline preload="none" poster="assets/tour/spotmel-demo.webp" aria-label="Una canción, ocho carcasas"><source src="assets/tour/spotmel-demo.mp4" type="video/mp4"></video></div><div class="story-copy"><h3>Una canción, ocho carcasas</h3><p>Cambia de reproductor sin interrumpir la pista. La rueda modifica el volumen y el botón de favoritos se ilumina al pulsarlo. También puedes volver a la vista moderna y retomar la canción donde la dejaste.</p></div></div>
+      <div class="story-visual" data-story-visual="2" style="--story-scene:url('assets/beach_boardwalk.webp')"><div class="story-product"><video muted loop playsinline preload="none" poster="assets/tour/atmosphere-demo.webp" aria-label="24 escenas de pixel art"><source src="assets/tour/atmosphere-demo.mp4" type="video/mp4"></video></div><div class="story-copy"><h3>24 escenas de pixel art</h3><p>Lluvia, plazas, costa y vida nocturna. Fija una escena o haz que cambie entre pantallas. Ajusta la opacidad y elige uno de doce colores de acento.</p></div></div>
+      <div class="story-visual" data-story-visual="3" style="--story-scene:url('assets/club_arcade.webp')"><div class="story-product"><video muted loop playsinline preload="none" poster="assets/tour/lyrics-demo.webp" aria-label="La letra sigue la canción"><source src="assets/tour/lyrics-demo.mp4" type="video/mp4"></video></div><div class="story-copy"><h3>La letra sigue la canción</h3><p>Abre las letras desde el reproductor. SpotMel resalta la línea actual y la desplaza al ritmo de lo que suena.</p></div></div>
+      <div class="story-visual" data-story-visual="4" style="--story-scene:url('assets/rain.webp')"><div class="story-product"><div class="model-panel"><small>Demo interactiva</small><strong>Ecualizador</strong><div class="eq-bands"><label><input type="range" min="-12" max="12" value="0" data-band="31" aria-label="31 Hz"><span>31</span></label><label><input type="range" min="-12" max="12" value="0" data-band="62" aria-label="62 Hz"><span>62</span></label><label><input type="range" min="-12" max="12" value="0" data-band="125" aria-label="125 Hz"><span>125</span></label><label><input type="range" min="-12" max="12" value="0" data-band="250" aria-label="250 Hz"><span>250</span></label><label><input type="range" min="-12" max="12" value="0" data-band="500" aria-label="500 Hz"><span>500</span></label><label><input type="range" min="-12" max="12" value="0" data-band="1000" aria-label="1000 Hz"><span>1k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="2000" aria-label="2000 Hz"><span>2k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="4000" aria-label="4000 Hz"><span>4k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="8000" aria-label="8000 Hz"><span>8k</span></label><label><input type="range" min="-12" max="12" value="0" data-band="16000" aria-label="16000 Hz"><span>16k</span></label></div><div class="model-actions"><button type="button" id="eq-play">Reproducir muestra</button><button type="button" id="eq-reset">Restablecer</button></div></div></div><div class="story-copy"><h3>Ecualizador de diez bandas</h3><p>Mueve las bandas de 31 Hz a 16 kHz. Los ajustes de esta muestra se aplican a la pista que está sonando en el reproductor de arriba.</p></div></div>
+      <div class="story-visual" data-story-visual="5" style="--story-scene:url('assets/plaza.webp')"><div class="story-product"><div class="model-panel"><small>Vista previa de Jam</small><strong>Sesión en red local</strong><button type="button" data-jam>Ver un código de ejemplo</button><output id="jam-code" hidden>JM–2408</output></div></div><div class="story-copy"><h3>Jam en la misma red</h3><p>Crea una sesión y comparte el código con alguien conectado a tu red Wi‑Fi. Prueba cómo se presenta el código en esta vista previa.</p></div></div>
+      <div class="story-visual" data-story-visual="6" style="--story-scene:url('assets/club_arcade.webp')"><div class="story-product"><div class="model-panel"><small>Vista previa de Ajustes</small><strong>Spotify</strong><details><summary>Qué se sincroniza</summary><p>Playlists y Me gusta</p></details></div></div><div class="story-copy"><h3>Importa tus playlists de Spotify</h3><p>Conecta tu cuenta desde Ajustes para traer playlists y sincronizar Me gusta. La conexión es opcional.</p></div></div>
+
       <div class="story-meter" aria-hidden="true"><span></span></div>
     </div>
-    <div class="story-chapters">      <article class="story-step" id="story-0"><h3>Biblioteca sin conexión</h3><p>Abre una playlist, vuelve a tus canciones favoritas o escucha los archivos del teléfono. Las descargas siguen en segundo plano. Si pierdes la conexión, SpotMel te muestra las pistas que aún puedes reproducir.</p></article>
-      <article class="story-step" id="story-1"><h3>Una canción, ocho carcasas</h3><p>Cambia de reproductor sin interrumpir la pista. La rueda modifica el volumen y el botón de favoritos se ilumina al pulsarlo. También puedes volver a la vista moderna y retomar la canción donde la dejaste.</p></article>
-      <article class="story-step" id="story-2"><h3>24 escenas de pixel art</h3><p>Lluvia, plazas, costa y vida nocturna. Fija una escena o haz que cambie entre pantallas. Ajusta la opacidad y elige uno de doce colores de acento.</p></article>
-      <article class="story-step" id="story-3"><h3>La letra sigue la canción</h3><p>Abre las letras desde el reproductor. SpotMel resalta la línea actual y la desplaza al ritmo de lo que suena.</p></article>
-      <article class="story-step" id="story-4"><h3>Ecualizador de diez bandas</h3><p>Mueve las bandas de 31 Hz a 16 kHz. Los ajustes de esta muestra se aplican a la pista que está sonando en el reproductor de arriba.</p></article>
-      <article class="story-step" id="story-5"><h3>Jam en la misma red</h3><p>Crea una sesión y comparte el código con alguien conectado a tu red Wi‑Fi. Prueba cómo se presenta el código en esta vista previa.</p></article>
-      <article class="story-step" id="story-6"><h3>Importa tus playlists de Spotify</h3><p>Conecta tu cuenta desde Ajustes para traer playlists y sincronizar Me gusta. La conexión es opcional.</p></article></div>
+    <div class="story-chapters" aria-hidden="true">
+      <div class="story-step" id="story-0"></div><div class="story-step" id="story-1"></div><div class="story-step" id="story-2"></div><div class="story-step" id="story-3"></div><div class="story-step" id="story-4"></div><div class="story-step" id="story-5"></div><div class="story-step" id="story-6"></div>
+    </div>
   </div>
 </section>
- <section class="container spot-faq" id="faq"><h2>Preguntas frecuentes</h2><details><summary>¿De dónde sale la música?</summary><p>SpotMel reproduce archivos locales y usa YouTube Music como fuente de audio en línea. La conexión opcional con Spotify sirve para traer playlists y sincronizar Me gusta.</p></details><details><summary>¿Qué puedo escuchar sin conexión?</summary><p>Las canciones ya descargadas y los archivos guardados en tu teléfono. Para buscar y reproducir pistas nuevas en línea, necesitas conexión.</p></details><details><summary>¿Necesito una cuenta?</summary><p>Puedes usar archivos locales sin cuenta. Conecta Spotify desde Ajustes si quieres importar playlists o sincronizar Me gusta.</p></details><details><summary>¿Qué equipos pueden instalarlo?</summary><p>El APK publicado es para Android ARM64. También puedes compilar SpotMel para Linux siguiendo el README. La app está disponible en español e inglés.</p></details><details><summary>¿Cómo se actualiza?</summary><p>La app avisa al abrir si hay una versión nueva. Descarga el APK más reciente desde esta página o sigue el repositorio con Obtainium.</p></details><details><summary>¿Puedo usar las pistas de la demo en la app?</summary><p>Sí. Guarda el MP3 desde el reproductor de esta página y ponlo en una carpeta que SpotMel tenga configurada para buscar música local. Son grabaciones sintéticas creadas para la demo a partir de melodías de dominio público.</p></details></section>
+ <section class="container spot-faq" id="faq">
+    <h2>Preguntas frecuentes</h2>
+    <div class="faq-film" tabindex="0" aria-label="Desliza para ver más preguntas">
+      <article class="faq-slide" style="--faq-scene:url('assets/rain.webp')">
+        <img src="assets/home.webp" alt="" loading="lazy">
+        <div><h3>¿De dónde sale la música?</h3><p>SpotMel reproduce archivos locales y usa YouTube Music como fuente de audio en línea. La conexión opcional con Spotify sirve para traer playlists y sincronizar Me gusta.</p></div>
+      </article>
+      <article class="faq-slide" style="--faq-scene:url('assets/plaza.webp')">
+        <img src="assets/skins/atomic.webp" alt="" loading="lazy">
+        <div><h3>¿Qué puedo escuchar sin conexión?</h3><p>Las canciones ya descargadas y los archivos guardados en tu teléfono. Para buscar y reproducir pistas nuevas en línea, necesitas conexión.</p></div>
+      </article>
+      <article class="faq-slide" style="--faq-scene:url('assets/club_arcade.webp')">
+        <img src="assets/logo.png" alt="" loading="lazy">
+        <div><h3>¿Necesito una cuenta?</h3><p>Puedes usar archivos locales sin cuenta. Conecta Spotify desde Ajustes si quieres importar playlists o sincronizar Me gusta.</p></div>
+      </article>
+      <article class="faq-slide" style="--faq-scene:url('assets/beach_boardwalk.webp')">
+        <img src="assets/skins/classic.webp" alt="" loading="lazy">
+        <div><h3>¿Qué equipos pueden instalarlo?</h3><p>El APK publicado es para Android ARM64. También puedes compilar SpotMel para Linux siguiendo el README. La app está disponible en español e inglés.</p></div>
+      </article>
+      <article class="faq-slide" style="--faq-scene:url('assets/rain.webp')">
+        <img src="assets/skins/cyber.webp" alt="" loading="lazy">
+        <div><h3>¿Cómo se actualiza?</h3><p>La app avisa al abrir si hay una versión nueva. Descarga el APK más reciente desde esta página o sigue el repositorio con Obtainium.</p></div>
+      </article>
+      <article class="faq-slide" style="--faq-scene:url('assets/plaza.webp')">
+        <img src="assets/skins/dmg.webp" alt="" loading="lazy">
+        <div><h3>¿Puedo usar las pistas de la demo en la app?</h3><p>Sí. Guarda el MP3 desde el reproductor de esta página y ponlo en una carpeta que SpotMel tenga configurada para buscar música local. Son grabaciones sintéticas creadas para la demo a partir de melodías de dominio público.</p></div>
+      </article>
+    </div>
+    <div class="faq-controls" hidden>
+      <button type="button" data-faq="-1" aria-label="Pregunta anterior"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg></button>
+      <span class="faq-position" aria-live="polite"></span>
+      <button type="button" data-faq="1" aria-label="Siguiente pregunta"><svg class="icon" aria-hidden="true"><use href="#right-icon"/></svg></button>
+    </div>
+  </section>
     <section class="atmospheres" id="atmosferas" aria-labelledby="atmos-title">
       <div class="container">
         <div class="section-heading">
