@@ -856,6 +856,7 @@ function openStyles() {
   });
 }
 function openDeckPanel(name) {
+  document.querySelector(".mix").open = true;
   const button = panelButtons.find((control) => control.dataset.deckPanel === name);
   if (button.getAttribute("aria-expanded") !== "true") button.click();
   button.focus({ preventScroll: true });
@@ -994,3 +995,134 @@ deckRepeat.addEventListener("click", () => {
   playback.loop = !playback.loop;
   deckRepeat.setAttribute("aria-pressed", String(playback.loop));
 });
+
+// The interactive deck remains available without WebGL.
+const studioFigure = galleryStage.closest("figure");
+const stage3d = document.createElement("div");
+stage3d.className = "studio-view";
+stage3d.hidden = true;
+stage3d.innerHTML = '<canvas></canvas><label>360° <input type="range" min="-180" max="180" value="-24"></label>';
+const surface = stage3d.querySelector("canvas");
+const rotateRange = stage3d.querySelector("input");
+rotateRange.setAttribute("aria-label", english ? "Rotate player" : "Girar reproductor");
+const switchView = document.createElement("button");
+switchView.className = "studio-switch";
+switchView.textContent = english ? "Explore in 3D" : "Explorar en 3D";
+studioFigure.prepend(switchView,stage3d);
+let renderShell, loadedSrc;
+async function loadShell(){
+  const src = playerPhoto.src;
+  if (src === loadedSrc) return;
+  loadedSrc = src;
+  try {
+    renderShell ??= (await import(new URL("3d/viewer.js",assetRoot))).studio(surface,assetRoot,rotateRange);
+    await renderShell(skins[activeSkin].file,src);
+    surface.setAttribute("aria-label",playerPhoto.alt);
+  } catch {
+    loadedSrc = null;
+    viewMode(false);
+    switchView.textContent = english ? "3D unavailable · Retry" : "3D no disponible · Reintentar";
+  }
+}
+function viewMode(is3d){
+  galleryStage.hidden = is3d;
+  stage3d.hidden = !is3d;
+  switchView.textContent = is3d ? (english ? "Use player" : "Usar reproductor") : (english ? "Explore in 3D" : "Explorar en 3D");
+  if (is3d) loadShell();
+}
+switchView.onclick = () => viewMode(stage3d.hidden);
+let skinTimer;
+new MutationObserver(()=>{clearTimeout(skinTimer);skinTimer=setTimeout(()=>{if(!stage3d.hidden)loadShell()},120)}).observe(playerPhoto,{attributes:true,attributeFilter:["src"]});
+const nearby = new IntersectionObserver(([entry])=>{
+ if(!entry.isIntersecting)return;
+ nearby.disconnect();
+ if(!navigator.connection?.saveData && document.createElement("canvas").getContext("webgl2"))viewMode(true);
+},{rootMargin:"150px"});
+nearby.observe(studioFigure);
+const explore = document.createElement("a");
+explore.href="#reproductores";
+explore.className="explore-link";
+explore.textContent = english ? "Explore the 8 players in 3D ↓" : "Explora los 8 reproductores en 3D ↓";
+document.querySelector(".hero-copy").append(explore);
+
+// Pixel overlays use the original scenes, without resampling the artwork.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const layers = new Set();
+let timer;
+function schedulePixels(){
+ clearInterval(timer);
+ if(still.matches || document.hidden || !layers.size)return;
+ timer=setInterval(()=>{
+  const t=performance.now()/1000;
+  for(const layer of layers){
+   const host=layer.parentElement;
+   if(host.matches(".atmos-panel,.story-visual") && !host.classList.contains("is-current"))continue;
+   const ctx=layer.getContext("2d"),w=layer.width,h=layer.height;
+   ctx.clearRect(0,0,w,h);
+   const scene=layer.dataset.effect;
+   if(scene==="beach_boardwalk"){
+    const x=w*(.5+.28*Math.sin(t*.4)),y=h*.49;
+    const haze=ctx.createRadialGradient(x,y,0,x,y,w*.5);
+    haze.addColorStop(0,"#93ceff29");haze.addColorStop(1,"#93ceff00");
+    ctx.fillStyle=haze;ctx.fillRect(0,0,w,h);
+   }
+   for(let i=0;i<(scene==="rain"?w*.68:w*.16);i++){
+    const u=(i*.618034)%1,v=((i+2)*.754877)%1;
+    const glow=.5+.5*Math.sin(t*(1+i%4)+i*17);
+    if(scene==="rain"){
+     const y=Math.floor((v*h+t*(55+i%8*13))%(h+12));
+     const x=Math.floor((u*w-y*.14+w)%w);
+     ctx.fillStyle=i%3?"#aedfff33":"#b7dcff60";
+     ctx.fillRect(x,y,1,3+i%5);
+     if(i%3===0)ctx.fillRect(x-1,y+7,1,3);
+    } else if(scene==="beach_boardwalk"){
+     ctx.fillStyle="rgba(175,226,255,"+glow*.46+")";
+     ctx.fillRect(Math.floor(u*w+Math.sin(t+i)*4),Math.floor((.48+v*.35)*h),2+i%5,1);
+    } else {
+     const club=scene==="club_arcade";
+     ctx.fillStyle=club?(i%2?"#83f8ff":"#ff76eb"):"#ffdb88";
+     ctx.globalAlpha=glow*.75;
+     ctx.fillRect(Math.floor(u*w+Math.sin(t+i)*3),Math.floor((v*h-t*(club?6:2)+h*100000)%h),i%3?1:2,2);
+     ctx.globalAlpha=1;
+    }
+   }
+  }
+ },65);
+}
+const monitorLayers=new IntersectionObserver(entries=>{
+ for(const e of entries)e.isIntersecting?layers.add(e.target):layers.delete(e.target);
+ schedulePixels();
+});
+const sizeLayers=new ResizeObserver(entries=>{
+ for(const {target,contentRect} of entries){
+  target.width=Math.ceil(contentRect.width/3);target.height=Math.ceil(contentRect.height/3);
+ }
+});
+function ambient(host,effect){
+ const layer=document.createElement("canvas");
+ layer.className="ambient";layer.setAttribute("aria-hidden","true");
+ layer.dataset.effect=effect;host.append(layer);
+ monitorLayers.observe(layer);sizeLayers.observe(layer);
+ return layer;
+}
+const moods=["rain","plaza","beach_boardwalk","club_arcade"];
+ambient(document.querySelector(".hero"),"rain");
+const deckWeather=ambient(deck,"rain");
+deckScenes.forEach(b=>b.addEventListener("click",()=>deckWeather.dataset.effect=b.dataset.previewScene));
+atmosPanels.forEach((el,i)=>ambient(el,moods[i]));
+document.querySelectorAll(".story-visual").forEach(el=>ambient(el,moods.find(m=>el.style.cssText.includes(m+".webp"))));
+still.addEventListener("change",schedulePixels);
+document.addEventListener("visibilitychange",schedulePixels);
+const navToggle = document.querySelector(".nav-toggle");
+function expandMenu(expanded) {
+  navToggle.setAttribute("aria-expanded", String(expanded));
+}
+navToggle.onclick = () => expandMenu(navToggle.getAttribute("aria-expanded") !== "true");
+document.querySelector("#main-nav").addEventListener("click",()=>expandMenu(false));
+document.addEventListener("keydown",e=>{
+ if(e.key==="Escape" && navToggle.getAttribute("aria-expanded")==="true"){
+   expandMenu(false);
+   navToggle.focus();
+ }
+});
+ambient(document.querySelector(".download-section"),"rain");
