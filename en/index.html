@@ -14,8 +14,8 @@
   <link rel="icon" type="image/png" sizes="48x48" href="../assets/favicon-48.png">
   <link rel="shortcut icon" href="../favicon.ico" type="image/x-icon">
   <link rel="preload" href="../assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="../styles.css?v=immersive-6">
-  <script src="../site.js?v=immersive-6" defer></script>
+  <link rel="stylesheet" href="../styles.css?v=release-7">
+  <script src="../site.js?v=release-7" defer></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -28,6 +28,8 @@
     <symbol id="star-icon" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.9L6.6 20l1-6L3.2 9.4l6.1-.9z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="repeat-icon" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4m4-4H7a4 4 0 0 0-4 4v1m4 11-4-4 4-4m-4 4h14a4 4 0 0 0 4-4v-1"/></symbol>
   <symbol id="check-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="code-icon" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></symbol>
+  <symbol id="copy-icon" viewBox="0 0 24 24"><path d="M8 6V3h13v13h-3"/><rect x="3" y="8" width="13" height="13" rx="2"/></symbol>
   <symbol id="source-icon" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18M8 4v4m8 2v4m-6 2v4"/></symbol>
   <symbol id="lyrics-icon" viewBox="0 0 24 24"><path d="M4 20 9 9m3 8 5 1m-13 2a3 3 0 0 0 4 1m1-12a5 5 0 1 0 3-6 5 5 0 0 0-3 6zM10 8l7 3"/></symbol>
   <symbol id="heart-icon" viewBox="0 0 24 24"><path d="M20.8 4.6a5.3 5.3 0 0 0-7.5 0L12 6l-1.3-1.4a5.3 5.3 0 0 0-7.5 7.5L12 21l8.8-8.9a5.3 5.3 0 0 0 0-7.5Z"/></symbol>
@@ -55,7 +57,14 @@
     <section class="hero" aria-labelledby="portada">
       <div class="container hero-layout">
         <div class="hero-copy">
-          <img class="hero-mark" src="../assets/logo.png" alt="" width="64" height="64"><h1 id="portada">SpotMel<span>Music player for Android</span></h1>
+          <div class="hero-lockup">
+            <svg class="hero-signature" aria-hidden="true" viewBox="52 98 408 296" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+              <path pathLength="1" d="M256 214 151 112v174c-19-7-48-4-65 12-18 17-23 35-11 51 14 20 42 23 65 9 19-11 31-30 31-52V179l85 74 86-74v127c0 22 12 41 31 52 23 14 51 11 65-9 12-16 7-34-11-51-17-16-46-19-66-12V112Z"/>
+              <path pathLength="1" d="M194 334c9 4 12-12 18-7 6 5 5 32 14 32 8 0 8-14 8-27v-23m22-18v88m24-70v43c0 6 8 11 13 0 4-10 3-28 9-25 5 4 8 9 17 7"/>
+            </svg>
+            <h1 id="portada" aria-label="SpotMel"><span aria-hidden="true" style="--letter:0">S</span><span aria-hidden="true" style="--letter:1">p</span><span aria-hidden="true" style="--letter:2">o</span><span aria-hidden="true" style="--letter:3">t</span><span aria-hidden="true" style="--letter:4">M</span><span aria-hidden="true" style="--letter:5">e</span><span aria-hidden="true" style="--letter:6">l</span></h1>
+          </div>
+          <p class="hero-subtitle">Music player for Android</p>
           <p class="intro">Switch player skins while a song is playing. Pick a pixel-art background and play downloaded tracks offline.</p>
           <div class="actions">
             <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Download APK</a>
@@ -260,19 +269,30 @@
       </video>
     </section>
 
-    <section class="container install" id="instalar" aria-labelledby="install-title">
-      <div>
-        <h2 id="install-title">Install on Android</h2>
-        <p>The APK on this page is for Android devices with a 64-bit ARM processor.</p>
-        <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Download APK</a>
-      </div>
-      <div class="install-steps">
-        <ol>
-          <li>Download the APK from GitHub and open it on your phone.</li>
-          <li>If Android prompts you, allow installs from the browser or file manager you used.</li>
-          <li>Tap <strong>Install</strong> and open SpotMel.</li>
-        </ol>
-        <a data-latest-release href="https://github.com/julesprog963-stack/SpotMel/releases/latest">View release on GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+    <section class="download-section" id="instalar" aria-labelledby="install-title">
+      <div class="container download-layout">
+        <div class="download-intro">
+          <h2 id="install-title">Install SpotMel on Android</h2>
+          <p>Download the APK to your phone and open it. If Android asks, allow installation from the browser or file manager you used.</p>
+          <a class="download-release-link" data-latest-release href="https://github.com/julesprog963-stack/SpotMel/releases/latest">View release notes <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+        </div>
+        <article class="release-card" aria-label="Official SpotMel download">
+          <div class="release-brand"><img src="../assets/logo.png" alt="" width="50" height="50"><strong>SpotMel</strong></div>
+          <p class="release-platform">Android · ARM64</p>
+          <div class="release-actions">
+            <a class="button release-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg><span data-download-label>Download APK</span></a>
+            <a class="button release-secondary" href="https://github.com/julesprog963-stack/SpotMel"><svg class="icon" aria-hidden="true"><use href="#code-icon"/></svg>View source</a>
+          </div>
+          <div class="release-file" hidden>
+            <p class="release-filename" data-release-name></p>
+            <p class="release-meta" data-release-meta></p>
+            <div class="release-digest" hidden>
+              <div><span>SHA-256</span><button class="release-copy" type="button" aria-label="Copy SHA-256"><svg class="icon" aria-hidden="true"><use href="#copy-icon"/></svg><span>Copy</span></button></div>
+              <code data-release-digest></code>
+              <span class="copy-status" role="status"></span>
+            </div>
+          </div>
+        </article>
       </div>
     </section>
   </main>

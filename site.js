@@ -209,12 +209,39 @@ async function loadLatestRelease() {
     const size = new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(asset.size / 1_000_000);
     details.push(`${size} MB`);
   }
-  details.push("Android ARM64");
-  document.querySelector("#release-info").textContent = details.join(" · ");
+  document.querySelector("#release-info").textContent = [...details, "Android ARM64"].join(" · ");
+  document.querySelector("[data-download-label]").textContent = english ? `Download ${tag}` : `Descargar ${tag}`;
+  document.querySelector("[data-release-name]").textContent = asset.name;
+  document.querySelector("[data-release-meta]").textContent = details.join(" · ");
+  document.querySelector(".release-file").hidden = false;
+
+  const digest = typeof asset.digest === "string" && /^sha256:[a-f0-9]{64}$/i.test(asset.digest)
+    ? asset.digest.slice(7)
+    : null;
+  if (digest) {
+    document.querySelector("[data-release-digest]").textContent = digest;
+    document.querySelector(".release-digest").hidden = false;
+  }
 }
 
 // The links in the HTML already lead to GitHub's latest release if the API is unavailable.
 loadLatestRelease().catch(() => {});
+
+document.querySelector(".release-copy").addEventListener("click", async () => {
+  const checksum = document.querySelector("[data-release-digest]");
+  const status = document.querySelector(".copy-status");
+  try {
+    await navigator.clipboard.writeText(checksum.textContent);
+    status.textContent = english ? "Checksum copied" : "SHA-256 copiado";
+  } catch {
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(checksum);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    status.textContent = english ? "Checksum selected" : "SHA-256 seleccionado";
+  }
+});
 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const tracks = [...document.querySelectorAll("[data-track]")];
