@@ -445,6 +445,8 @@ function updateLcd() {
 lcdShuffle.addEventListener("click", () => {
   const shuffle = lcdShuffle.getAttribute("aria-pressed") === "true";
   lcdShuffle.setAttribute("aria-pressed", String(!shuffle));
+  document.querySelector(".deck-shuffle").setAttribute("aria-pressed", String(!shuffle));
+  syncGalleryLcd();
 });
 playback.addEventListener("ended", () => {
   const random = lcdShuffle.getAttribute("aria-pressed") === "true";
@@ -913,3 +915,10 @@ for (const unit of [device, galleryDevice]) {
     playback.currentTime = fraction * playback.duration;
   });
 }
+
+document.querySelector(".deck-shuffle").addEventListener("click", () => lcdShuffle.click());
+const deckRepeat = document.querySelector(".deck-repeat");
+deckRepeat.addEventListener("click", () => {
+  playback.loop = !playback.loop;
+  deckRepeat.setAttribute("aria-pressed", String(playback.loop));
+});
