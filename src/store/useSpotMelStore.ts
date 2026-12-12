@@ -203,7 +203,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const APP_VERSION = "1.0.9";
+const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.9";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([

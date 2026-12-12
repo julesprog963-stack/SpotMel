@@ -1499,6 +1499,13 @@
     justify-content: space-between;
   }
 
+  .source-chip-box > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
   .lyrics-mini-scroll {
     display: flex;
     flex-direction: column;

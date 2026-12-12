@@ -87,12 +87,14 @@ impl DownloadManager {
 
     async fn worker_loop(&self) {
         loop {
+            let notified = self.queue_notify.notified();
+            tokio::pin!(notified);
             let next_job = {
                 let mut q = self.queue.lock().await;
                 q.pop_front()
             };
             let Some(mut job) = next_job else {
-                self.queue_notify.notified().await;
+                notified.await;
                 continue;
             };
 
@@ -790,4 +792,63 @@ fn sanitize_filename(name: &str) -> String {
         })
         .collect();
     cleaned.chars().take(120).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_filename_replaces_illegal_chars_and_truncates() {
+        let raw = r#"Artista / Título: "Especial"? * <test> | \ok"#;
+        let clean = sanitize_filename(raw);
+        assert!(!clean.contains('/'));
+        assert!(!clean.contains(':'));
+        assert!(!clean.contains('"'));
+        assert!(!clean.contains('*'));
+        assert!(!clean.contains('|'));
+        assert!(!clean.contains('\\'));
+        let long = "a".repeat(200);
+        assert_eq!(sanitize_filename(&long).chars().count(), 120);
+    }
+
+    #[tokio::test]
+    async fn queue_notify_registered_before_lock_never_loses_wakeup() {
+        let queue: Arc<Mutex<VecDeque<u32>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let notify = Arc::new(Notify::new());
+        let processed = Arc::new(std::sync::atomic::AtomicU32::new(0));
+
+        let q_worker = queue.clone();
+        let n_worker = notify.clone();
+        let p_worker = processed.clone();
+        let worker = tokio::spawn(async move {
+            loop {
+                let notified = n_worker.notified();
+                tokio::pin!(notified);
+                let item = { q_worker.lock().await.pop_front() };
+                let Some(_) = item else {
+                    notified.await;
+                    continue;
+                };
+                if p_worker.fetch_add(1, Ordering::SeqCst) + 1 >= 50 {
+                    break;
+                }
+            }
+        });
+
+        for i in 0..50u32 {
+            {
+                let mut q = queue.lock().await;
+                q.push_back(i);
+            }
+            notify.notify_waiters();
+            tokio::task::yield_now().await;
+        }
+
+        tokio::time::timeout(Duration::from_secs(3), worker)
+            .await
+            .expect("worker must not deadlock from lost notify")
+            .expect("worker join");
+        assert_eq!(processed.load(Ordering::SeqCst), 50);
+    }
 }

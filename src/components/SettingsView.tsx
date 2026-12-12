@@ -136,7 +136,7 @@ export function SettingsView() {
           </div>
         </div>
 
-        <div className="chip-scroll-row" role="tablist" aria-label={t("set.langTitle")}>
+        <div className="chip-row" role="tablist" aria-label={t("set.langTitle")}>
           {(
             [
               ["auto", t("set.langAuto")],
