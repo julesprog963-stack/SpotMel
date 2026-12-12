@@ -751,3 +751,7 @@ h2 { font-size: clamp(1.8rem, 4vw, 3.45rem); line-height: 1.13; letter-spacing: 
   .story-copy p { line-height: 1.35; }
 }
 #features, .immersive-stage { scroll-margin-block-start: 0; }
+@media (max-width: 360px) {
+  .immersive-stage .atmos-navigation { right: 6.4rem; gap: .4rem; }
+  .immersive-stage .atmos-navigation span { min-width: 3.6rem; }
+}
