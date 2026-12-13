@@ -8,7 +8,8 @@
 [![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
 [![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk)
 [![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb)
-[![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-0ea5e9?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
+[![Descargar AppImage](https://img.shields.io/badge/Descargar%201--clic-Linux%20.AppImage-0ea5e9?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-x86_64.AppImage)
+[![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
 
 <table>
   <tr>
@@ -37,9 +38,10 @@
 1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.11-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.11`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
 2. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
-### Linux escritorio (`amd64` · Debian / Ubuntu / Mint)
-1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.11-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb) (~10.4 MB).
-2. Instala con `sudo apt install ./SpotMel-v1.0.11-linux-amd64.deb` (y ejecuta `./scripts/setup-linux-deps.sh` si necesitas `mpv` y `yt-dlp`). Para otras distribuciones, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
+### Linux escritorio (`amd64` / `x86_64`)
+- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.11-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb) (~10.4 MB) → `sudo apt install ./SpotMel-v1.0.11-linux-amd64.deb`
+- **Arch / Fedora / cualquier distro (`.AppImage`):** [**`SpotMel-v1.0.11-linux-x86_64.AppImage`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-x86_64.AppImage) (~88 MB) → `chmod +x SpotMel-v1.0.11-linux-x86_64.AppImage && ./SpotMel-v1.0.11-linux-x86_64.AppImage`
+- Si te falta `mpv` o `yt-dlp` en tu sistema, ejecuta `./scripts/setup-linux-deps.sh` (o instálalos desde tu gestor de paquetes). Para compilar desde fuente, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
 
 ---
 

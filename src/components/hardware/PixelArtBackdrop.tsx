@@ -202,25 +202,69 @@ export function PixelArtBackdrop({
   }
   const activeScene = isCustom ? "custom" : fallbackBuiltIn;
 
-  const currentLayerRef = useRef<LayerSnapshot | null>(null);
-  const [outgoingLayer, setOutgoingLayer] = useState<LayerSnapshot | null>(null);
+  // Double-buffered A/B crossfade slots inside a single opacity-controlled stage
+  // so combined opacity never spikes or drops when transitioning between photos.
+  const [slots, setSlots] = useState<[LayerSnapshot | null, LayerSnapshot | null]>(() => [
+    { key: activeKey, src, isCustom },
+    null,
+  ]);
+  const [activeSlot, setActiveSlot] = useState<0 | 1>(0);
+  const activeSlotRef = useRef<0 | 1>(0);
+  const currentKeyRef = useRef<string>(activeKey);
+  const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (preview) {
-      currentLayerRef.current = { key: activeKey, src, isCustom };
-      setOutgoingLayer(null);
+      currentKeyRef.current = activeKey;
+      activeSlotRef.current = 0;
+      setActiveSlot(0);
+      setSlots([{ key: activeKey, src, isCustom }, null]);
       return;
     }
-    const prev = currentLayerRef.current;
-    if (prev && prev.key !== activeKey) {
-      setOutgoingLayer(prev);
-      currentLayerRef.current = { key: activeKey, src, isCustom };
-      const clearTimer = window.setTimeout(() => {
-        setOutgoingLayer(null);
-      }, 1120);
-      return () => window.clearTimeout(clearTimer);
+
+    if (currentKeyRef.current === activeKey) return;
+    currentKeyRef.current = activeKey;
+
+    let cancelled = false;
+    const nextLayer: LayerSnapshot = { key: activeKey, src, isCustom };
+
+    const commitSwap = () => {
+      if (cancelled) return;
+      const nextSlot: 0 | 1 = activeSlotRef.current === 0 ? 1 : 0;
+      setSlots((prev) =>
+        nextSlot === 0 ? [nextLayer, prev[1]] : [prev[0], nextLayer],
+      );
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      // Stage nextSlot at opacity 0 first, then activate on next frame for smooth CSS crossfade
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = requestAnimationFrame(() => {
+          if (cancelled) return;
+          activeSlotRef.current = nextSlot;
+          setActiveSlot(nextSlot);
+        });
+      });
+    };
+
+    const preloader = new Image();
+    preloader.src = src;
+    if (typeof preloader.decode === "function") {
+      preloader.decode().then(commitSwap).catch(commitSwap);
+    } else if (preloader.complete) {
+      commitSwap();
+    } else {
+      preloader.onload = commitSwap;
+      preloader.onerror = commitSwap;
     }
-    currentLayerRef.current = { key: activeKey, src, isCustom };
+
+    return () => {
+      cancelled = true;
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
   }, [activeKey, src, isCustom, preview]);
 
   const pct = Math.max(0, Math.min(100, opacity)) / 100;
@@ -228,11 +272,6 @@ export function PixelArtBackdrop({
   const maskTop = preview ? 0.14 : (0.75 * (1 - pct)).toFixed(3);
   const maskMid = preview ? 0.42 : (0.16 + 0.72 * (1 - pct)).toFixed(3);
   const maskBot = preview ? 0.72 : (0.38 + 0.62 * (1 - pct)).toFixed(3);
-
-  const targetStyle = {
-    opacity: imgOpacity,
-    "--backdrop-target-opacity": String(imgOpacity),
-  } as CSSProperties;
 
   return (
     <div
@@ -242,24 +281,33 @@ export function PixelArtBackdrop({
       data-preview={preview}
       aria-hidden="true"
     >
-      {!preview && outgoingLayer && (
+      {preview ? (
         <img
-          key={`out:${outgoingLayer.key}`}
-          src={outgoingLayer.src}
+          src={src}
           alt=""
-          className="pixel-backdrop-img pixel-backdrop-img-outgoing"
-          data-custom={outgoingLayer.isCustom ? "true" : undefined}
+          className="pixel-backdrop-img"
+          data-custom={isCustom ? "true" : undefined}
           style={{ opacity: imgOpacity }}
         />
+      ) : (
+        <div
+          className="pixel-backdrop-stage"
+          style={{ opacity: imgOpacity } as CSSProperties}
+        >
+          {slots.map((layer, idx) =>
+            layer ? (
+              <img
+                key={idx}
+                src={layer.src}
+                alt=""
+                className="pixel-backdrop-img pixel-backdrop-layer"
+                data-custom={layer.isCustom ? "true" : undefined}
+                data-active={activeSlot === idx ? "true" : "false"}
+              />
+            ) : null,
+          )}
+        </div>
       )}
-      <img
-        key={activeKey}
-        src={src}
-        alt=""
-        className={`pixel-backdrop-img ${!preview && isCustom ? "is-crossfading" : ""}`}
-        data-custom={isCustom ? "true" : undefined}
-        style={targetStyle}
-      />
       {!preview && !isCustom && (activeScene === "rain" || activeScene === "club_alley") && (
         <div className="pixel-ambient-rain" />
       )}
