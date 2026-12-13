@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 24" shape-rendering="crispEdges">
+ <defs>
+  <g id="flag">
+   <path fill="currentColor" fill-rule="evenodd" d="M0 0h16v11h-1v2h-2v1h-2v-1H9v2H7v-2H5v1H3v-1H1v-2H0z M1 2h2v2H1zm12 0h2v2h-2zM1 9h2v2H1zm12 0h2v2h-2zM7 2h2v3h2v1h2v2h-3v1H9v3H7V9H6V8H3V6h2V5h2zM7 6h2v2H7zM4 3h1v1H4zm7 0h1v1h-1zM4 10h1v1H4zm7 0h1v1h-1z"/>
+   <path fill="#fff" opacity=".38" d="M0 0h16v1H0zM0 1h1v9H0z"/>
+  </g>
+ </defs>
+ <path fill="none" stroke="#ffdfa7" d="M0 .5h5v1h5v1h7v1h8v1h8v1h10v1h10v1h14v-1h10v-1h10v-1h8v-1h8v-1h7v-1h5v-1h5"/>
+ <use href="#flag" color="#f4799b" transform="translate(1 1) rotate(8)"/>
+ <use href="#flag" color="#36b8cc" transform="translate(18 3) rotate(6)"/>
+ <use href="#flag" color="#ffa52f" transform="translate(35 5) rotate(4)"/>
+ <use href="#flag" color="#e74f88" x="52" y="7"/>
+ <use href="#flag" color="#2ec39f" transform="translate(69 6) rotate(-4)"/>
+ <use href="#flag" color="#aa8aff" transform="translate(86 5) rotate(-6)"/>
+ <use href="#flag" color="#ffb744" transform="translate(103 3) rotate(-8)"/>
+</svg>

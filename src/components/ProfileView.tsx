@@ -1,3 +1,6 @@
+import galaxyImg from "../assets/profile/galaxy.webp";
+import sunImg from "../assets/profile/sun.webp";
+import rocketImg from "../assets/profile/rocket.webp";
 import {
   useEffect,
   useMemo,
@@ -6,7 +9,6 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type FormEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
   Camera,
@@ -21,10 +23,14 @@ import {
   Lock,
   Music2,
   Play,
-  Sparkles,
+  ChevronRight,
   Trash2,
   X,
 } from "lucide-react";
+import tapeImg from "../assets/profile/tape.webp";
+import notesImg from "../assets/profile/notes.webp";
+import palmImg from "../assets/profile/palmera.svg";
+import flagsImg from "../assets/profile/picado.svg";
 import discoBallImg from "../assets/profile/disco_ball.webp";
 import starCharmImg from "../assets/profile/star_3d.webp";
 import vinylDiscImg from "../assets/profile/vinyl_disc.webp";
@@ -163,22 +169,20 @@ export function ProfileView() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
-  // Spring + pendulum physics state stored in ref for 60fps zero-rerender animation
-  const physicsRef = useRef({
-    angles: [-10, 14, -12, 9],
-    angVel: [28, -24, 32, -20],
-    dropY: [-135, -155, -145, -165],
-    dropVel: [0, 0, 0, 0],
-    tiltX: 0,
-    tiltY: 0,
-    targetTiltX: 0,
-    targetTiltY: 0,
-    gravityBias: 0,
-    lastAccelX: 0,
-  });
+  const kick = useRef<(index: number) => void>(() => {});
+  const reel = useRef<HTMLDivElement>(null);
+  const step = (dir: number) => {
+    const el = reel.current;
+    if (!el?.firstElementChild) return;
+    el.scrollBy({ left: dir * (el.firstElementChild.clientWidth + 16),
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  };
+  useEffect(() => {
+    if (editing) stageRef.current?.querySelector<HTMLElement>(".profile-edit-panel")?.scrollIntoView({block:"center"});
+  }, [editing]);
 
   const displayName = settings?.localUserName || settings?.spotifyUserName || "SpotMel";
-  const displayBio = settings?.localUserBio || t("prof.defaultBio");
+  const displayBio = settings?.localUserBio?.trim();
   const displayAvatar = settings?.localUserAvatar || settings?.spotifyUserImage || null;
   const userInitial = displayName.slice(0, 1).toUpperCase();
 
@@ -201,124 +205,79 @@ export function ProfileView() {
     };
   }, [range]);
 
-  // Real 60fps ceiling drop-in + damped pendulum physics + phone shake/tilt listeners
   useEffect(() => {
-    const reducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    const p = physicsRef.current;
-    if (reducedMotion) {
-      p.dropY = [0, 0, 0, 0];
-      p.angles = [0, 0, 0, 0];
-      return;
+    const wall = stageRef.current!.querySelector<HTMLElement>(".profile-stage-wall")!;
+    const items = Array.from(wall.querySelectorAll<HTMLElement>(".pendant")).map((el,i) => ({
+      el, angle: i%2 ? -.16 : .14, speed: 0, extension: -440, velocity: 0,
+      delay: [0,.13,.06,.19,.09,.23,.16][i], length: el.offsetHeight || 120,
+    }));
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0, last = 0, elapsed = 0, visible = false;
+    let bias = 0, tilt = 0, previous = 0;
+    function tick(now: number) {
+      const dt = Math.min(.04, last ? (now-last)/1000 : .016);
+      last = now;
+      elapsed += dt;
+      tilt += (bias-tilt)*(1-Math.exp(-dt*6));
+      wall.style.setProperty("--lean", tilt*42+"deg");
+      items.forEach((p,i) => {
+        if (elapsed < p.delay) return;
+        // Substeps keep the cord spring stable on slower Android frames.
+        const steps = Math.ceil(dt*120), h = dt/steps;
+        for(let k=0;k<steps;k++){
+          p.velocity += (-156*p.extension - 14*p.velocity)*h;
+          p.extension += p.velocity*h;
+          const gravity = 3600/Math.max(65,p.length+p.extension);
+          p.speed += (-gravity*Math.sin(p.angle-tilt) - 1.45*p.speed + .25*Math.sin(elapsed*2+i))*h;
+          p.angle += p.speed*h;
+          const stop = i===4 ? .19 : i>4 ? .16 : .32;
+          if(Math.abs(p.angle)>stop){p.angle=Math.sign(p.angle)*stop;p.speed*=-.46}
+        }
+        p.el.style.transform = "translateY("+p.extension+"px) rotate("+p.angle+"rad)";
+      });
+      frame=requestAnimationFrame(tick);
     }
-
-    p.dropY = [-135, -155, -145, -165];
-    p.dropVel = [0, 0, 0, 0];
-    p.angles = [-11, 15, -13, 10];
-    p.angVel = [36, -28, 34, -22];
-
-    const omegas = [3.1, 4.0, 3.6, 4.4];
-    const damping = [0.991, 0.989, 0.99, 0.988];
-
-    const handleOrientation = (ev: DeviceOrientationEvent) => {
-      if (typeof ev.gamma === "number") {
-        const g = Math.max(-35, Math.min(35, ev.gamma));
-        p.gravityBias = g * 0.48;
-        p.targetTiltY = Math.max(-14, Math.min(14, g * 0.4));
-      }
-      if (typeof ev.beta === "number") {
-        const b = Math.max(-30, Math.min(30, ev.beta - 35));
-        p.targetTiltX = Math.max(-12, Math.min(12, -b * 0.35));
-      }
+    function sync(){
+      cancelAnimationFrame(frame);last=0;
+      if (reduce.matches) {
+        items.forEach(p=>p.el.style.removeProperty("transform"));
+        wall.style.removeProperty("--lean");
+      } else if(visible && !document.hidden) frame=requestAnimationFrame(tick);
+    }
+    const observer=new IntersectionObserver(([e])=>{visible=e.isIntersecting;sync()});
+    observer.observe(wall);
+    const resize=new ResizeObserver(()=>items.forEach(p=>p.length=p.el.offsetHeight));
+    resize.observe(wall);
+    const orientation=(e:DeviceOrientationEvent)=>{bias=Math.max(-.14,Math.min(.14,(e.gamma??0)*.005))};
+    const motion=(e:DeviceMotionEvent)=>{
+      if(!visible || reduce.matches)return;
+      const x=e.acceleration?.x ?? e.accelerationIncludingGravity?.x ?? 0;
+      const j=Math.max(-5,Math.min(5,x-previous));previous=x;
+      if(Math.abs(j)>.5)items.forEach(p=>p.speed+=j*12/p.length);
     };
-
-    const handleMotion = (ev: DeviceMotionEvent) => {
-      const acc = ev.acceleration ?? ev.accelerationIncludingGravity;
-      if (!acc) return;
-      const ax = acc.x ?? 0;
-      const dx = ax - p.lastAccelX;
-      p.lastAccelX = ax;
-      const impulse = Math.max(-9, Math.min(9, dx));
-      if (Math.abs(impulse) > 0.35) {
-        p.angVel[0] += impulse * 11;
-        p.angVel[1] += impulse * 14;
-        p.angVel[2] += impulse * 12;
-        p.angVel[3] += impulse * 15;
-      }
+    kick.current=i=>{const p=items[i];p.speed=p.angle>0?-1.9:1.9;p.velocity=-175};
+    window.addEventListener("deviceorientation",orientation);
+    window.addEventListener("devicemotion",motion);
+    document.addEventListener("visibilitychange",sync);
+    reduce.addEventListener("change",sync);
+    const mouse=(e:PointerEvent)=>{
+      if(e.pointerType!=="mouse")return;
+      const box=wall.getBoundingClientRect();
+      bias=((e.clientX-box.left)/box.width-.5)*.24;
     };
-
-    window.addEventListener("deviceorientation", handleOrientation, { passive: true });
-    window.addEventListener("devicemotion", handleMotion, { passive: true });
-
-    let rafId = 0;
-    let lastT = performance.now();
-
-    const step = (nowMs: number) => {
-      const dt = Math.min(0.032, Math.max(0.008, (nowMs - lastT) / 1000));
-      lastT = nowMs;
-
-      for (let i = 0; i < 4; i++) {
-        // Spring drop from ceiling (bounce settles smoothly at 0)
-        const dropForce = -170 * p.dropY[i] - 13 * p.dropVel[i];
-        p.dropVel[i] += dropForce * dt;
-        p.dropY[i] += p.dropVel[i] * dt;
-
-        // Pendulum angular spring around gravityBias
-        const w = omegas[i];
-        const angAccel = -(w * w) * (p.angles[i] - p.gravityBias);
-        p.angVel[i] = (p.angVel[i] + angAccel * dt) * damping[i];
-        p.angles[i] = Math.max(-34, Math.min(34, p.angles[i] + p.angVel[i] * dt));
-      }
-
-      p.tiltX += (p.targetTiltX - p.tiltX) * 0.12;
-      p.tiltY += (p.targetTiltY - p.tiltY) * 0.12;
-
-      const el = stageRef.current;
-      if (el) {
-        el.style.setProperty("--pend-a0", `${p.angles[0].toFixed(2)}deg`);
-        el.style.setProperty("--pend-a1", `${p.angles[1].toFixed(2)}deg`);
-        el.style.setProperty("--pend-a2", `${p.angles[2].toFixed(2)}deg`);
-        el.style.setProperty("--pend-a3", `${p.angles[3].toFixed(2)}deg`);
-        el.style.setProperty("--drop-y0", `${p.dropY[0].toFixed(1)}px`);
-        el.style.setProperty("--drop-y1", `${p.dropY[1].toFixed(1)}px`);
-        el.style.setProperty("--drop-y2", `${p.dropY[2].toFixed(1)}px`);
-        el.style.setProperty("--drop-y3", `${p.dropY[3].toFixed(1)}px`);
-        el.style.setProperty("--frame-rx", `${p.tiltX.toFixed(2)}deg`);
-        el.style.setProperty("--frame-ry", `${p.tiltY.toFixed(2)}deg`);
-      }
-
-      rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("deviceorientation", handleOrientation);
-      window.removeEventListener("devicemotion", handleMotion);
+    const reset=()=>{bias=0};
+    wall.addEventListener("pointermove",mouse);
+    wall.addEventListener("pointerleave",reset);
+    return ()=>{
+      cancelAnimationFrame(frame);observer.disconnect();resize.disconnect();
+      window.removeEventListener("deviceorientation",orientation);
+      window.removeEventListener("devicemotion",motion);
+      document.removeEventListener("visibilitychange",sync);
+      reduce.removeEventListener("change",sync);
+      wall.removeEventListener("pointermove",mouse);
+      wall.removeEventListener("pointerleave",reset);
     };
   }, []);
-
-  const impulseCharm = (idx: number, dir = 1) => {
-    const p = physicsRef.current;
-    p.angVel[idx] += dir * (48 + idx * 7);
-    p.dropVel[idx] += 85;
-  };
-
-  const handleWallPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch") return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const nx = (e.clientX - rect.left) / rect.width - 0.5;
-    const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    physicsRef.current.targetTiltY = nx * 16;
-    physicsRef.current.targetTiltX = -ny * 12;
-  };
-
-  const resetWallTilt = () => {
-    physicsRef.current.targetTiltX = 0;
-    physicsRef.current.targetTiltY = 0;
-  };
 
   const openEditor = () => {
     setDraftName(settings?.localUserName || settings?.spotifyUserName || "");
@@ -405,8 +364,8 @@ export function ProfileView() {
   const topArtist = stats?.topArtists[0] ?? null;
   const topAlbum = stats?.topAlbums[0] ?? null;
 
-  const albumArtUrl = topAlbum?.coverUrl || topSong?.track.coverUrl || displayAvatar || null;
-  const songVinylUrl = topSong?.track.coverUrl || topAlbum?.coverUrl || displayAvatar || null;
+  const albumArtUrl = topAlbum?.coverUrl || null;
+  const songVinylUrl = topSong?.track.coverUrl || null;
 
   const monthlyPlays =
     stats?.monthlyPlays && stats.monthlyPlays.length === 12
@@ -424,20 +383,9 @@ export function ProfileView() {
     [monthlyPlays],
   );
   const innerWavePath = useMemo(
-    () => buildRadialWavePath(monthlyPlays.map((v, i) => v + ((i % 3) + 1)), 140, 140, 62, 26),
+    () => buildRadialWavePath(monthlyPlays, 140, 140, 62, 26),
     [monthlyPlays],
   );
-
-  const vibeLabel =
-    stats?.vibeCode === "night_owl"
-      ? t("prof.vibeNightOwl")
-      : stats?.vibeCode === "early_bird"
-        ? t("prof.vibeEarlyBird")
-        : stats?.vibeCode === "explorer"
-          ? t("prof.vibeExplorer")
-          : stats?.vibeCode === "nonstop"
-            ? t("prof.vibeNonstop")
-            : t("prof.vibeChill");
 
   const activePeriodLabel = (() => {
     if (range === "all") return t("prof.rangeAll");
@@ -458,8 +406,6 @@ export function ProfileView() {
     <div
       ref={stageRef}
       className="view-stack profile-wall-view"
-      onPointerMove={handleWallPointerMove}
-      onPointerLeave={resetWallTilt}
     >
       <div className="profile-top-actions">
         <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
@@ -471,78 +417,28 @@ export function ProfileView() {
         </button>
       </div>
 
-      {/* Physical Animated Room Stage (Matches Hand-Drawn Sketch) */}
-      <section
-        className="profile-stage-wall"
-        style={
-          albumArtUrl
-            ? ({ "--wall-cover": `url("${albumArtUrl}")` } as CSSProperties)
-            : undefined
-        }
-      >
-        <div className="profile-wall-aura" aria-hidden="true" />
-
-        {/* Ceiling Hanging 3D Ornaments + Center 3D Framed MP3 Shadowbox */}
-        <div className="profile-ceiling-row">
-          <button
-            type="button"
-            className="hanging-charm charm-disco"
-            aria-label="Disco ball 3D"
-            onClick={() => impulseCharm(0, 1)}
-          >
-            <span className="charm-cord" style={{ height: "54px" }} />
-            <img src={discoBallImg} alt="" className="charm-img-disco" />
-          </button>
-
-          <button
-            type="button"
-            className="hanging-charm charm-star-a"
-            aria-label="Star 3D"
-            onClick={() => impulseCharm(1, -1)}
-          >
-            <span className="charm-cord" style={{ height: "34px" }} />
-            <img src={starCharmImg} alt="" className="charm-img-star" />
-          </button>
-
-          {/* Center 3D Photo Shadowbox Framing Favorite MP3 Player (Landing Style) */}
-          <div
-            className="mp3-shadowbox-3d"
-            onClick={() => impulseCharm(0, -1)}
-            title={topSkinInfo.title}
-          >
-            <div className="mp3-shadowbox-matte">
-              <img src={topScenePreview.img} alt="" className="mp3-shadowbox-bg" />
-              <div className="mp3-shadowbox-scrim" />
-              <img src={topSkinArt} alt={topSkinInfo.title} className="mp3-shadowbox-player" />
-              <span className="frame-3d-tag">{t("prof.mp3FrameLabel")}</span>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            className="hanging-charm charm-star-b"
-            aria-label="Star 3D"
-            onClick={() => impulseCharm(2, 1)}
-          >
-            <span className="charm-cord" style={{ height: "44px" }} />
-            <img src={starCharmImg} alt="" className="charm-img-star sm" />
-          </button>
-
-          <button
-            type="button"
-            className="hanging-charm charm-star-c"
-            aria-label="Star 3D"
-            onClick={() => impulseCharm(3, -1)}
-          >
-            <span className="charm-cord" style={{ height: "28px" }} />
-            <img src={starCharmImg} alt="" className="charm-img-star xs" />
-          </button>
+      <section className="profile-stage-wall" style={{"--landscape": `url("${topScenePreview.img}")`} as CSSProperties}>
+        <div className="orbit-plane" aria-hidden="true">
+          <img className="orbit-galaxy" src={galaxyImg} alt=""/>
+          <span className="orbit-rocket"><img src={rocketImg} alt=""/></span>
         </div>
-
-        {/* Centered Profile Trio: [3D #1 Album Frame]  [Centered Photo + Name]  [3D #1 Song Vinyl] */}
+        <div className="profile-ceiling-row">
+          <div className="fiesta" aria-hidden="true">
+            <img src={flagsImg} alt="" />
+            <img src={flagsImg} alt="" />
+          </div>
+          {[discoBallImg, starCharmImg, palmImg, sunImg, topSkinArt, tapeImg, notesImg].map((src,i) => (
+            <button key={i} type="button" className={"pendant ornament-"+i}
+              aria-label={i===4 ? topSkinInfo.title : (language==="en" ? ["Disco ball","Star","Palm tree","Sun","","Cassette","Notes"] : ["Bola disco","Estrella","Palmera","Sol","","Casete","Notas"])[i]}
+              onClick={()=>kick.current(i)}>
+              <img src={src} alt="" draggable={false}/>
+            </button>
+          ))}
+          <span className="wall-sparks" aria-hidden="true">✦</span>
+        </div>
         <div className="profile-trio-row">
           <div className="profile-trio-side">
-            <div className="album-frame-3d" title={topAlbum?.name || t("prof.albumFrameLabel")}>
+            <div className="album-frame-3d" title={topAlbum?.name || "—"}>
               <div className="album-frame-inner">
                 {albumArtUrl ? (
                   <img src={albumArtUrl} alt={topAlbum?.name || ""} />
@@ -553,7 +449,7 @@ export function ProfileView() {
                 )}
               </div>
               <span className="trio-caption">
-                {topAlbum?.name || t("prof.albumFrameLabel")}
+                {topAlbum?.name || "—"}
               </span>
               <span className="trio-sub">{t("prof.albumFrameLabel")}</span>
             </div>
@@ -575,22 +471,13 @@ export function ProfileView() {
                 <Camera size={14} />
               </span>
             </button>
-            <h1 className="profile-centered-name">{displayName}</h1>
-            <p className="profile-centered-bio">{displayBio}</p>
-            <div className="profile-badges-row center">
-              <span className="profile-mode-badge">
-                <Sparkles size={11} />
-                {settings?.spotifyLoggedIn ? t("prof.badgeSynced") : t("prof.badgeLocal")}
-              </span>
-              <span className="profile-vibe-chip">{vibeLabel}</span>
-            </div>
           </div>
 
           <div className="profile-trio-side">
             <button
               type="button"
-              className="vinyl-record-3d-btn"
-              title={topSong?.track.title || t("prof.vinylLabel")}
+              className="vinyl-record-3d-btn" disabled={!topSong}
+              title={topSong?.track.title || "—"}
               onClick={() => {
                 if (topSong) {
                   void api
@@ -610,14 +497,18 @@ export function ProfileView() {
                 </div>
               </div>
               <span className="trio-caption">
-                {topSong?.track.title || t("prof.vinylLabel")}
+                {topSong?.track.title || "—"}
               </span>
               <span className="trio-sub">{t("prof.vinylLabel")}</span>
             </button>
           </div>
         </div>
 
-        <p className="profile-physics-hint">{t("prof.shakeHint")}</p>
+        <div className="wall-identity">
+          <h1>{displayName}</h1>
+          {displayBio && <p>{displayBio}</p>}
+          <div className="sound-stamp" aria-hidden="true">{[6,12,8,19,10,24,14,8,19,12,6].map((h,i)=><i key={i} style={{height:h,animationDelay:-i*.17+"s"}}/>)}</div>
+        </div>
       </section>
 
       {/* Inline Profile Editor */}
@@ -712,7 +603,12 @@ export function ProfileView() {
         <div className="profile-range-bar">
           <div>
             <h2>{t("prof.resumenTitle")}</h2>
-            <p>{t("prof.resumenSub")}</p>
+
+          </div>
+          <div className="reel-steps">
+            {[-1,1].map(d=><button key={d} type="button" onClick={()=>step(d)}
+              aria-label={language==="en" ? (d<0?"Previous card":"Next card") : (d<0?"Ficha anterior":"Ficha siguiente")}>
+              {d<0?<ChevronLeft size={18}/>:<ChevronRight size={18}/>}</button>)}
           </div>
         </div>
 
@@ -780,7 +676,7 @@ export function ProfileView() {
       ) : (
         <>
           {/* Swipeable SpotMel Resumen Story Carousel */}
-          <div className="resumen-carousel">
+          <div className="resumen-carousel" ref={reel}>
             {/* 1. #1 Song Story Card */}
             <article className="resumen-story-card story-song">
               <div className="story-blob-bg" aria-hidden="true" />
@@ -821,7 +717,7 @@ export function ProfileView() {
             {/* 2. #1 Artist + 12-Month Radial Wave Ring Card (Reference-inspired) */}
             <article className="resumen-story-card story-artist-wave">
               <span className="story-tag">{t("prof.cardArtistTag")}</span>
-              <h3>{topArtist?.name || displayName}</h3>
+              <h3>{topArtist?.name || "—"}</h3>
 
               <div className="radial-wave-dial">
                 <svg viewBox="0 0 280 280" className="radial-wave-svg" aria-hidden="true">
@@ -841,8 +737,8 @@ export function ProfileView() {
                   <circle cx="140" cy="140" r="61" fill="rgba(12, 18, 28, 0.42)" />
                   {monthLabels.map((lbl, idx) => {
                     const rad = ((idx * 30 - 90) * Math.PI) / 180;
-                    const lx = 140 + Math.cos(rad) * 53;
-                    const ly = 140 + Math.sin(rad) * 53;
+                    const lx = 140 + Math.cos(rad) * 125;
+                    const ly = 140 + Math.sin(rad) * 125;
                     const isPeak = idx === peakMonthIdx;
                     return (
                       <text
@@ -872,7 +768,7 @@ export function ProfileView() {
 
               <div className="story-card-foot">
                 <p>
-                  {t("prof.cardPeakMonth", { month: monthFullLabels[peakMonthIdx] })}
+                  {monthlyPlays[peakMonthIdx] ? t("prof.cardPeakMonth", { month: monthFullLabels[peakMonthIdx] }) : t("prof.emptyTitle")}
                 </p>
               </div>
             </article>
@@ -880,6 +776,7 @@ export function ProfileView() {
             {/* 3. #1 Album Card */}
             <article className="resumen-story-card story-album">
               <span className="story-tag">{t("prof.cardAlbumTag")}</span>
+              <img src={flagsImg} alt="" className="album-fiesta"/>
               <div className="story-album-3d">
                 {albumArtUrl ? (
                   <img src={albumArtUrl} alt={topAlbum?.name || ""} />
@@ -890,7 +787,7 @@ export function ProfileView() {
                 )}
               </div>
               <div className="story-card-foot">
-                <h3>{topAlbum?.name || t("prof.albumFrameLabel")}</h3>
+                <h3>{topAlbum?.name || "—"}</h3>
                 <p>
                   {topAlbum
                     ? `${topAlbum.artist} · ${t("prof.playsShort", { count: topAlbum.playCount })}`
@@ -904,7 +801,7 @@ export function ProfileView() {
               <span className="story-tag">{t("prof.cardTimeTag")}</span>
               <div className="story-big-num">
                 <strong>{t("prof.cardTimeMins", { mins: stats?.totalMinutes ?? 0 })}</strong>
-                <span>{vibeLabel}</span>
+                <img src={palmImg} className="palm-sticker" alt="" />
               </div>
               <div className="story-mini-pills">
                 <span>

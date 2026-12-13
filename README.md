@@ -4,11 +4,11 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **conexión OAuth opcional** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.13--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.13)
+[![Versión](https://img.shields.io/badge/version-v1.0.14--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.14)
 [![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
-[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.13-android-arm64.apk)
-[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.13-linux-amd64.deb)
-[![Descargar AppImage](https://img.shields.io/badge/Descargar%201--clic-Linux%20.AppImage-0ea5e9?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.13-linux-x86_64.AppImage)
+[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-android-arm64.apk)
+[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-amd64.deb)
+[![Descargar AppImage](https://img.shields.io/badge/Descargar%201--clic-Linux%20.AppImage-0ea5e9?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-x86_64.AppImage)
 [![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
 
 <table>
@@ -32,15 +32,15 @@
 
 ## Descarga rápida (1 clic · Android & Linux)
 
-> **Beta funcional (`v1.0.13`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
+> **Beta funcional (`v1.0.14`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
 
 ### Android (`arm64-v8a`)
-1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.13-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.13-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.13`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
+1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.14-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.14`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
 2. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ### Linux escritorio (`amd64` / `x86_64`)
-- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.13-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.13-linux-amd64.deb) (~10.4 MB) → `sudo apt install ./SpotMel-v1.0.13-linux-amd64.deb`
-- **Arch / Fedora / cualquier distro (`.AppImage`):** [**`SpotMel-v1.0.13-linux-x86_64.AppImage`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.13-linux-x86_64.AppImage) (~88 MB) → `chmod +x SpotMel-v1.0.13-linux-x86_64.AppImage && ./SpotMel-v1.0.13-linux-x86_64.AppImage`
+- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.14-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-amd64.deb) (~10.4 MB) → `sudo apt install ./SpotMel-v1.0.14-linux-amd64.deb`
+- **Arch / Fedora / cualquier distro (`.AppImage`):** [**`SpotMel-v1.0.14-linux-x86_64.AppImage`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-x86_64.AppImage) (~88 MB) → `chmod +x SpotMel-v1.0.14-linux-x86_64.AppImage && ./SpotMel-v1.0.14-linux-x86_64.AppImage`
 - Si te falta `mpv` o `yt-dlp` en tu sistema, ejecuta `./scripts/setup-linux-deps.sh` (o instálalos desde tu gestor de paquetes). Para compilar desde fuente, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
 
 ---
