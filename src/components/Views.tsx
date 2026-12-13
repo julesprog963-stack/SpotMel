@@ -22,10 +22,10 @@ import {
   X,
 } from "lucide-react";
 import { api, trackKey } from "../api";
-import spotmelLogo from "../assets/spotmel-logo.png";
 import { getBrowseCategories, getTimeGreeting } from "../i18n";
 import { useSpotMelStore, useT, type LibraryFilter } from "../store/useSpotMelStore";
 import type { AlbumSummary, PlaylistSummary, Track } from "../types";
+import { SpotMelSignature } from "./SplashScreen";
 import { PIXEL_SCENE_ASSETS } from "./hardware/PixelArtBackdrop";
 import { TrackList } from "./TrackList";
 import { SettingsView } from "./SettingsView";
@@ -34,7 +34,7 @@ function SpotMelLoader({ label }: { label: string }) {
   return (
     <div className="spotmel-loader" role="status" aria-live="polite">
       <div className="spotmel-loader-ring">
-        <img src={spotmelLogo} alt="SpotMel" className="spotmel-loader-logo" />
+        <SpotMelSignature className="spotmel-loader-signature" />
       </div>
       <p className="spotmel-loader-text">{label}</p>
     </div>

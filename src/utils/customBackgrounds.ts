@@ -1,5 +1,14 @@
+export const DEFAULT_CUSTOM_GROUP_ID = "default";
+
+export interface CustomBackgroundGroup {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
 export interface CustomBackgroundItem {
   id: string;
+  groupId: string;
   name: string;
   mime: string;
   createdAt: number;
@@ -8,6 +17,7 @@ export interface CustomBackgroundItem {
 
 interface StoredBackgroundRecord {
   id: string;
+  groupId?: string;
   name: string;
   mime: string;
   createdAt: number;
@@ -15,8 +25,9 @@ interface StoredBackgroundRecord {
 }
 
 const DB_NAME = "spotmel-media";
-const DB_VERSION = 1;
-const STORE_NAME = "backgrounds";
+const DB_VERSION = 2;
+const BG_STORE = "backgrounds";
+const GROUP_STORE = "groups";
 const MAX_DIMENSION = 1440;
 const MAX_PASSTHROUGH_BYTES = 6 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
@@ -30,8 +41,11 @@ function openMediaDb(): Promise<IDBDatabase> {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: "id" });
+      if (!db.objectStoreNames.contains(BG_STORE)) {
+        db.createObjectStore(BG_STORE, { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains(GROUP_STORE)) {
+        db.createObjectStore(GROUP_STORE, { keyPath: "id" });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -73,7 +87,6 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
 }
 
 async function optimizeImageFile(file: File): Promise<{ blob: Blob; mime: string }> {
-  // Keep animated GIFs intact (up to 6 MB) so pixel-art/lofi GIF backgrounds keep moving.
   if (file.type === "image/gif" && file.size <= MAX_PASSTHROUGH_BYTES) {
     return { blob: file, mime: "image/gif" };
   }
@@ -85,7 +98,6 @@ async function optimizeImageFile(file: File): Promise<{ blob: Blob; mime: string
     throw new Error("Dimensiones de imagen inválidas");
   }
 
-  // If image is already compact, keep it as-is when <= 450 KB.
   if (Math.max(srcW, srcH) <= MAX_DIMENSION && file.size <= 450 * 1024 && file.type.startsWith("image/")) {
     return { blob: file, mime: file.type };
   }
@@ -116,26 +128,99 @@ async function optimizeImageFile(file: File): Promise<{ blob: Blob; mime: string
   return { blob: file, mime: file.type || "image/png" };
 }
 
-export async function loadCustomBackgrounds(): Promise<CustomBackgroundItem[]> {
+export async function loadCustomBackgroundData(): Promise<{
+  groups: CustomBackgroundGroup[];
+  items: CustomBackgroundItem[];
+}> {
   const db = await openMediaDb();
   try {
-    const records = await new Promise<StoredBackgroundRecord[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readonly");
-      const store = tx.objectStore(STORE_NAME);
-      const req = store.getAll();
-      req.onsuccess = () => resolve((req.result as StoredBackgroundRecord[]) ?? []);
-      req.onerror = () => reject(req.error ?? new Error("Error leyendo fondos"));
+    const [groupsRaw, records] = await new Promise<
+      [CustomBackgroundGroup[], StoredBackgroundRecord[]]
+    >((resolve, reject) => {
+      const tx = db.transaction([GROUP_STORE, BG_STORE], "readonly");
+      const groupReq = tx.objectStore(GROUP_STORE).getAll();
+      const bgReq = tx.objectStore(BG_STORE).getAll();
+      let groupsDone: CustomBackgroundGroup[] = [];
+      let bgsDone: StoredBackgroundRecord[] = [];
+      groupReq.onsuccess = () => {
+        groupsDone = (groupReq.result as CustomBackgroundGroup[]) ?? [];
+      };
+      bgReq.onsuccess = () => {
+        bgsDone = (bgReq.result as StoredBackgroundRecord[]) ?? [];
+      };
+      tx.oncomplete = () => resolve([groupsDone, bgsDone]);
+      tx.onerror = () => reject(tx.error ?? new Error("Error leyendo fondos"));
     });
-    return records
+
+    const groups = groupsRaw
+      .filter((g) => g && g.id && g.id !== DEFAULT_CUSTOM_GROUP_ID && g.name)
+      .sort((a, b) => a.createdAt - b.createdAt);
+
+    const items = records
       .filter((r) => r && r.id && r.blob)
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((r) => ({
         id: r.id,
+        groupId: r.groupId || DEFAULT_CUSTOM_GROUP_ID,
         name: r.name,
         mime: r.mime || r.blob.type || "image/webp",
         createdAt: r.createdAt,
         url: URL.createObjectURL(r.blob),
       }));
+
+    return { groups, items };
+  } finally {
+    db.close();
+  }
+}
+
+export async function createCustomBackgroundGroupRecord(
+  rawName: string,
+): Promise<CustomBackgroundGroup> {
+  const name = rawName.trim().slice(0, 28);
+  if (!name) {
+    throw new Error("Nombre de grupo vacío");
+  }
+  const now = Date.now();
+  const group: CustomBackgroundGroup = {
+    id: `grp_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    createdAt: now,
+  };
+  const db = await openMediaDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(GROUP_STORE, "readwrite");
+      tx.objectStore(GROUP_STORE).put(group);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Error creando grupo"));
+    });
+    return group;
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteCustomBackgroundGroupRecord(groupId: string): Promise<void> {
+  if (!groupId || groupId === DEFAULT_CUSTOM_GROUP_ID) return;
+  const db = await openMediaDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([GROUP_STORE, BG_STORE], "readwrite");
+      tx.objectStore(GROUP_STORE).delete(groupId);
+      const bgStore = tx.objectStore(BG_STORE);
+      const req = bgStore.getAll();
+      req.onsuccess = () => {
+        const all = (req.result as StoredBackgroundRecord[]) ?? [];
+        for (const item of all) {
+          if (item.groupId === groupId) {
+            bgStore.delete(item.id);
+          }
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("Error eliminando grupo"));
+    });
   } finally {
     db.close();
   }
@@ -143,12 +228,14 @@ export async function loadCustomBackgrounds(): Promise<CustomBackgroundItem[]> {
 
 export async function saveCustomBackgroundFiles(
   files: FileList | File[],
+  groupId: string = DEFAULT_CUSTOM_GROUP_ID,
 ): Promise<CustomBackgroundItem[]> {
   const list = Array.from(files).filter(isImageFile);
   if (list.length === 0) {
     throw new Error("No se seleccionaron imágenes válidas");
   }
 
+  const targetGroupId = groupId || DEFAULT_CUSTOM_GROUP_ID;
   const now = Date.now();
   const prepared: StoredBackgroundRecord[] = [];
   for (let i = 0; i < list.length; i += 1) {
@@ -157,6 +244,7 @@ export async function saveCustomBackgroundFiles(
     const rand = Math.random().toString(36).slice(2, 7);
     prepared.push({
       id: `bg_${now + i}_${rand}`,
+      groupId: targetGroupId,
       name: cleanDisplayName(file.name),
       mime,
       createdAt: now + i,
@@ -167,8 +255,8 @@ export async function saveCustomBackgroundFiles(
   const db = await openMediaDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      const store = tx.objectStore(STORE_NAME);
+      const tx = db.transaction(BG_STORE, "readwrite");
+      const store = tx.objectStore(BG_STORE);
       for (const rec of prepared) {
         store.put(rec);
       }
@@ -183,6 +271,7 @@ export async function saveCustomBackgroundFiles(
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((r) => ({
       id: r.id,
+      groupId: targetGroupId,
       name: r.name,
       mime: r.mime,
       createdAt: r.createdAt,
@@ -194,8 +283,8 @@ export async function deleteCustomBackgroundRecord(id: string): Promise<void> {
   const db = await openMediaDb();
   try {
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, "readwrite");
-      tx.objectStore(STORE_NAME).delete(id);
+      const tx = db.transaction(BG_STORE, "readwrite");
+      tx.objectStore(BG_STORE).delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error("Error eliminando fondo"));
     });

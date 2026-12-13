@@ -10,7 +10,7 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [react()],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version ?? "1.0.10"),
+    __APP_VERSION__: JSON.stringify(pkg.version ?? "1.0.11"),
   },
   clearScreen: false,
   server: {

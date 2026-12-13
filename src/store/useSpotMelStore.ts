@@ -29,10 +29,14 @@ import type {
   UpdateInfo,
 } from "../types";
 import {
+  createCustomBackgroundGroupRecord,
+  DEFAULT_CUSTOM_GROUP_ID,
+  deleteCustomBackgroundGroupRecord,
   deleteCustomBackgroundRecord,
-  loadCustomBackgrounds,
+  loadCustomBackgroundData,
   revokeCustomBackgroundUrl,
   saveCustomBackgroundFiles,
+  type CustomBackgroundGroup,
   type CustomBackgroundItem,
 } from "../utils/customBackgrounds";
 
@@ -55,6 +59,8 @@ export type PixelSceneThemeId = "nocturno" | "antros" | "playero" | "folkloriko"
 export type PixelSceneId =
   | "auto"
   | `custom:${string}`
+  | `custom-screen:${string}`
+  | `custom-slide:${string}`
   | "lake"
   | "rain"
   | "mountains"
@@ -109,7 +115,10 @@ interface SpotMelStore {
   pixelScene: PixelSceneId;
   sceneTheme: PixelSceneThemeId;
   sceneOpacity: number;
+  customGroups: CustomBackgroundGroup[];
   customBackgrounds: CustomBackgroundItem[];
+  activeCustomGroupId: string;
+  customSlideIntervalSec: number;
   playerMode: PlayerMode;
   mp3Skin: Mp3SkinId;
   themeStyle: ThemeStyle;
@@ -176,7 +185,11 @@ interface SpotMelStore {
   setPixelScene: (scene: PixelSceneId) => void;
   setSceneTheme: (theme: PixelSceneThemeId) => void;
   setSceneOpacity: (opacity: number) => void;
-  uploadCustomBackgrounds: (files: FileList | File[]) => Promise<number>;
+  setActiveCustomGroupId: (groupId: string) => void;
+  setCustomSlideIntervalSec: (secs: number) => void;
+  createCustomGroup: (name: string) => Promise<CustomBackgroundGroup>;
+  deleteCustomGroup: (groupId: string) => Promise<void>;
+  uploadCustomBackgrounds: (files: FileList | File[], groupId?: string) => Promise<number>;
   removeCustomBackground: (id: string) => Promise<void>;
   setPlayerMode: (mode: PlayerMode) => void;
   setMp3Skin: (skin: Mp3SkinId) => void;
@@ -214,7 +227,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.10";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.11";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -341,8 +354,25 @@ const VALID_SCENE_THEMES: PixelSceneThemeId[] = [
 
 function isValidPixelScene(raw: string | null): raw is PixelSceneId {
   if (!raw) return false;
-  return VALID_SCENE_IDS.includes(raw as PixelSceneId) || raw.startsWith("custom:");
+  return (
+    VALID_SCENE_IDS.includes(raw as PixelSceneId) ||
+    raw.startsWith("custom:") ||
+    raw.startsWith("custom-screen:") ||
+    raw.startsWith("custom-slide:")
+  );
 }
+
+const savedCustomGroupId =
+  typeof window !== "undefined" ? localStorage.getItem("spotmel-custom-group") : null;
+const initialCustomGroupId =
+  savedCustomGroupId && savedCustomGroupId.trim() ? savedCustomGroupId.trim() : DEFAULT_CUSTOM_GROUP_ID;
+
+const savedSlideSecRaw =
+  typeof window !== "undefined" ? localStorage.getItem("spotmel-custom-slide-sec") : null;
+const initialSlideSec =
+  savedSlideSecRaw !== null && !Number.isNaN(Number(savedSlideSecRaw))
+    ? Math.max(5, Math.min(120, Math.round(Number(savedSlideSecRaw))))
+    : 12;
 
 const savedScene = typeof window !== "undefined" ? localStorage.getItem("spotmel-pixel-scene") : null;
 const initialScene: PixelSceneId = isValidPixelScene(savedScene)
@@ -397,7 +427,10 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   pixelScene: initialScene,
   sceneTheme: initialSceneTheme,
   sceneOpacity: initialSceneOpacity,
+  customGroups: [],
   customBackgrounds: [],
+  activeCustomGroupId: initialCustomGroupId,
+  customSlideIntervalSec: initialSlideSec,
   playerMode: initialPlayerMode,
   mp3Skin: initialSkin,
   themeStyle: initialTheme,
@@ -450,13 +483,16 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         3500,
         null,
       );
-      const customBgPromise = withTimeout<CustomBackgroundItem[]>(
-        loadCustomBackgrounds().catch(() => []),
+      const customBgPromise = withTimeout<{
+        groups: CustomBackgroundGroup[];
+        items: CustomBackgroundItem[];
+      }>(
+        loadCustomBackgroundData().catch(() => ({ groups: [], items: [] })),
         1500,
-        [],
+        { groups: [], items: [] },
       );
 
-      const [settings, player, customBackgrounds] = await Promise.all([
+      const [settings, player, customBgData] = await Promise.all([
         settingsPromise,
         playerPromise,
         customBgPromise,
@@ -464,10 +500,17 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       const syncedStyle: ThemeStyle = parseTheme(settings?.themeStyle ?? initialTheme);
       applyThemeDom(syncedStyle);
       const cachedUpdate = settings && !settings.offlineMode ? readCachedPendingUpdate() : null;
+      const validActiveGroup =
+        get().activeCustomGroupId === DEFAULT_CUSTOM_GROUP_ID ||
+        customBgData.groups.some((g) => g.id === get().activeCustomGroupId)
+          ? get().activeCustomGroupId
+          : DEFAULT_CUSTOM_GROUP_ID;
 
       set({
         initialized: true,
-        customBackgrounds,
+        customGroups: customBgData.groups,
+        customBackgrounds: customBgData.items,
+        activeCustomGroupId: validActiveGroup,
         ...(settings ? { settings } : {}),
         ...(player ? { player } : {}),
         themeStyle: syncedStyle,
@@ -668,12 +711,94 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     }
     set({ sceneOpacity });
   },
-  uploadCustomBackgrounds: async (files) => {
-    const added = await saveCustomBackgroundFiles(files);
+  setActiveCustomGroupId: (activeCustomGroupId) => {
+    const clean = activeCustomGroupId.trim() || DEFAULT_CUSTOM_GROUP_ID;
+    try {
+      localStorage.setItem("spotmel-custom-group", clean);
+    } catch {
+      // ignore
+    }
+    set({ activeCustomGroupId: clean });
+  },
+  setCustomSlideIntervalSec: (raw) => {
+    const customSlideIntervalSec = Math.max(5, Math.min(120, Math.round(raw)));
+    try {
+      localStorage.setItem("spotmel-custom-slide-sec", String(customSlideIntervalSec));
+    } catch {
+      // ignore
+    }
+    set({ customSlideIntervalSec });
+  },
+  createCustomGroup: async (name) => {
+    const group = await createCustomBackgroundGroupRecord(name);
+    const nextGroups = [...get().customGroups, group];
+    try {
+      localStorage.setItem("spotmel-custom-group", group.id);
+    } catch {
+      // ignore
+    }
+    set({ customGroups: nextGroups, activeCustomGroupId: group.id });
+    return group;
+  },
+  deleteCustomGroup: async (groupId) => {
+    if (!groupId || groupId === DEFAULT_CUSTOM_GROUP_ID) return;
+    await deleteCustomBackgroundGroupRecord(groupId);
+    const removedItems = get().customBackgrounds.filter((b) => b.groupId === groupId);
+    for (const item of removedItems) {
+      revokeCustomBackgroundUrl(item.url);
+    }
+    const remainingItems = get().customBackgrounds.filter((b) => b.groupId !== groupId);
+    const remainingGroups = get().customGroups.filter((g) => g.id !== groupId);
+    const curScene = get().pixelScene;
+    const removedIds = new Set(removedItems.map((b) => b.id));
+    const affectedScene =
+      curScene === `custom-screen:${groupId}` ||
+      curScene === `custom-slide:${groupId}` ||
+      (curScene.startsWith("custom:") && removedIds.has(curScene.slice("custom:".length)));
+
+    const nextActiveGroup =
+      get().activeCustomGroupId === groupId ? DEFAULT_CUSTOM_GROUP_ID : get().activeCustomGroupId;
+    try {
+      localStorage.setItem("spotmel-custom-group", nextActiveGroup);
+    } catch {
+      // ignore
+    }
+
+    if (affectedScene) {
+      try {
+        localStorage.setItem("spotmel-pixel-scene", "auto");
+        localStorage.setItem("spotmel-scene-theme", "nocturno");
+      } catch {
+        // ignore
+      }
+      set({
+        customGroups: remainingGroups,
+        customBackgrounds: remainingItems,
+        activeCustomGroupId: nextActiveGroup,
+        pixelScene: "auto",
+        sceneTheme: "nocturno",
+      });
+      return;
+    }
+
+    set({
+      customGroups: remainingGroups,
+      customBackgrounds: remainingItems,
+      activeCustomGroupId: nextActiveGroup,
+    });
+  },
+  uploadCustomBackgrounds: async (files, groupId) => {
+    const targetGroupId = groupId || get().activeCustomGroupId || DEFAULT_CUSTOM_GROUP_ID;
+    const added = await saveCustomBackgroundFiles(files, targetGroupId);
     const nextList = [...added, ...get().customBackgrounds];
-    const nextScene: PixelSceneId = `custom:${added[0].id}`;
+    const curScene = get().pixelScene;
+    const keepGroupMode =
+      curScene === `custom-screen:${targetGroupId}` ||
+      curScene === `custom-slide:${targetGroupId}`;
+    const nextScene: PixelSceneId = keepGroupMode ? curScene : `custom:${added[0].id}`;
     try {
       localStorage.setItem("spotmel-scene-theme", "custom");
+      localStorage.setItem("spotmel-custom-group", targetGroupId);
       localStorage.setItem("spotmel-pixel-scene", nextScene);
     } catch {
       // ignore
@@ -681,6 +806,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     set({
       customBackgrounds: nextList,
       sceneTheme: "custom",
+      activeCustomGroupId: targetGroupId,
       pixelScene: nextScene,
     });
     return added.length;
@@ -693,13 +819,20 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       revokeCustomBackgroundUrl(removed.url);
     }
     const remaining = current.filter((item) => item.id !== id);
-    const wasSelected = get().pixelScene === `custom:${id}`;
-    const wasEmptyAuto =
-      get().pixelScene === "auto" && get().sceneTheme === "custom" && remaining.length === 0;
+    const curScene = get().pixelScene;
+    const wasSelected = curScene === `custom:${id}`;
+    const removedGroupId = removed?.groupId || DEFAULT_CUSTOM_GROUP_ID;
+    const groupRemaining = remaining.filter((b) => b.groupId === removedGroupId);
+    const wasGroupModeNowEmpty =
+      (curScene === `custom-screen:${removedGroupId}` ||
+        curScene === `custom-slide:${removedGroupId}` ||
+        (curScene === "auto" && get().sceneTheme === "custom")) &&
+      groupRemaining.length === 0;
 
     if (wasSelected) {
-      const fallbackScene: PixelSceneId = remaining.length > 0 ? `custom:${remaining[0].id}` : "auto";
-      const fallbackTheme: PixelSceneThemeId = remaining.length > 0 ? "custom" : "nocturno";
+      const nextSameGroup = groupRemaining[0] ?? remaining[0];
+      const fallbackScene: PixelSceneId = nextSameGroup ? `custom:${nextSameGroup.id}` : "auto";
+      const fallbackTheme: PixelSceneThemeId = nextSameGroup ? "custom" : "nocturno";
       try {
         localStorage.setItem("spotmel-pixel-scene", fallbackScene);
         localStorage.setItem("spotmel-scene-theme", fallbackTheme);
@@ -714,13 +847,14 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       return;
     }
 
-    if (wasEmptyAuto) {
+    if (wasGroupModeNowEmpty) {
       try {
+        localStorage.setItem("spotmel-pixel-scene", "auto");
         localStorage.setItem("spotmel-scene-theme", "nocturno");
       } catch {
         // ignore
       }
-      set({ customBackgrounds: remaining, sceneTheme: "nocturno" });
+      set({ customBackgrounds: remaining, pixelScene: "auto", sceneTheme: "nocturno" });
       return;
     }
 

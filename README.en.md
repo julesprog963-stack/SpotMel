@@ -4,9 +4,11 @@
 
 **Cross-platform music player (Android + Linux)** built with **Tauri v2, Rust, React/TypeScript, SQLite, and Media3**, crafted from the ground up to combine a clean, atmospheric interface with **instant offline playback**, **optional OAuth account sync**, and a collection of **photorealistic retro MP3 hardware players** switchable in real time.
 
-[![Version](https://img.shields.io/badge/version-v1.0.10--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.10)
-[![Platforms](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#building-from-source)
-[![Download APK](https://img.shields.io/badge/Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
+[![Version](https://img.shields.io/badge/version-v1.0.11--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.11)
+[![License](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
+[![Download APK](https://img.shields.io/badge/1--Click%20Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk)
+[![Download Linux .deb](https://img.shields.io/badge/1--Click%20Download-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb)
+[![Landing Page](https://img.shields.io/badge/Landing-SpotMel%20Web-0ea5e9?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/en/)
 
 <table>
   <tr>
@@ -27,13 +29,17 @@
 
 ---
 
-## Quick Download (Android)
+## Quick Download (1-Click · Android & Linux)
 
-> **Hardened Alpha (`v1.0.10`)** — Signed, R8-optimized release APK (~18 MB) built specifically for modern `arm64-v8a` Android devices, with zero debug overhead.
+> **Hardened Alpha (`v1.0.11`)** — Signed, optimized release binaries with zero debug overhead.
 
-1. Open [**Releases → Latest (`v1.0.10`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
-2. Download **`SpotMel-v1.0.10-android-arm64.apk`**.
-3. Install the APK on your device (allow *"Install unknown apps"* if prompted). SpotMel automatically checks for new GitHub releases on launch and resume.
+### Android (`arm64-v8a`)
+1. **1-click direct APK:** [**`SpotMel-v1.0.11-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk) (~18 MB) · or open [**Releases (`v1.0.11`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
+2. Install the APK on your device (allow *"Install unknown apps"* if prompted). SpotMel automatically checks for new GitHub releases on launch and resume.
+
+### Linux Desktop (`amd64` · Debian / Ubuntu / Mint)
+1. **1-click direct `.deb`:** [**`SpotMel-v1.0.11-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb) (~10.4 MB).
+2. Install with `sudo apt install ./SpotMel-v1.0.11-linux-amd64.deb` (and run `./scripts/setup-linux-deps.sh` if `mpv`/`yt-dlp` are needed). For other distros, see [Building from Source](#building-from-source).
 
 ---
 
@@ -95,7 +101,8 @@
 - **Resilient Background Downloads:** atomic file writes (`.part` → final track), bounded concurrent queue, and batch SQLite WAL transactions built to handle thousands of queued songs smoothly even on mid/low-spec phones.
 
 ### Pixel Art Atmospheres & Extras
-- **24 Pixel Art Scenes across 4 Collections:** *Rainy Night*, *Folklórico*, *Coastal*, and *Nightlife / Clubs* (6 unique scenes per collection), with per-view rotation or pinned scene and a continuous **background opacity slider (`0%–100%`)**.
+- **24 Pixel Art Scenes + Custom Photo Groups:** 4 pixel-art packs (*Rainy Night*, *Folklórico*, *Coastal*, *Nightlife / Clubs*, 6 scenes each) plus **My backgrounds**, where you can organize uploaded photos or animated GIFs into custom groups, pick a fixed wallpaper, rotate per view, or enable **Auto-transition slideshow** (`8s–30s`) with continuous opacity control (`0%–100%`).
+- **Animated signature Splash & Loaders:** stroke-drawn SpotMel vector signature on app launch and internal loading screens.
 - **Auto-Scrolling Synced Lyrics, 10-Band EQ & Jam:** live highlighted lyrics that follow playback automatically, 10-band equalizer, and local Wi-Fi Jam rooms with per-guest auth tokens.
 - **Bilingual UI (English / Español):** automatic OS locale detection with instant switching from **Settings** or the quick mobile profile drawer.
 - **Hardened Security & Auto-Update Prompts:** encrypted token storage on device, strict WebView CSP, Android WebView renderer/activity recovery (`onRenderProcessGone` + `ActivityRequested`), and automatic update alerts when a new GitHub release ships.

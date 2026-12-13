@@ -5,8 +5,9 @@ import {
   type ChangeEvent,
   type CSSProperties,
   type DragEvent,
+  type FormEvent,
 } from "react";
-import { Check, ImagePlus, Shuffle, Trash2, X } from "lucide-react";
+import { Check, FolderPlus, ImagePlus, PlayCircle, Shuffle, Trash2, X } from "lucide-react";
 import { getSceneGroups } from "../../i18n";
 import {
   useSpotMelStore,
@@ -14,8 +15,11 @@ import {
   type PixelSceneId,
   type PixelSceneThemeId,
 } from "../../store/useSpotMelStore";
+import { DEFAULT_CUSTOM_GROUP_ID } from "../../utils/customBackgrounds";
 import { PixelArtBackdrop } from "./PixelArtBackdrop";
 import { triggerHaptic } from "./HardwareButton";
+
+const SLIDE_INTERVAL_OPTIONS = [8, 12, 20, 30] as const;
 
 export function SceneDrawer() {
   const { t, language } = useT();
@@ -29,7 +33,14 @@ export function SceneDrawer() {
     setSceneTheme,
     sceneOpacity,
     setSceneOpacity,
+    customGroups,
     customBackgrounds,
+    activeCustomGroupId,
+    setActiveCustomGroupId,
+    customSlideIntervalSec,
+    setCustomSlideIntervalSec,
+    createCustomGroup,
+    deleteCustomGroup,
     uploadCustomBackgrounds,
     removeCustomBackground,
     showToast,
@@ -38,11 +49,14 @@ export function SceneDrawer() {
   const [activeTab, setActiveTab] = useState<PixelSceneThemeId>(sceneTheme);
   const [uploading, setUploading] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
+  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (sceneDrawerOpen) {
       setActiveTab(sceneTheme);
+      setNewGroupOpen(false);
     }
   }, [sceneDrawerOpen, sceneTheme]);
 
@@ -52,11 +66,23 @@ export function SceneDrawer() {
   const group = sceneGroups.find((g) => g.id === activeTab) ?? sceneGroups[0];
   const heading = isCustomTab ? t("scene.customHeading") : group.heading;
 
+  const selectedCustomGroupName =
+    activeCustomGroupId === DEFAULT_CUSTOM_GROUP_ID
+      ? t("scene.defaultGroup")
+      : (customGroups.find((g) => g.id === activeCustomGroupId)?.name ?? t("scene.defaultGroup"));
+  const groupBackgrounds = customBackgrounds.filter(
+    (b) => b.groupId === activeCustomGroupId,
+  );
+  const isGroupPerScreenActive =
+    pixelScene === `custom-screen:${activeCustomGroupId}` ||
+    (pixelScene === "auto" && sceneTheme === "custom");
+  const isGroupSlideActive = pixelScene === `custom-slide:${activeCustomGroupId}`;
+
   const pickScene = (id: PixelSceneId, label: string, themeId: PixelSceneThemeId) => {
     triggerHaptic(10);
     setSceneTheme(themeId);
     setPixelScene(id);
-    const groupLabel = themeId === "custom" ? t("scene.customTab") : group.label;
+    const groupLabel = themeId === "custom" ? selectedCustomGroupName : group.label;
     showToast(t("scene.toast", { group: groupLabel, label }));
   };
 
@@ -64,7 +90,7 @@ export function SceneDrawer() {
     if (!files || files.length === 0 || uploading) return;
     setUploading(true);
     try {
-      const count = await uploadCustomBackgrounds(files);
+      const count = await uploadCustomBackgrounds(files, activeCustomGroupId);
       triggerHaptic(12);
       setActiveTab("custom");
       showToast(t("scene.uploadSuccess", { count }));
@@ -86,6 +112,26 @@ export function SceneDrawer() {
     setDraggingOver(false);
     void processFiles(e.dataTransfer.files);
   };
+
+  const handleCreateGroup = async (e: FormEvent) => {
+    e.preventDefault();
+    const clean = newGroupName.trim();
+    if (!clean) return;
+    try {
+      const created = await createCustomGroup(clean);
+      triggerHaptic(10);
+      setNewGroupName("");
+      setNewGroupOpen(false);
+      showToast(t("scene.groupCreated", { name: created.name }));
+    } catch {
+      // ignore empty name
+    }
+  };
+
+  const allGroups = [
+    { id: DEFAULT_CUSTOM_GROUP_ID, name: t("scene.defaultGroup"), isDefault: true },
+    ...customGroups.map((g) => ({ id: g.id, name: g.name, isDefault: false })),
+  ];
 
   return (
     <div
@@ -157,6 +203,90 @@ export function SceneDrawer() {
 
         {isCustomTab ? (
           <>
+            <div className="scene-group-bar">
+              <div className="scene-group-chips" role="tablist" aria-label={t("scene.customHeading")}>
+                {allGroups.map((g) => {
+                  const count = customBackgrounds.filter((b) => b.groupId === g.id).length;
+                  const active = activeCustomGroupId === g.id;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className="scene-group-chip"
+                      onClick={() => {
+                        triggerHaptic(6);
+                        setActiveCustomGroupId(g.id);
+                      }}
+                    >
+                      <span>{g.name}</span>
+                      <span className="scene-group-count">{count}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="scene-group-chip add"
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setNewGroupOpen((v) => !v);
+                  }}
+                >
+                  <FolderPlus size={13} />
+                  <span>{t("scene.newGroupBtn")}</span>
+                </button>
+              </div>
+
+              {activeCustomGroupId !== DEFAULT_CUSTOM_GROUP_ID && (
+                <button
+                  type="button"
+                  className="scene-group-delete-btn"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    const name = selectedCustomGroupName;
+                    void deleteCustomGroup(activeCustomGroupId).then(() => {
+                      showToast(t("scene.groupDeleted", { name }));
+                    });
+                  }}
+                >
+                  <Trash2 size={12} />
+                  <span>{t("scene.deleteGroupBtn")}</span>
+                </button>
+              )}
+            </div>
+
+            {newGroupOpen && (
+              <form className="scene-new-group-form" onSubmit={handleCreateGroup}>
+                <input
+                  type="text"
+                  className="scene-new-group-input"
+                  value={newGroupName}
+                  maxLength={28}
+                  autoFocus
+                  placeholder={t("scene.newGroupPlaceholder")}
+                  onChange={(e) => setNewGroupName(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="scene-new-group-submit"
+                  disabled={!newGroupName.trim()}
+                >
+                  {t("scene.newGroupCreate")}
+                </button>
+                <button
+                  type="button"
+                  className="scene-new-group-cancel"
+                  onClick={() => {
+                    setNewGroupOpen(false);
+                    setNewGroupName("");
+                  }}
+                >
+                  {t("scene.newGroupCancel")}
+                </button>
+              </form>
+            )}
+
             <input
               ref={fileInputRef}
               type="file"
@@ -182,36 +312,94 @@ export function SceneDrawer() {
                 <ImagePlus size={18} />
               </span>
               <div className="scene-auto-copy">
-                <strong>{uploading ? t("scene.uploading") : t("scene.uploadTitle")}</strong>
+                <strong>
+                  {uploading
+                    ? t("scene.uploading")
+                    : t("scene.uploadTitle", { group: selectedCustomGroupName })}
+                </strong>
                 <span>{t("scene.uploadDesc")}</span>
               </div>
             </button>
 
-            {customBackgrounds.length > 1 && (
-              <button
-                type="button"
-                className="scene-auto-row"
-                data-active={pixelScene === "auto" && sceneTheme === "custom"}
-                onClick={() => pickScene("auto", t("scene.variedTitle"), "custom")}
-              >
-                <span className="scene-auto-icon">
-                  <Shuffle size={16} />
-                </span>
-                <div className="scene-auto-copy">
-                  <strong>{t("scene.variedTitle")}</strong>
-                  <span>{t("scene.customAutoHint")}</span>
-                </div>
-                {pixelScene === "auto" && sceneTheme === "custom" && (
-                  <span className="scene-card-check inline" aria-hidden="true">
-                    <Check size={13} />
+            {groupBackgrounds.length > 1 && (
+              <div className="scene-custom-modes">
+                <button
+                  type="button"
+                  className="scene-auto-row"
+                  data-active={isGroupPerScreenActive}
+                  onClick={() =>
+                    pickScene(
+                      `custom-screen:${activeCustomGroupId}`,
+                      t("scene.variedTitle"),
+                      "custom",
+                    )
+                  }
+                >
+                  <span className="scene-auto-icon">
+                    <Shuffle size={16} />
                   </span>
-                )}
-              </button>
+                  <div className="scene-auto-copy">
+                    <strong>{t("scene.variedTitle")}</strong>
+                    <span>{t("scene.customAutoHint")}</span>
+                  </div>
+                  {isGroupPerScreenActive && (
+                    <span className="scene-card-check inline" aria-hidden="true">
+                      <Check size={13} />
+                    </span>
+                  )}
+                </button>
+
+                <div className="scene-slide-block" data-active={isGroupSlideActive}>
+                  <button
+                    type="button"
+                    className="scene-auto-row scene-slide-trigger"
+                    data-active={isGroupSlideActive}
+                    onClick={() =>
+                      pickScene(
+                        `custom-slide:${activeCustomGroupId}`,
+                        t("scene.slideTitle"),
+                        "custom",
+                      )
+                    }
+                  >
+                    <span className="scene-auto-icon">
+                      <PlayCircle size={16} />
+                    </span>
+                    <div className="scene-auto-copy">
+                      <strong>{t("scene.slideTitle")}</strong>
+                      <span>{t("scene.slideHint")}</span>
+                    </div>
+                    {isGroupSlideActive && (
+                      <span className="scene-card-check inline" aria-hidden="true">
+                        <Check size={13} />
+                      </span>
+                    )}
+                  </button>
+                  {isGroupSlideActive && (
+                    <div className="scene-slide-intervals">
+                      {SLIDE_INTERVAL_OPTIONS.map((secs) => (
+                        <button
+                          key={secs}
+                          type="button"
+                          className="scene-interval-pill"
+                          aria-pressed={customSlideIntervalSec === secs}
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setCustomSlideIntervalSec(secs);
+                          }}
+                        >
+                          {t("scene.slideIntervalLabel", { secs })}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
-            {customBackgrounds.length > 0 ? (
+            {groupBackgrounds.length > 0 ? (
               <div className="scene-grid">
-                {customBackgrounds.map((bg) => {
+                {groupBackgrounds.map((bg) => {
                   const idKey: PixelSceneId = `custom:${bg.id}`;
                   const active = pixelScene === idKey;
                   return (

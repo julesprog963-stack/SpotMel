@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import lakeImg from "../../assets/scenes/lake.jpg";
 import rainImg from "../../assets/scenes/rain.jpg";
 import mountainsImg from "../../assets/scenes/mountains.jpg";
@@ -32,7 +33,10 @@ import {
   type PixelSceneThemeId,
 } from "../../store/useSpotMelStore";
 
-export type BuiltInPixelScene = Exclude<PixelSceneId, "auto" | `custom:${string}`>;
+export type BuiltInPixelScene = Exclude<
+  PixelSceneId,
+  "auto" | `custom:${string}` | `custom-screen:${string}` | `custom-slide:${string}`
+>;
 export type ConcretePixelScene = BuiltInPixelScene;
 
 export const PIXEL_SCENE_ASSETS: Record<BuiltInPixelScene, string> = {
@@ -86,13 +90,25 @@ export function resolveSceneForPage(
   page?: string,
   theme: PixelSceneThemeId = "nocturno",
 ): BuiltInPixelScene {
-  if (selected !== "auto" && !selected.startsWith("custom:") && selected in PIXEL_SCENE_ASSETS) {
+  if (
+    selected !== "auto" &&
+    !selected.startsWith("custom:") &&
+    !selected.startsWith("custom-screen:") &&
+    !selected.startsWith("custom-slide:") &&
+    selected in PIXEL_SCENE_ASSETS
+  ) {
     return selected as BuiltInPixelScene;
   }
   const builtInTheme = theme === "custom" ? "nocturno" : theme;
   const pool = THEME_POOLS[builtInTheme] ?? THEME_POOLS.nocturno;
   const idx = PAGE_SLOTS[page ?? "home"] ?? 0;
   return pool[idx % pool.length];
+}
+
+interface LayerSnapshot {
+  key: string;
+  src: string;
+  isCustom: boolean;
 }
 
 interface PixelArtBackdropProps {
@@ -115,9 +131,35 @@ export function PixelArtBackdrop({
   preview = false,
 }: PixelArtBackdropProps) {
   const customBackgrounds = useSpotMelStore((s) => s.customBackgrounds);
+  const activeCustomGroupId = useSpotMelStore((s) => s.activeCustomGroupId);
+  const customSlideIntervalSec = useSpotMelStore((s) => s.customSlideIntervalSec);
+
+  const slideGroupId = scene.startsWith("custom-slide:")
+    ? scene.slice("custom-slide:".length)
+    : null;
+  const slideGroupItems = slideGroupId
+    ? customBackgrounds.filter((b) => b.groupId === slideGroupId)
+    : [];
+  const slideCount = slideGroupItems.length;
+
+  const [slideIndex, setSlideIndex] = useState(0);
+
+  useEffect(() => {
+    setSlideIndex(0);
+  }, [slideGroupId, slideCount]);
+
+  useEffect(() => {
+    if (preview || !slideGroupId || slideCount <= 1) return;
+    const ms = Math.max(5, customSlideIntervalSec) * 1000;
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setSlideIndex((prev) => (prev + 1) % slideCount);
+    }, ms);
+    return () => window.clearInterval(timer);
+  }, [preview, slideGroupId, slideCount, customSlideIntervalSec]);
 
   let resolvedCustomUrl = customSrc;
-  let activeKey: string = "";
+  let activeKey = "";
 
   if (!resolvedCustomUrl && scene.startsWith("custom:")) {
     const targetId = scene.slice("custom:".length);
@@ -126,10 +168,27 @@ export function PixelArtBackdrop({
       resolvedCustomUrl = match.url;
       activeKey = `custom:${match.id}`;
     }
-  } else if (!resolvedCustomUrl && scene === "auto" && theme === "custom" && customBackgrounds.length > 0) {
-    const idx = PAGE_SLOTS[pageContext ?? "home"] ?? 0;
-    const match = customBackgrounds[idx % customBackgrounds.length];
+  } else if (!resolvedCustomUrl && scene.startsWith("custom-screen:")) {
+    const groupId = scene.slice("custom-screen:".length);
+    const groupItems = customBackgrounds.filter((b) => b.groupId === groupId);
+    if (groupItems.length > 0) {
+      const idx = PAGE_SLOTS[pageContext ?? "home"] ?? 0;
+      const match = groupItems[idx % groupItems.length];
+      resolvedCustomUrl = match.url;
+      activeKey = `custom:${match.id}`;
+    }
+  } else if (!resolvedCustomUrl && slideGroupId && slideCount > 0) {
+    const match = slideGroupItems[slideIndex % slideCount];
     if (match) {
+      resolvedCustomUrl = match.url;
+      activeKey = `custom:${match.id}`;
+    }
+  } else if (!resolvedCustomUrl && scene === "auto" && theme === "custom") {
+    const groupItems = customBackgrounds.filter((b) => b.groupId === activeCustomGroupId);
+    const pool = groupItems.length > 0 ? groupItems : customBackgrounds;
+    if (pool.length > 0) {
+      const idx = PAGE_SLOTS[pageContext ?? "home"] ?? 0;
+      const match = pool[idx % pool.length];
       resolvedCustomUrl = match.url;
       activeKey = `custom:${match.id}`;
     }
@@ -143,12 +202,37 @@ export function PixelArtBackdrop({
   }
   const activeScene = isCustom ? "custom" : fallbackBuiltIn;
 
+  const currentLayerRef = useRef<LayerSnapshot | null>(null);
+  const [outgoingLayer, setOutgoingLayer] = useState<LayerSnapshot | null>(null);
+
+  useEffect(() => {
+    if (preview) {
+      currentLayerRef.current = { key: activeKey, src, isCustom };
+      setOutgoingLayer(null);
+      return;
+    }
+    const prev = currentLayerRef.current;
+    if (prev && prev.key !== activeKey) {
+      setOutgoingLayer(prev);
+      currentLayerRef.current = { key: activeKey, src, isCustom };
+      const clearTimer = window.setTimeout(() => {
+        setOutgoingLayer(null);
+      }, 1120);
+      return () => window.clearTimeout(clearTimer);
+    }
+    currentLayerRef.current = { key: activeKey, src, isCustom };
+  }, [activeKey, src, isCustom, preview]);
+
   const pct = Math.max(0, Math.min(100, opacity)) / 100;
-  // Scale image visibility from invisible (0%) to crystal-clear bright (100%)
   const imgOpacity = preview ? Math.max(0.45, pct) : pct;
   const maskTop = preview ? 0.14 : (0.75 * (1 - pct)).toFixed(3);
   const maskMid = preview ? 0.42 : (0.16 + 0.72 * (1 - pct)).toFixed(3);
   const maskBot = preview ? 0.72 : (0.38 + 0.62 * (1 - pct)).toFixed(3);
+
+  const targetStyle = {
+    opacity: imgOpacity,
+    "--backdrop-target-opacity": String(imgOpacity),
+  } as CSSProperties;
 
   return (
     <div
@@ -158,12 +242,23 @@ export function PixelArtBackdrop({
       data-preview={preview}
       aria-hidden="true"
     >
+      {!preview && outgoingLayer && (
+        <img
+          key={`out:${outgoingLayer.key}`}
+          src={outgoingLayer.src}
+          alt=""
+          className="pixel-backdrop-img pixel-backdrop-img-outgoing"
+          data-custom={outgoingLayer.isCustom ? "true" : undefined}
+          style={{ opacity: imgOpacity }}
+        />
+      )}
       <img
         key={activeKey}
         src={src}
         alt=""
-        className="pixel-backdrop-img"
-        style={{ opacity: imgOpacity }}
+        className={`pixel-backdrop-img ${!preview && isCustom ? "is-crossfading" : ""}`}
+        data-custom={isCustom ? "true" : undefined}
+        style={targetStyle}
       />
       {!preview && !isCustom && (activeScene === "rain" || activeScene === "club_alley") && (
         <div className="pixel-ambient-rain" />

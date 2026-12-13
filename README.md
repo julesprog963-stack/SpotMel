@@ -4,9 +4,11 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **conexión OAuth opcional** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.10--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.10)
-[![Plataformas](https://img.shields.io/badge/Android%20%7C%20Linux-Tauri%20v2-1f6feb?style=flat-square)](#instalaci%C3%B3n)
-[![Descargar APK](https://img.shields.io/badge/Descargar-APK%20Android%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest)
+[![Versión](https://img.shields.io/badge/version-v1.0.11--alpha-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.11)
+[![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
+[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk)
+[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb)
+[![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-0ea5e9?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
 
 <table>
   <tr>
@@ -27,13 +29,17 @@
 
 ---
 
-## Descarga rápida (Android)
+## Descarga rápida (1 clic · Android & Linux)
 
-> **Versión Alfa endurecida (`v1.0.10`)** — APK de usuario firmado, optimizado y compilado específicamente para teléfonos Android modernos (`arm64-v8a`), sin código de depuración.
+> **Versión Alfa endurecida (`v1.0.11`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
 
-1. Ve a [**Releases → Última versión (`v1.0.10`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (también compatible directo con **Obtainium** pegando la URL de este repositorio).
-2. Descarga el archivo **`SpotMel-v1.0.10-android-arm64.apk`**.
-3. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
+### Android (`arm64-v8a`)
+1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.11-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.11`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
+2. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
+
+### Linux escritorio (`amd64` · Debian / Ubuntu / Mint)
+1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.11-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb) (~10.4 MB).
+2. Instala con `sudo apt install ./SpotMel-v1.0.11-linux-amd64.deb` (y ejecuta `./scripts/setup-linux-deps.sh` si necesitas `mpv` y `yt-dlp`). Para otras distribuciones, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
 
 ---
 
@@ -95,7 +101,8 @@
 - **Descargas en segundo plano:** escritura atómica (`.part` → pista final) con indicadores visuales claros en cada fila.
 
 ### Atmósferas Pixel Art y experiencia extra
-- **24 escenarios Pixel Art en 4 colecciones:** *Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros* (6 escenas únicas por tema), con opción **Variado por pantalla** o escenario fijo y **deslizador continuo de visibilidad del fondo (`0%–100%`)**.
+- **24 escenarios Pixel Art + Grupos con tus propios fondos:** 4 colecciones pixel art (*Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros*, 6 escenas cada una) más la pestaña **Mis fondos**, donde puedes crear grupos personalizados (por ejemplo, álbumes de fotos o GIFs animados), elegir una imagen fija, rotarlas por pantalla o activar **Transición automática** (`8s–30s`) con deslizador continuo de visibilidad (`0%–100%`).
+- **Splash y pantallas de carga con logo dibujado:** firma vectorial animada de SpotMel al iniciar y en las pantallas de carga internas.
 - **Letras sincronizadas con auto-seguimiento, Ecualizador de 10 bandas y Jam:** letras en tiempo real que avanzan y resaltan automáticamente con la canción, ecualizador de 10 bandas y sesiones compartidas por HTTP local con token por invitado en red Wi-Fi.
 - **Interfaz bilingüe (Español / English):** detección automática según el idioma del dispositivo con cambio instantáneo desde **Ajustes** o el cajón rápido de perfil.
 - **Seguridad y actualizaciones automáticas:** credenciales guardadas cifradas en el dispositivo, política CSP en WebView y aviso instantáneo al abrir cuando existe una nueva versión en GitHub Releases.
