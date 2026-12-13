@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#070b13">
-  <meta name="description" content="SpotMel es un reproductor de música para Android con ocho carcasas retro, letras sincronizadas y reproducción sin conexión. Descarga el APK oficial.">
+  <meta name="description" content="SpotMel es un reproductor de música para Android y Linux con ocho carcasas retro, letras sincronizadas y reproducción sin conexión. Descarga el APK o el paquete .deb oficial.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SpotMel">
   <meta property="og:locale" content="es_MX">
-  <meta property="og:title" content="SpotMel · Reproductor MP3 retro para Android">
+  <meta property="og:title" content="SpotMel · Reproductor MP3 retro para Android y Linux">
   <meta property="og:description" content="Ocho carcasas retro interactivas, letras sincronizadas, atmósferas pixel art y reproducción offline instantánea. Open Source (MIT).">
   <meta property="og:url" content="https://julesprog963-stack.github.io/SpotMel/">
   <meta property="og:image" content="https://julesprog963-stack.github.io/SpotMel/assets/og-banner.jpg">
@@ -17,10 +17,10 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="SpotMel con reproductores MP3 retro Pocket DMG y Atomic Purple">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="SpotMel · Reproductor MP3 retro para Android">
+  <meta name="twitter:title" content="SpotMel · Reproductor MP3 retro para Android y Linux">
   <meta name="twitter:description" content="Ocho carcasas retro interactivas, letras sincronizadas y reproducción offline instantánea.">
   <meta name="twitter:image" content="https://julesprog963-stack.github.io/SpotMel/assets/og-banner.jpg">
-  <title>SpotMel · Reproductor MP3 retro para Android</title>
+  <title>SpotMel · Reproductor MP3 retro para Android y Linux</title>
   <link rel="canonical" href="https://julesprog963-stack.github.io/SpotMel/">
   <link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/">
   <link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/">
@@ -30,7 +30,7 @@
   <link rel="shortcut icon" href="favicon.ico" type="image/x-icon">
   <link rel="preload" href="assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css?v=studio-9">
-  <script src="site.js?v=studio-8" defer></script>
+  <script src="site.js?v=studio-9" defer></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -81,10 +81,10 @@
             <h1 id="portada" aria-label="SpotMel"><span aria-hidden="true" style="--letter:0">S</span><span aria-hidden="true" style="--letter:1">p</span><span aria-hidden="true" style="--letter:2">o</span><span aria-hidden="true" style="--letter:3">t</span><span aria-hidden="true" style="--letter:4">M</span><span aria-hidden="true" style="--letter:5">e</span><span aria-hidden="true" style="--letter:6">l</span></h1>
           </div>
           <p class="hero-subtitle">Tu música en un MP3 de bolsillo.</p>
-          <p class="intro">Prueba ocho reproductores retro, cambia el paisaje y lleva tus canciones favoritas sin conexión en Android.</p>
+          <p class="intro">Prueba ocho reproductores retro, cambia el paisaje y lleva tus canciones favoritas sin conexión en Android y Linux.</p>
           <div class="actions">
-            <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Descargar APK</a>
-            <a class="button button-outline" href="#demo"><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg> Ver demo</a>
+            <a class="button button-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Descargar APK</a>
+            <a class="button button-outline" data-latest-deb href="https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg> Linux .deb</a>
           </div>
           <p class="release" id="release-info">Última versión en GitHub</p>
         </div>
@@ -200,7 +200,7 @@
       </article>
       <article class="faq-slide" style="--faq-scene:url('assets/beach_boardwalk.webp')">
         <img src="assets/skins/classic.webp" alt="" loading="lazy">
-        <div><h3>¿Qué equipos pueden instalarlo?</h3><p>El APK publicado es para Android ARM64. También puedes compilar SpotMel para Linux siguiendo el README. La app está disponible en español e inglés.</p></div>
+        <div><h3>¿Qué equipos pueden instalarlo?</h3><p>Hay paquetes oficiales en 1 clic para Android (ARM64 `.apk`) y Linux de escritorio (`.deb` / `.AppImage` según versión). La app está disponible en español e inglés.</p></div>
       </article>
       <article class="faq-slide" style="--faq-scene:url('assets/rain.webp')">
         <img src="assets/skins/cyber.webp" alt="" loading="lazy">
@@ -287,15 +287,17 @@
     <section class="download-section" id="instalar" aria-labelledby="install-title">
       <div class="container download-layout">
         <div class="download-intro">
-          <h2 id="install-title">Instala SpotMel en Android</h2>
-          <p>Descarga el APK en tu teléfono y ábrelo. Si Android te lo pide, permite instalar desde el navegador o gestor de archivos que usaste.</p>
+          <h2 id="install-title">Instala SpotMel en Android o Linux</h2>
+          <p>Descarga en 1 clic el APK oficial para tu teléfono Android o el instalador de escritorio para Linux.</p>
           <a class="download-release-link" data-latest-release href="https://github.com/julesprog963-stack/SpotMel/releases/latest">Ver notas de la versión <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
         </div>
         <article class="release-card" aria-label="Descarga oficial de SpotMel">
           <div class="release-brand"><img src="assets/logo.png" alt="" width="50" height="50"><strong>SpotMel</strong></div>
-          <p class="release-platform">Android · ARM64</p>
+          <p class="release-platform">Android (ARM64) · Linux (amd64)</p>
           <div class="release-actions">
-            <a class="button release-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg><span data-download-label>Descargar APK</span></a>
+            <a class="button release-primary" data-latest-apk href="https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-android-arm64.apk"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg><span data-download-label>Descargar APK</span></a>
+            <a class="button release-secondary" data-latest-deb href="https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.11-linux-amd64.deb"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg><span data-deb-label>Linux (.deb)</span></a>
+            <a class="button release-secondary" data-latest-appimage hidden href="https://github.com/julesprog963-stack/SpotMel/releases/latest"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg><span data-appimage-label>Linux (.AppImage)</span></a>
             <a class="button release-secondary" href="https://github.com/julesprog963-stack/SpotMel"><svg class="icon" aria-hidden="true"><use href="#code-icon"/></svg>Ver código fuente</a>
           </div>
           <div class="release-file" hidden>

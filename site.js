@@ -196,6 +196,32 @@ async function loadLatestRelease() {
     && typeof url === "string"
     && url.startsWith(`${githubRepo}/releases/download/`)
   );
+  const debAsset = release.assets.find(({ name, browser_download_url: url }) =>
+    typeof name === "string"
+    && /\.deb$/i.test(name)
+    && typeof url === "string"
+    && url.startsWith(`${githubRepo}/releases/download/`)
+  );
+  const appImageAsset = release.assets.find(({ name, browser_download_url: url }) =>
+    typeof name === "string"
+    && /\.AppImage$/i.test(name)
+    && typeof url === "string"
+    && url.startsWith(`${githubRepo}/releases/download/`)
+  );
+
+  if (debAsset) {
+    document.querySelectorAll("[data-latest-deb]").forEach((link) => { link.href = debAsset.browser_download_url; });
+    const debLabel = document.querySelector("[data-deb-label]");
+    if (debLabel) debLabel.textContent = `Linux .deb (${tag})`;
+  }
+  if (appImageAsset) {
+    document.querySelectorAll("[data-latest-appimage]").forEach((link) => {
+      link.href = appImageAsset.browser_download_url;
+      link.hidden = false;
+    });
+    const aiLabel = document.querySelector("[data-appimage-label]");
+    if (aiLabel) aiLabel.textContent = `Linux .AppImage (${tag})`;
+  }
 
   if (!asset) {
     document.querySelector("#release-info").textContent = `${tag} · GitHub Releases`;
@@ -209,8 +235,8 @@ async function loadLatestRelease() {
     const size = new Intl.NumberFormat(language, { maximumFractionDigits: 1 }).format(asset.size / 1_000_000);
     details.push(`${size} MB`);
   }
-  document.querySelector("#release-info").textContent = [...details, "Android ARM64"].join(" · ");
-  document.querySelector("[data-download-label]").textContent = english ? `Download ${tag}` : `Descargar ${tag}`;
+  document.querySelector("#release-info").textContent = [...details, debAsset ? "Android & Linux" : "Android ARM64"].join(" · ");
+  document.querySelector("[data-download-label]").textContent = english ? `Download APK (${tag})` : `Descargar APK (${tag})`;
   document.querySelector("[data-release-name]").textContent = asset.name;
   document.querySelector("[data-release-meta]").textContent = details.join(" · ");
   document.querySelector(".release-file").hidden = false;
