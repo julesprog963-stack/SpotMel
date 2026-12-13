@@ -228,7 +228,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.12";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.13";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -531,6 +531,9 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         api.listRecentSearches().then((recentSearches) => set({ recentSearches })),
         get().refreshHome(),
         get().refreshLibrary(),
+        api.recordUsageEvent("mp3_skin", get().mp3Skin),
+        api.recordUsageEvent("scene", get().pixelScene),
+        api.recordUsageEvent("theme", syncedStyle),
       ]);
     } catch (e) {
       get().showToast(translate(get().language, "app.initError", { err: String(e) }));
@@ -694,6 +697,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       // ignore
     }
     set({ pixelScene });
+    void api.recordUsageEvent("scene", pixelScene).catch(() => {});
   },
   setSceneTheme: (sceneTheme) => {
     try {
@@ -876,10 +880,12 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       // ignore
     }
     set({ mp3Skin });
+    void api.recordUsageEvent("mp3_skin", mp3Skin).catch(() => {});
   },
   setThemeStyle: async (themeStyle) => {
     applyThemeDom(themeStyle);
     set({ themeStyle });
+    void api.recordUsageEvent("theme", themeStyle).catch(() => {});
     try {
       const updated = await api.updateSettings({ themeStyle });
       set({ settings: updated });

@@ -124,6 +124,14 @@ impl Database {
                 played_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_play_events_played_at ON play_events(played_at);
+
+            CREATE TABLE IF NOT EXISTS spotmel_usage_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                value TEXT NOT NULL,
+                used_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_usage_events_kind_time ON spotmel_usage_events(kind, used_at);
             ",
         )
         .map_err(|e| e.to_string())?;
@@ -738,18 +746,64 @@ impl Database {
         }
     }
 
+    pub fn record_usage_event(&self, kind: &str, value: &str) {
+        if !matches!(kind, "mp3_skin" | "scene" | "theme") {
+            return;
+        }
+        let cleaned: String = value.trim().chars().take(120).collect();
+        if cleaned.is_empty() {
+            return;
+        }
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "INSERT INTO spotmel_usage_events (kind, value, used_at) VALUES (?1, ?2, ?3)",
+                params![kind, cleaned, unix_now()],
+            );
+        }
+    }
+
     pub fn compute_profile_stats(&self, range: &str) -> ProfileStats {
-        let normalized_range = match range {
-            "7d" => "7d",
-            "30d" => "30d",
-            _ => "all",
-        };
+        enum RangeFilter {
+            Cutoff(i64),
+            Month(String),
+            Year(String),
+        }
+
         let now = unix_now();
-        let cutoff = match normalized_range {
-            "7d" => now - 7 * 86_400,
-            "30d" => now - 30 * 86_400,
-            _ => 0,
-        };
+        let (normalized_range, filter, target_year_override): (String, RangeFilter, Option<String>) =
+            if let Some(m) = range.strip_prefix("month:") {
+                let parts: Vec<&str> = m.split('-').collect();
+                let valid = parts.len() == 2
+                    && parts[0].len() == 4
+                    && parts[0].chars().all(|c| c.is_ascii_digit())
+                    && parts[1].len() == 2
+                    && matches!(parts[1].parse::<u32>(), Ok(1..=12));
+                if valid {
+                    (
+                        format!("month:{m}"),
+                        RangeFilter::Month(m.to_string()),
+                        Some(parts[0].to_string()),
+                    )
+                } else {
+                    ("all".to_string(), RangeFilter::Cutoff(0), None)
+                }
+            } else if let Some(y) = range.strip_prefix("year:") {
+                if y.len() == 4 && y.chars().all(|c| c.is_ascii_digit()) {
+                    (
+                        format!("year:{y}"),
+                        RangeFilter::Year(y.to_string()),
+                        Some(y.to_string()),
+                    )
+                } else {
+                    ("all".to_string(), RangeFilter::Cutoff(0), None)
+                }
+            } else if range == "7d" {
+                ("7d".to_string(), RangeFilter::Cutoff(now - 7 * 86_400), None)
+            } else if range == "30d" {
+                ("30d".to_string(), RangeFilter::Cutoff(now - 30 * 86_400), None)
+            } else {
+                ("all".to_string(), RangeFilter::Cutoff(0), None)
+            };
 
         let known = self.list_known_tracks_map();
         let mut total_plays: u32 = 0;
@@ -761,30 +815,48 @@ impl Database {
         let mut hour_buckets = [0u32; 24];
         let mut day_set: HashSet<i64> = HashSet::new();
         let mut event_counts_by_key: HashMap<String, u32> = HashMap::new();
+        let mut monthly_plays = vec![0u32; 12];
+        let mut available_months: Vec<String> = Vec::new();
+        let mut top_mp3_skin: Option<String> = None;
+        let mut top_mp3_skin_count: u32 = 0;
+        let mut top_backdrop: Option<String> = None;
+        let mut top_backdrop_count: u32 = 0;
+        let mut top_theme: Option<String> = None;
 
         if let Ok(conn) = self.conn.lock() {
-            if let Ok(mut stmt) = conn.prepare(
+            let (where_sql, bind_param_str, bind_cutoff): (&str, Option<String>, i64) = match &filter {
+                RangeFilter::Cutoff(c) => ("played_at >= ?1", None, *c),
+                RangeFilter::Month(ym) => (
+                    "strftime('%Y-%m', played_at, 'unixepoch', 'localtime') = ?1",
+                    Some(ym.clone()),
+                    0,
+                ),
+                RangeFilter::Year(y) => (
+                    "strftime('%Y', played_at, 'unixepoch', 'localtime') = ?1",
+                    Some(y.clone()),
+                    0,
+                ),
+            };
+
+            let sql = format!(
                 "SELECT track_key, title, artist, album, cover_url, duration_ms,
                         strftime('%Y-%m-%d', played_at, 'unixepoch', 'localtime') AS local_day,
                         CAST(strftime('%H', played_at, 'unixepoch', 'localtime') AS INTEGER) AS local_hour
                  FROM play_events
-                 WHERE played_at >= ?1
-                 ORDER BY played_at DESC",
-            ) {
-                if let Ok(rows) = stmt.query_map(params![cutoff], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, String>(1)?,
-                        row.get::<_, String>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                        row.get::<_, Option<String>>(4)?,
-                        row.get::<_, i64>(5)?,
-                        row.get::<_, Option<String>>(6)?,
-                        row.get::<_, Option<i64>>(7)?,
-                    ))
-                }) {
-                    for row in rows.flatten() {
-                        let (key, title, artist, album, cover, dur_ms, day_opt, hour_opt) = row;
+                 WHERE {where_sql}
+                 ORDER BY played_at DESC"
+            );
+
+            if let Ok(mut stmt) = conn.prepare(&sql) {
+                let mut process_row =
+                    |key: String,
+                     title: String,
+                     artist: String,
+                     album: Option<String>,
+                     cover: Option<String>,
+                     dur_ms: i64,
+                     day_opt: Option<String>,
+                     hour_opt: Option<i64>| {
                         let dur = dur_ms.max(0) as u64;
                         total_plays = total_plays.saturating_add(1);
                         total_ms = total_ms.saturating_add(if dur > 0 { dur } else { 180_000 });
@@ -865,9 +937,130 @@ impl Database {
                         if let Some(day_str) = day_opt.and_then(|s| parse_civil_day(&s)) {
                             day_set.insert(day_str);
                         }
+                    };
+
+                if let Some(ref param_s) = bind_param_str {
+                    if let Ok(rows) = stmt.query_map(params![param_s], |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            row.get::<_, String>(2)?,
+                            row.get::<_, Option<String>>(3)?,
+                            row.get::<_, Option<String>>(4)?,
+                            row.get::<_, i64>(5)?,
+                            row.get::<_, Option<String>>(6)?,
+                            row.get::<_, Option<i64>>(7)?,
+                        ))
+                    }) {
+                        for row in rows.flatten() {
+                            process_row(row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7);
+                        }
+                    }
+                } else if let Ok(rows) = stmt.query_map(params![bind_cutoff], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, i64>(5)?,
+                        row.get::<_, Option<String>>(6)?,
+                        row.get::<_, Option<i64>>(7)?,
+                    ))
+                }) {
+                    for row in rows.flatten() {
+                        process_row(row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7);
                     }
                 }
             }
+
+            let target_year = target_year_override.unwrap_or_else(|| {
+                conn.query_row("SELECT strftime('%Y', 'now', 'localtime')", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap_or_else(|_| "2026".to_string())
+            });
+
+            if let Ok(mut stmt_m) = conn.prepare(
+                "SELECT CAST(strftime('%m', played_at, 'unixepoch', 'localtime') AS INTEGER) AS mo, COUNT(*)
+                 FROM play_events
+                 WHERE strftime('%Y', played_at, 'unixepoch', 'localtime') = ?1
+                 GROUP BY mo",
+            ) {
+                if let Ok(rows) = stmt_m.query_map(params![&target_year], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+                }) {
+                    for (mo, cnt) in rows.flatten() {
+                        if (1..=12).contains(&mo) {
+                            monthly_plays[(mo - 1) as usize] = cnt.max(0) as u32;
+                        }
+                    }
+                }
+            }
+
+            if let Ok(mut stmt_avail) = conn.prepare(
+                "SELECT DISTINCT strftime('%Y-%m', played_at, 'unixepoch', 'localtime') AS ym
+                 FROM play_events
+                 WHERE ym IS NOT NULL
+                 ORDER BY ym DESC
+                 LIMIT 24",
+            ) {
+                if let Ok(rows) = stmt_avail.query_map([], |r| r.get::<_, String>(0)) {
+                    available_months.extend(rows.flatten());
+                }
+            }
+            if let Ok(cur_ym) =
+                conn.query_row("SELECT strftime('%Y-%m', 'now', 'localtime')", [], |r| {
+                    r.get::<_, String>(0)
+                })
+            {
+                if !available_months.contains(&cur_ym) {
+                    available_months.insert(0, cur_ym);
+                }
+            }
+
+            let usage_where = match &filter {
+                RangeFilter::Cutoff(_) => "used_at >= ?2",
+                RangeFilter::Month(_) => "strftime('%Y-%m', used_at, 'unixepoch', 'localtime') = ?2",
+                RangeFilter::Year(_) => "strftime('%Y', used_at, 'unixepoch', 'localtime') = ?2",
+            };
+            let usage_sql = format!(
+                "SELECT value, COUNT(*) AS cnt
+                 FROM spotmel_usage_events
+                 WHERE kind = ?1 AND {usage_where}
+                 GROUP BY value
+                 ORDER BY cnt DESC, MAX(used_at) DESC
+                 LIMIT 1"
+            );
+            let mut query_top_usage = |kind_key: &str| -> (Option<String>, u32) {
+                let Ok(mut st_u) = conn.prepare(&usage_sql) else {
+                    return (None, 0);
+                };
+                let res = if let Some(ref ps) = bind_param_str {
+                    st_u.query_row(params![kind_key, ps], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    })
+                    .optional()
+                } else {
+                    st_u.query_row(params![kind_key, bind_cutoff], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                    })
+                    .optional()
+                };
+                match res {
+                    Ok(Some((v, c))) => (Some(v), c.max(0) as u32),
+                    _ => (None, 0),
+                }
+            };
+
+            let (s_val, s_cnt) = query_top_usage("mp3_skin");
+            top_mp3_skin = s_val;
+            top_mp3_skin_count = s_cnt;
+            let (b_val, b_cnt) = query_top_usage("scene");
+            top_backdrop = b_val;
+            top_backdrop_count = b_cnt;
+            let (t_val, _) = query_top_usage("theme");
+            top_theme = t_val;
         }
 
         // Merge pre-telemetry legacy plays from play_history when viewing All Time
@@ -1028,6 +1221,13 @@ impl Database {
             top_tracks,
             top_artists,
             top_albums,
+            top_mp3_skin,
+            top_mp3_skin_count,
+            top_backdrop,
+            top_backdrop_count,
+            top_theme,
+            monthly_plays,
+            available_months,
         }
     }
 
@@ -1576,6 +1776,26 @@ mod tests {
         assert_eq!(stats_7d.top_artists[0].name, "Soda Stereo");
         assert_eq!(stats_7d.top_albums[0].name, "Canción Animal");
         assert_eq!(stats_7d.active_days, 1);
+        assert_eq!(stats_7d.monthly_plays.len(), 12);
+
+        db.record_usage_event("mp3_skin", "atomic");
+        db.record_usage_event("mp3_skin", "atomic");
+        db.record_usage_event("mp3_skin", "gameboy");
+        db.record_usage_event("scene", "rain");
+        db.record_usage_event("theme", "pink");
+
+        let cur_ym = stats_7d.available_months.first().expect("current month").clone();
+        let cur_year = &cur_ym[0..4];
+        let stats_month = db.compute_profile_stats(&format!("month:{cur_ym}"));
+        assert_eq!(stats_month.total_plays, 2);
+        assert_eq!(stats_month.top_mp3_skin.as_deref(), Some("atomic"));
+        assert_eq!(stats_month.top_mp3_skin_count, 2);
+        assert_eq!(stats_month.top_backdrop.as_deref(), Some("rain"));
+        assert_eq!(stats_month.top_theme.as_deref(), Some("pink"));
+
+        let stats_year = db.compute_profile_stats(&format!("year:{cur_year}"));
+        assert_eq!(stats_year.total_plays, 2);
+        assert_eq!(stats_year.monthly_plays.iter().sum::<u32>(), 2);
 
         let _ = std::fs::remove_dir_all(&base);
     }

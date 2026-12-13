@@ -235,7 +235,7 @@ export interface SpotifyUserProfile {
   imageUrl: string | null;
 }
 
-export type StatsRange = "7d" | "30d" | "all";
+export type StatsRange = string;
 
 export interface RankedTrackStat {
   track: Track;
@@ -270,6 +270,13 @@ export interface ProfileStats {
   topTracks: RankedTrackStat[];
   topArtists: RankedArtistStat[];
   topAlbums: RankedAlbumStat[];
+  topMp3Skin: string | null;
+  topMp3SkinCount: number;
+  topBackdrop: string | null;
+  topBackdropCount: number;
+  topTheme: string | null;
+  monthlyPlays: number[];
+  availableMonths: string[];
 }
 
 export interface EnvDiagnostics {

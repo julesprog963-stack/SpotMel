@@ -107,6 +107,7 @@ pub fn run() {
             commands::update_settings,
             commands::update_local_profile,
             commands::get_profile_stats,
+            commands::record_usage_event,
             commands::start_spotify_login,
             commands::complete_spotify_cookie,
             commands::complete_spotify_callback,

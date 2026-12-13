@@ -374,4 +374,11 @@ pub struct ProfileStats {
     pub top_tracks: Vec<RankedTrackStat>,
     pub top_artists: Vec<RankedArtistStat>,
     pub top_albums: Vec<RankedAlbumStat>,
+    pub top_mp3_skin: Option<String>,
+    pub top_mp3_skin_count: u32,
+    pub top_backdrop: Option<String>,
+    pub top_backdrop_count: u32,
+    pub top_theme: Option<String>,
+    pub monthly_plays: Vec<u32>,
+    pub available_months: Vec<String>,
 }

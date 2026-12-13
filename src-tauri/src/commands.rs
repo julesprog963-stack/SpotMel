@@ -78,6 +78,11 @@ pub fn get_profile_stats(svc: State<'_, AppServices>, range: String) -> ProfileS
 }
 
 #[tauri::command]
+pub fn record_usage_event(svc: State<'_, AppServices>, kind: String, value: String) {
+    svc.db.record_usage_event(&kind, &value);
+}
+
+#[tauri::command]
 pub async fn update_settings(
     svc: State<'_, AppServices>,
     metadata_provider: Option<MetadataProviderId>,

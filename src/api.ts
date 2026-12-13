@@ -42,6 +42,8 @@ export const api = {
     }),
   getProfileStats: (range: StatsRange) =>
     invoke<ProfileStats>("get_profile_stats", { range }),
+  recordUsageEvent: (kind: "mp3_skin" | "scene" | "theme", value: string) =>
+    invoke<void>("record_usage_event", { kind, value }),
 
   startSpotifyLogin: () => invoke<SpotifyUserProfile | null>("start_spotify_login"),
   completeSpotifyCookie: (spDc: string) =>
