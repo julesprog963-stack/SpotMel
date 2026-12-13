@@ -26,14 +26,16 @@ import folkTrajineraImg from "../../assets/scenes/folk_trajinera.webp";
 import folkHaciendaImg from "../../assets/scenes/folk_hacienda.webp";
 import folkFeriaImg from "../../assets/scenes/folk_feria.webp";
 
-import type {
-  PixelSceneId,
-  PixelSceneThemeId,
+import {
+  useSpotMelStore,
+  type PixelSceneId,
+  type PixelSceneThemeId,
 } from "../../store/useSpotMelStore";
 
-export type ConcretePixelScene = Exclude<PixelSceneId, "auto">;
+export type BuiltInPixelScene = Exclude<PixelSceneId, "auto" | `custom:${string}`>;
+export type ConcretePixelScene = BuiltInPixelScene;
 
-export const PIXEL_SCENE_ASSETS: Record<ConcretePixelScene, string> = {
+export const PIXEL_SCENE_ASSETS: Record<BuiltInPixelScene, string> = {
   lake: lakeImg,
   rain: rainImg,
   mountains: mountainsImg,
@@ -60,7 +62,7 @@ export const PIXEL_SCENE_ASSETS: Record<ConcretePixelScene, string> = {
   folk_feria: folkFeriaImg,
 };
 
-const THEME_POOLS: Record<PixelSceneThemeId, ConcretePixelScene[]> = {
+const THEME_POOLS: Record<Exclude<PixelSceneThemeId, "custom">, BuiltInPixelScene[]> = {
   nocturno: ["lake", "rain", "station", "lighthouse", "mountains", "rooftop"],
   antros: ["club_laser", "club_dj", "club_bar", "club_rooftop", "club_arcade", "club_alley"],
   playero: ["beach_sunset", "beach_biolum", "beach_pier", "beach_bonfire", "beach_palapa", "beach_boardwalk"],
@@ -83,11 +85,12 @@ export function resolveSceneForPage(
   selected: PixelSceneId,
   page?: string,
   theme: PixelSceneThemeId = "nocturno",
-): ConcretePixelScene {
-  if (selected !== "auto" && selected in PIXEL_SCENE_ASSETS) {
-    return selected;
+): BuiltInPixelScene {
+  if (selected !== "auto" && !selected.startsWith("custom:") && selected in PIXEL_SCENE_ASSETS) {
+    return selected as BuiltInPixelScene;
   }
-  const pool = THEME_POOLS[theme] ?? THEME_POOLS.nocturno;
+  const builtInTheme = theme === "custom" ? "nocturno" : theme;
+  const pool = THEME_POOLS[builtInTheme] ?? THEME_POOLS.nocturno;
   const idx = PAGE_SLOTS[page ?? "home"] ?? 0;
   return pool[idx % pool.length];
 }
@@ -97,6 +100,7 @@ interface PixelArtBackdropProps {
   theme?: PixelSceneThemeId;
   pageContext?: string;
   opacity?: number;
+  customSrc?: string;
   className?: string;
   preview?: boolean;
 }
@@ -106,11 +110,39 @@ export function PixelArtBackdrop({
   theme = "nocturno",
   pageContext,
   opacity = 55,
+  customSrc,
   className = "",
   preview = false,
 }: PixelArtBackdropProps) {
-  const activeScene = resolveSceneForPage(scene, pageContext, theme);
-  const src = PIXEL_SCENE_ASSETS[activeScene];
+  const customBackgrounds = useSpotMelStore((s) => s.customBackgrounds);
+
+  let resolvedCustomUrl = customSrc;
+  let activeKey: string = "";
+
+  if (!resolvedCustomUrl && scene.startsWith("custom:")) {
+    const targetId = scene.slice("custom:".length);
+    const match = customBackgrounds.find((b) => b.id === targetId);
+    if (match) {
+      resolvedCustomUrl = match.url;
+      activeKey = `custom:${match.id}`;
+    }
+  } else if (!resolvedCustomUrl && scene === "auto" && theme === "custom" && customBackgrounds.length > 0) {
+    const idx = PAGE_SLOTS[pageContext ?? "home"] ?? 0;
+    const match = customBackgrounds[idx % customBackgrounds.length];
+    if (match) {
+      resolvedCustomUrl = match.url;
+      activeKey = `custom:${match.id}`;
+    }
+  }
+
+  const fallbackBuiltIn = resolveSceneForPage(scene, pageContext, theme);
+  const isCustom = Boolean(resolvedCustomUrl);
+  const src = resolvedCustomUrl ?? PIXEL_SCENE_ASSETS[fallbackBuiltIn];
+  if (!activeKey) {
+    activeKey = isCustom ? `custom-preview-${src}` : fallbackBuiltIn;
+  }
+  const activeScene = isCustom ? "custom" : fallbackBuiltIn;
+
   const pct = Math.max(0, Math.min(100, opacity)) / 100;
   // Scale image visibility from invisible (0%) to crystal-clear bright (100%)
   const imgOpacity = preview ? Math.max(0.45, pct) : pct;
@@ -122,20 +154,22 @@ export function PixelArtBackdrop({
     <div
       className={`pixel-backdrop ${className}`}
       data-scene={activeScene}
+      data-custom={isCustom ? "true" : undefined}
       data-preview={preview}
       aria-hidden="true"
     >
       <img
-        key={activeScene}
+        key={activeKey}
         src={src}
         alt=""
         className="pixel-backdrop-img"
         style={{ opacity: imgOpacity }}
       />
-      {!preview && (activeScene === "rain" || activeScene === "club_alley") && (
+      {!preview && !isCustom && (activeScene === "rain" || activeScene === "club_alley") && (
         <div className="pixel-ambient-rain" />
       )}
       {!preview &&
+        !isCustom &&
         (activeScene === "lake" ||
           activeScene === "mountains" ||
           activeScene === "lighthouse" ||

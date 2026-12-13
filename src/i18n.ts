@@ -289,6 +289,17 @@ const ES_DICT = {
   "scene.opacityHigh": "Mucho",
   "scene.opacityAria": "Visibilidad del fondo de atmósfera",
   "scene.toast": "Atmósfera ({group}): {label}",
+  "scene.customTab": "Mis fondos",
+  "scene.customHeading": "Fondos personalizados",
+  "scene.customAutoHint": "Alterna tus propios fondos entre pantallas",
+  "scene.uploadTitle": "Subir fondo personalizado",
+  "scene.uploadDesc": "Elige fotos o GIFs desde tu dispositivo",
+  "scene.uploading": "Optimizando imagen...",
+  "scene.uploadEmpty": "Tus fondos se guardan localmente en tu dispositivo y funcionan sin conexión.",
+  "scene.uploadSuccess": "Fondo personalizado añadido ({count})",
+  "scene.uploadError": "No se pudo cargar la imagen. Usa JPG, PNG, WebP o GIF.",
+  "scene.deleteAria": "Eliminar fondo {name}",
+  "scene.deletedToast": "Fondo eliminado",
 
   // Right Panel & Jam
   "rp.aria": "Panel lateral de reproducción",
@@ -735,6 +746,17 @@ const EN_DICT: Record<I18nKey, string> = {
   "scene.opacityHigh": "Vivid",
   "scene.opacityAria": "Atmosphere background visibility",
   "scene.toast": "Atmosphere ({group}): {label}",
+  "scene.customTab": "My backgrounds",
+  "scene.customHeading": "Custom backgrounds",
+  "scene.customAutoHint": "Rotates your uploaded wallpapers across views",
+  "scene.uploadTitle": "Upload custom background",
+  "scene.uploadDesc": "Pick photos or GIFs from your device",
+  "scene.uploading": "Optimizing image...",
+  "scene.uploadEmpty": "Your custom wallpapers stay saved locally on your device and work offline.",
+  "scene.uploadSuccess": "Custom background added ({count})",
+  "scene.uploadError": "Could not load image. Try JPG, PNG, WebP or GIF.",
+  "scene.deleteAria": "Delete background {name}",
+  "scene.deletedToast": "Background removed",
 
   "rp.aria": "Playback side panel",
   "rp.tabQueue": "Queue",
@@ -1033,7 +1055,7 @@ export function getMp3SkinCopy(lang: ResolvedLanguage): Record<
 }
 
 export function getSceneGroups(lang: ResolvedLanguage): {
-  id: PixelSceneThemeId;
+  id: Exclude<PixelSceneThemeId, "custom">;
   label: string;
   heading: string;
   autoHint: string;

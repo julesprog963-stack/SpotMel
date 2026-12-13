@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -14,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 import { api, friendlyError, trackKey } from "./api";
-import spotmelLogo from "./assets/spotmel-logo.png";
 import { PixelArtBackdrop } from "./components/hardware/PixelArtBackdrop";
 import { SceneDrawer } from "./components/hardware/SceneDrawer";
 import { SkinDrawer } from "./components/hardware/SkinDrawer";
@@ -22,6 +21,7 @@ import { Modals } from "./components/Modals";
 import { PlayerBar } from "./components/PlayerBar";
 import { RightPanel } from "./components/RightPanel";
 import { Sidebar } from "./components/Sidebar";
+import { SplashScreen } from "./components/SplashScreen";
 import { TopBar } from "./components/TopBar";
 import { UpdateModal } from "./components/UpdateModal";
 import { MainView } from "./components/Views";
@@ -112,6 +112,8 @@ export default function App() {
   );
 
   const currentView = history[historyIndex];
+  const [splashDone, setSplashDone] = useState(false);
+  const handleSplashFinish = useCallback(() => setSplashDone(true), []);
 
   useEffect(() => {
     if (typeof document !== "undefined" && typeof navigator !== "undefined") {
@@ -329,20 +331,20 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [setPlayerState]);
 
-  if (!initialized) {
-    return (
-      <div className="splash-screen">
-        <img src={spotmelLogo} alt="SpotMel" className="splash-logo" />
-        <div className="spinner-xs lg" />
-        <p>{t("app.starting")}</p>
-      </div>
-    );
-  }
-
   const userInitial = (settings?.spotifyUserName || "S").slice(0, 1).toUpperCase();
 
   return (
-    <div className="app-shell" data-right-open={Boolean(rightPanel)}>
+    <>
+      {!splashDone && (
+        <SplashScreen
+          key="spotmel-splash"
+          initialized={initialized}
+          startingLabel={t("app.starting")}
+          onFinish={handleSplashFinish}
+        />
+      )}
+      {initialized && (
+        <div className="app-shell" data-right-open={Boolean(rightPanel)}>
       <PixelArtBackdrop
         scene={pixelScene}
         theme={sceneTheme}
@@ -631,13 +633,15 @@ export default function App() {
       <SceneDrawer />
       <SkinDrawer />
       <Modals />
-      <UpdateModal />
+      <UpdateModal suspended={!splashDone} />
 
       {toast && (
         <div className="toast-banner" role="status" aria-live="polite">
           {toast}
         </div>
       )}
-    </div>
+        </div>
+      )}
+    </>
   );
 }

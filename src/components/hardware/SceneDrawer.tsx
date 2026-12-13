@@ -1,5 +1,12 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { Check, Shuffle, X } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+  type DragEvent,
+} from "react";
+import { Check, ImagePlus, Shuffle, Trash2, X } from "lucide-react";
 import { getSceneGroups } from "../../i18n";
 import {
   useSpotMelStore,
@@ -22,10 +29,16 @@ export function SceneDrawer() {
     setSceneTheme,
     sceneOpacity,
     setSceneOpacity,
+    customBackgrounds,
+    uploadCustomBackgrounds,
+    removeCustomBackground,
     showToast,
   } = useSpotMelStore();
 
   const [activeTab, setActiveTab] = useState<PixelSceneThemeId>(sceneTheme);
+  const [uploading, setUploading] = useState(false);
+  const [draggingOver, setDraggingOver] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (sceneDrawerOpen) {
@@ -35,13 +48,43 @@ export function SceneDrawer() {
 
   if (!sceneDrawerOpen) return null;
 
+  const isCustomTab = activeTab === "custom";
   const group = sceneGroups.find((g) => g.id === activeTab) ?? sceneGroups[0];
+  const heading = isCustomTab ? t("scene.customHeading") : group.heading;
 
   const pickScene = (id: PixelSceneId, label: string, themeId: PixelSceneThemeId) => {
     triggerHaptic(10);
     setSceneTheme(themeId);
     setPixelScene(id);
-    showToast(t("scene.toast", { group: group.label, label }));
+    const groupLabel = themeId === "custom" ? t("scene.customTab") : group.label;
+    showToast(t("scene.toast", { group: groupLabel, label }));
+  };
+
+  const processFiles = async (files: FileList | File[] | null) => {
+    if (!files || files.length === 0 || uploading) return;
+    setUploading(true);
+    try {
+      const count = await uploadCustomBackgrounds(files);
+      triggerHaptic(12);
+      setActiveTab("custom");
+      showToast(t("scene.uploadSuccess", { count }));
+    } catch {
+      showToast(t("scene.uploadError"));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    void processFiles(files);
+    e.currentTarget.value = "";
+  };
+
+  const handleDrop = (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    setDraggingOver(false);
+    void processFiles(e.dataTransfer.files);
   };
 
   return (
@@ -59,7 +102,7 @@ export function SceneDrawer() {
         <div className="scene-drawer-head">
           <div>
             <span className="hw-engraved-label">{t("scene.eyebrow")}</span>
-            <h3>{group.heading}</h3>
+            <h3>{heading}</h3>
           </div>
           <button
             type="button"
@@ -90,58 +133,185 @@ export function SceneDrawer() {
               {g.label}
             </button>
           ))}
-        </div>
-
-        <button
-          type="button"
-          className="scene-auto-row"
-          data-active={pixelScene === "auto" && sceneTheme === activeTab}
-          onClick={() => pickScene("auto", t("scene.variedTitle"), activeTab)}
-        >
-          <span className="scene-auto-icon">
-            <Shuffle size={16} />
-          </span>
-          <div className="scene-auto-copy">
-            <strong>{t("scene.variedTitle")}</strong>
-            <span>{group.autoHint}</span>
-          </div>
-          {pixelScene === "auto" && sceneTheme === activeTab && (
-            <span className="scene-card-check inline" aria-hidden="true">
-              <Check size={13} />
+          <button
+            key="custom"
+            type="button"
+            role="tab"
+            aria-selected={isCustomTab}
+            className="scene-theme-tab scene-theme-tab-wide"
+            onClick={() => {
+              triggerHaptic(6);
+              setActiveTab("custom");
+              if (pixelScene === "auto" && customBackgrounds.length > 0) {
+                setSceneTheme("custom");
+              }
+            }}
+          >
+            <ImagePlus size={14} />
+            <span>
+              {t("scene.customTab")}
+              {customBackgrounds.length > 0 ? ` (${customBackgrounds.length})` : ""}
             </span>
-          )}
-        </button>
-
-        <div className="scene-grid">
-          {group.scenes.map((sc) => {
-            const active = pixelScene === sc.id;
-            return (
-              <button
-                key={sc.id}
-                type="button"
-                className="scene-card"
-                data-active={active}
-                onClick={() => pickScene(sc.id, sc.title, activeTab)}
-              >
-                <div className="scene-card-preview">
-                  <PixelArtBackdrop
-                    scene={sc.id}
-                    theme={activeTab}
-                    opacity={sceneOpacity}
-                    preview
-                  />
-                  {active && (
-                    <span className="scene-card-check" aria-hidden="true">
-                      <Check size={13} />
-                    </span>
-                  )}
-                </div>
-                <strong>{sc.title}</strong>
-                <span>{sc.subtitle}</span>
-              </button>
-            );
-          })}
+          </button>
         </div>
+
+        {isCustomTab ? (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={handleFileChange}
+            />
+            <button
+              type="button"
+              className="scene-upload-dropzone"
+              data-dragging={draggingOver}
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDraggingOver(true);
+              }}
+              onDragLeave={() => setDraggingOver(false)}
+              onDrop={handleDrop}
+            >
+              <span className="scene-auto-icon">
+                <ImagePlus size={18} />
+              </span>
+              <div className="scene-auto-copy">
+                <strong>{uploading ? t("scene.uploading") : t("scene.uploadTitle")}</strong>
+                <span>{t("scene.uploadDesc")}</span>
+              </div>
+            </button>
+
+            {customBackgrounds.length > 1 && (
+              <button
+                type="button"
+                className="scene-auto-row"
+                data-active={pixelScene === "auto" && sceneTheme === "custom"}
+                onClick={() => pickScene("auto", t("scene.variedTitle"), "custom")}
+              >
+                <span className="scene-auto-icon">
+                  <Shuffle size={16} />
+                </span>
+                <div className="scene-auto-copy">
+                  <strong>{t("scene.variedTitle")}</strong>
+                  <span>{t("scene.customAutoHint")}</span>
+                </div>
+                {pixelScene === "auto" && sceneTheme === "custom" && (
+                  <span className="scene-card-check inline" aria-hidden="true">
+                    <Check size={13} />
+                  </span>
+                )}
+              </button>
+            )}
+
+            {customBackgrounds.length > 0 ? (
+              <div className="scene-grid">
+                {customBackgrounds.map((bg) => {
+                  const idKey: PixelSceneId = `custom:${bg.id}`;
+                  const active = pixelScene === idKey;
+                  return (
+                    <div key={bg.id} className="scene-card-wrap" data-active={active}>
+                      <button
+                        type="button"
+                        className="scene-card-main"
+                        onClick={() => pickScene(idKey, bg.name, "custom")}
+                      >
+                        <div className="scene-card-preview">
+                          <PixelArtBackdrop
+                            scene={idKey}
+                            theme="custom"
+                            customSrc={bg.url}
+                            opacity={sceneOpacity}
+                            preview
+                          />
+                          {active && (
+                            <span className="scene-card-check" aria-hidden="true">
+                              <Check size={13} />
+                            </span>
+                          )}
+                        </div>
+                        <strong>{bg.name}</strong>
+                      </button>
+                      <button
+                        type="button"
+                        className="scene-card-delete"
+                        aria-label={t("scene.deleteAria", { name: bg.name })}
+                        onClick={() => {
+                          triggerHaptic(8);
+                          void removeCustomBackground(bg.id).then(() => {
+                            showToast(t("scene.deletedToast"));
+                          });
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="scene-custom-empty">{t("scene.uploadEmpty")}</p>
+            )}
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="scene-auto-row"
+              data-active={pixelScene === "auto" && sceneTheme === activeTab}
+              onClick={() => pickScene("auto", t("scene.variedTitle"), activeTab)}
+            >
+              <span className="scene-auto-icon">
+                <Shuffle size={16} />
+              </span>
+              <div className="scene-auto-copy">
+                <strong>{t("scene.variedTitle")}</strong>
+                <span>{group.autoHint}</span>
+              </div>
+              {pixelScene === "auto" && sceneTheme === activeTab && (
+                <span className="scene-card-check inline" aria-hidden="true">
+                  <Check size={13} />
+                </span>
+              )}
+            </button>
+
+            <div className="scene-grid">
+              {group.scenes.map((sc) => {
+                const active = pixelScene === sc.id;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    className="scene-card"
+                    data-active={active}
+                    onClick={() => pickScene(sc.id, sc.title, activeTab)}
+                  >
+                    <div className="scene-card-preview">
+                      <PixelArtBackdrop
+                        scene={sc.id}
+                        theme={activeTab}
+                        opacity={sceneOpacity}
+                        preview
+                      />
+                      {active && (
+                        <span className="scene-card-check" aria-hidden="true">
+                          <Check size={13} />
+                        </span>
+                      )}
+                    </div>
+                    <strong>{sc.title}</strong>
+                    <span>{sc.subtitle}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
 
         <div className="scene-intensity-bar scene-opacity-control">
           <div className="scene-opacity-head">

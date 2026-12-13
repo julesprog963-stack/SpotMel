@@ -2,6 +2,7 @@
   "name": "spotmel",
   "private": true,
   "version": "1.0.10",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

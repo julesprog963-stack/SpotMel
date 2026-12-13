@@ -28,6 +28,13 @@ import type {
   Track,
   UpdateInfo,
 } from "../types";
+import {
+  deleteCustomBackgroundRecord,
+  loadCustomBackgrounds,
+  revokeCustomBackgroundUrl,
+  saveCustomBackgroundFiles,
+  type CustomBackgroundItem,
+} from "../utils/customBackgrounds";
 
 export type RouteView =
   | { page: "home" }
@@ -44,9 +51,10 @@ export type RouteView =
 
 export type RightPanelTab = "queue" | "nowPlaying" | "jam" | null;
 export type LibraryFilter = "all" | "playlists" | "offline" | "local";
-export type PixelSceneThemeId = "nocturno" | "antros" | "playero" | "folkloriko";
+export type PixelSceneThemeId = "nocturno" | "antros" | "playero" | "folkloriko" | "custom";
 export type PixelSceneId =
   | "auto"
+  | `custom:${string}`
   | "lake"
   | "rain"
   | "mountains"
@@ -101,6 +109,7 @@ interface SpotMelStore {
   pixelScene: PixelSceneId;
   sceneTheme: PixelSceneThemeId;
   sceneOpacity: number;
+  customBackgrounds: CustomBackgroundItem[];
   playerMode: PlayerMode;
   mp3Skin: Mp3SkinId;
   themeStyle: ThemeStyle;
@@ -167,6 +176,8 @@ interface SpotMelStore {
   setPixelScene: (scene: PixelSceneId) => void;
   setSceneTheme: (theme: PixelSceneThemeId) => void;
   setSceneOpacity: (opacity: number) => void;
+  uploadCustomBackgrounds: (files: FileList | File[]) => Promise<number>;
+  removeCustomBackground: (id: string) => Promise<void>;
   setPlayerMode: (mode: PlayerMode) => void;
   setMp3Skin: (skin: Mp3SkinId) => void;
   setThemeStyle: (style: ThemeStyle) => Promise<void>;
@@ -203,7 +214,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.9";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.10";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -325,11 +336,17 @@ const VALID_SCENE_THEMES: PixelSceneThemeId[] = [
   "antros",
   "playero",
   "folkloriko",
+  "custom",
 ];
 
+function isValidPixelScene(raw: string | null): raw is PixelSceneId {
+  if (!raw) return false;
+  return VALID_SCENE_IDS.includes(raw as PixelSceneId) || raw.startsWith("custom:");
+}
+
 const savedScene = typeof window !== "undefined" ? localStorage.getItem("spotmel-pixel-scene") : null;
-const initialScene: PixelSceneId = VALID_SCENE_IDS.includes(savedScene as PixelSceneId)
-  ? (savedScene as PixelSceneId)
+const initialScene: PixelSceneId = isValidPixelScene(savedScene)
+  ? savedScene
   : "auto";
 
 const savedSceneTheme = typeof window !== "undefined" ? localStorage.getItem("spotmel-scene-theme") : null;
@@ -380,6 +397,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   pixelScene: initialScene,
   sceneTheme: initialSceneTheme,
   sceneOpacity: initialSceneOpacity,
+  customBackgrounds: [],
   playerMode: initialPlayerMode,
   mp3Skin: initialSkin,
   themeStyle: initialTheme,
@@ -432,14 +450,24 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         3500,
         null,
       );
+      const customBgPromise = withTimeout<CustomBackgroundItem[]>(
+        loadCustomBackgrounds().catch(() => []),
+        1500,
+        [],
+      );
 
-      const [settings, player] = await Promise.all([settingsPromise, playerPromise]);
+      const [settings, player, customBackgrounds] = await Promise.all([
+        settingsPromise,
+        playerPromise,
+        customBgPromise,
+      ]);
       const syncedStyle: ThemeStyle = parseTheme(settings?.themeStyle ?? initialTheme);
       applyThemeDom(syncedStyle);
       const cachedUpdate = settings && !settings.offlineMode ? readCachedPendingUpdate() : null;
 
       set({
         initialized: true,
+        customBackgrounds,
         ...(settings ? { settings } : {}),
         ...(player ? { player } : {}),
         themeStyle: syncedStyle,
@@ -639,6 +667,64 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       // ignore
     }
     set({ sceneOpacity });
+  },
+  uploadCustomBackgrounds: async (files) => {
+    const added = await saveCustomBackgroundFiles(files);
+    const nextList = [...added, ...get().customBackgrounds];
+    const nextScene: PixelSceneId = `custom:${added[0].id}`;
+    try {
+      localStorage.setItem("spotmel-scene-theme", "custom");
+      localStorage.setItem("spotmel-pixel-scene", nextScene);
+    } catch {
+      // ignore
+    }
+    set({
+      customBackgrounds: nextList,
+      sceneTheme: "custom",
+      pixelScene: nextScene,
+    });
+    return added.length;
+  },
+  removeCustomBackground: async (id) => {
+    await deleteCustomBackgroundRecord(id);
+    const current = get().customBackgrounds;
+    const removed = current.find((item) => item.id === id);
+    if (removed) {
+      revokeCustomBackgroundUrl(removed.url);
+    }
+    const remaining = current.filter((item) => item.id !== id);
+    const wasSelected = get().pixelScene === `custom:${id}`;
+    const wasEmptyAuto =
+      get().pixelScene === "auto" && get().sceneTheme === "custom" && remaining.length === 0;
+
+    if (wasSelected) {
+      const fallbackScene: PixelSceneId = remaining.length > 0 ? `custom:${remaining[0].id}` : "auto";
+      const fallbackTheme: PixelSceneThemeId = remaining.length > 0 ? "custom" : "nocturno";
+      try {
+        localStorage.setItem("spotmel-pixel-scene", fallbackScene);
+        localStorage.setItem("spotmel-scene-theme", fallbackTheme);
+      } catch {
+        // ignore
+      }
+      set({
+        customBackgrounds: remaining,
+        pixelScene: fallbackScene,
+        sceneTheme: fallbackTheme,
+      });
+      return;
+    }
+
+    if (wasEmptyAuto) {
+      try {
+        localStorage.setItem("spotmel-scene-theme", "nocturno");
+      } catch {
+        // ignore
+      }
+      set({ customBackgrounds: remaining, sceneTheme: "nocturno" });
+      return;
+    }
+
+    set({ customBackgrounds: remaining });
   },
   setPlayerMode: (playerMode) => {
     try {

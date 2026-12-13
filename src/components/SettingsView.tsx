@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { api, EQ_PRESETS } from "../api";
 import { getMp3SkinCopy, getThemePalettes, translate } from "../i18n";
-import { useSpotMelStore, useT } from "../store/useSpotMelStore";
+import { APP_VERSION, useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { AppSettings, ShuffleMode, ThemeStyle } from "../types";
 import { MP3_SKINS } from "./hardware/SkinDrawer";
 import { SKIN_ARTWORK } from "./hardware/skinAssets";
@@ -609,7 +609,7 @@ export function SettingsView() {
           </div>
           <div>
             <span className="muted-label">{t("set.version")}</span>
-            <strong>v{updateInfo?.currentVersion ?? "1.0.9"}</strong>
+            <strong>v{updateInfo?.currentVersion ?? APP_VERSION}</strong>
           </div>
         </div>
 

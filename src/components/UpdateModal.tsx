@@ -3,7 +3,7 @@ import { Download, ExternalLink, Sparkles, X } from "lucide-react";
 import { api, formatBytes } from "../api";
 import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 
-export function UpdateModal() {
+export function UpdateModal({ suspended = false }: { suspended?: boolean }) {
   const { t } = useT();
   const { updateInfo, updateModalOpen, closeUpdateModal, showToast } =
     useSpotMelStore();
@@ -13,21 +13,21 @@ export function UpdateModal() {
   useEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
-    if (updateModalOpen && updateInfo && !dlg.open) {
+    if (!suspended && updateModalOpen && updateInfo && !dlg.open) {
       openedAtRef.current = performance.now();
       try {
         dlg.showModal();
       } catch {
         dlg.setAttribute("open", "");
       }
-    } else if (!updateModalOpen && dlg.open) {
+    } else if ((suspended || !updateModalOpen) && dlg.open) {
       try {
         dlg.close();
       } catch {
         dlg.removeAttribute("open");
       }
     }
-  }, [updateModalOpen, updateInfo]);
+  }, [suspended, updateModalOpen, updateInfo]);
 
   if (!updateInfo) return null;
 
