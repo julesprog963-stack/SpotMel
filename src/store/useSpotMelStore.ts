@@ -51,6 +51,7 @@ export type RouteView =
   | { page: "lyrics" }
   | { page: "downloads" }
   | { page: "localFiles" }
+  | { page: "profile" }
   | { page: "settings" };
 
 export type RightPanelTab = "queue" | "nowPlaying" | "jam" | null;
@@ -227,7 +228,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.11";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.12";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([

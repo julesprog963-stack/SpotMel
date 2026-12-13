@@ -183,6 +183,9 @@ export interface AppSettings {
   spotifyLoggedIn: boolean;
   spotifyUserName: string | null;
   spotifyUserImage: string | null;
+  localUserName: string | null;
+  localUserBio: string | null;
+  localUserAvatar: string | null;
   audioQuality: string;
   downloadDir: string;
   localMusicDirs: string[];
@@ -230,6 +233,43 @@ export interface SpotifyUserProfile {
   id: string;
   displayName: string;
   imageUrl: string | null;
+}
+
+export type StatsRange = "7d" | "30d" | "all";
+
+export interface RankedTrackStat {
+  track: Track;
+  playCount: number;
+}
+
+export interface RankedArtistStat {
+  name: string;
+  playCount: number;
+  coverUrl: string | null;
+}
+
+export interface RankedAlbumStat {
+  name: string;
+  artist: string;
+  coverUrl: string | null;
+  playCount: number;
+}
+
+export interface ProfileStats {
+  range: StatsRange;
+  totalPlays: number;
+  totalMinutes: number;
+  uniqueTracks: number;
+  uniqueArtists: number;
+  likedCount: number;
+  downloadedCount: number;
+  peakHour: number;
+  activeDays: number;
+  streakDays: number;
+  vibeCode: "night_owl" | "early_bird" | "nonstop" | "explorer" | "chill" | string;
+  topTracks: RankedTrackStat[];
+  topArtists: RankedArtistStat[];
+  topAlbums: RankedAlbumStat[];
 }
 
 export interface EnvDiagnostics {

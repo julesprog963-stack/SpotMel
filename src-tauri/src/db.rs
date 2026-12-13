@@ -1,10 +1,11 @@
 use crate::crypto::{is_sensitive_key, SecretStore};
 use crate::models::{
-    AppSettings, AudioMatchCandidate, DownloadEntry, MetadataProviderId, PlaylistDetail,
-    PlaylistSummary, ShuffleMode, Track, LyricsData,
+    AlbumRef, AppSettings, ArtistRef, AudioMatchCandidate, DownloadEntry, LyricsData,
+    MetadataProviderId, PlaylistDetail, PlaylistSummary, ProfileStats, RankedAlbumStat,
+    RankedArtistStat, RankedTrackStat, ShuffleMode, Track,
 };
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -111,6 +112,18 @@ impl Database {
                 track_json TEXT NOT NULL,
                 modified_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS play_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                track_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT,
+                cover_url TEXT,
+                duration_ms INTEGER NOT NULL,
+                played_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_play_events_played_at ON play_events(played_at);
             ",
         )
         .map_err(|e| e.to_string())?;
@@ -204,6 +217,15 @@ impl Database {
         let spotify_user_image = self
             .get_setting("spotify_user_image")
             .filter(|s| !s.trim().is_empty());
+        let local_user_name = self
+            .get_setting("local_user_name")
+            .filter(|s| !s.trim().is_empty());
+        let local_user_bio = self
+            .get_setting("local_user_bio")
+            .filter(|s| !s.trim().is_empty());
+        let local_user_avatar = self
+            .get_setting("local_user_avatar")
+            .filter(|s| !s.trim().is_empty());
         let audio_quality = self
             .get_setting("audio_quality")
             .unwrap_or_else(|| "high".to_string());
@@ -277,6 +299,9 @@ impl Database {
             spotify_logged_in,
             spotify_user_name,
             spotify_user_image,
+            local_user_name,
+            local_user_bio,
+            local_user_avatar,
             audio_quality,
             download_dir,
             local_music_dirs,
@@ -688,6 +713,324 @@ impl Database {
         }
     }
 
+    pub fn record_play_event(&self, track: &Track) {
+        let key = track.key();
+        let artist = track.primary_artist().to_string();
+        let album = track.album.as_ref().map(|a| a.name.clone());
+        let cover = track
+            .cover_url
+            .clone()
+            .or_else(|| track.album.as_ref().and_then(|a| a.cover_url.clone()));
+        if let Ok(conn) = self.conn.lock() {
+            let _ = conn.execute(
+                "INSERT INTO play_events (track_key, title, artist, album, cover_url, duration_ms, played_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    key,
+                    track.title,
+                    artist,
+                    album,
+                    cover,
+                    track.duration_ms.min(i64::MAX as u64) as i64,
+                    unix_now()
+                ],
+            );
+        }
+    }
+
+    pub fn compute_profile_stats(&self, range: &str) -> ProfileStats {
+        let normalized_range = match range {
+            "7d" => "7d",
+            "30d" => "30d",
+            _ => "all",
+        };
+        let now = unix_now();
+        let cutoff = match normalized_range {
+            "7d" => now - 7 * 86_400,
+            "30d" => now - 30 * 86_400,
+            _ => 0,
+        };
+
+        let known = self.list_known_tracks_map();
+        let mut total_plays: u32 = 0;
+        let mut total_ms: u64 = 0;
+        let mut track_counts: HashMap<String, u32> = HashMap::new();
+        let mut track_meta: HashMap<String, Track> = HashMap::new();
+        let mut artist_counts: HashMap<String, (u32, Option<String>)> = HashMap::new();
+        let mut album_counts: HashMap<(String, String), (u32, Option<String>)> = HashMap::new();
+        let mut hour_buckets = [0u32; 24];
+        let mut day_set: HashSet<i64> = HashSet::new();
+        let mut event_counts_by_key: HashMap<String, u32> = HashMap::new();
+
+        if let Ok(conn) = self.conn.lock() {
+            if let Ok(mut stmt) = conn.prepare(
+                "SELECT track_key, title, artist, album, cover_url, duration_ms,
+                        strftime('%Y-%m-%d', played_at, 'unixepoch', 'localtime') AS local_day,
+                        CAST(strftime('%H', played_at, 'unixepoch', 'localtime') AS INTEGER) AS local_hour
+                 FROM play_events
+                 WHERE played_at >= ?1
+                 ORDER BY played_at DESC",
+            ) {
+                if let Ok(rows) = stmt.query_map(params![cutoff], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
+                        row.get::<_, i64>(5)?,
+                        row.get::<_, Option<String>>(6)?,
+                        row.get::<_, Option<i64>>(7)?,
+                    ))
+                }) {
+                    for row in rows.flatten() {
+                        let (key, title, artist, album, cover, dur_ms, day_opt, hour_opt) = row;
+                        let dur = dur_ms.max(0) as u64;
+                        total_plays = total_plays.saturating_add(1);
+                        total_ms = total_ms.saturating_add(if dur > 0 { dur } else { 180_000 });
+                        *event_counts_by_key.entry(key.clone()).or_insert(0) += 1;
+                        *track_counts.entry(key.clone()).or_insert(0) += 1;
+
+                        let resolved_track = track_meta
+                            .entry(key.clone())
+                            .or_insert_with(|| {
+                                if let Some(k_track) = known.get(&key) {
+                                    return k_track.clone();
+                                }
+                                let (prov, raw_id) = key
+                                    .split_once(':')
+                                    .unwrap_or(("ytmusic", key.as_str()));
+                                Track {
+                                    id: raw_id.to_string(),
+                                    provider: MetadataProviderId::from_str(prov),
+                                    title: title.clone(),
+                                    artists: vec![ArtistRef {
+                                        id: String::new(),
+                                        name: artist.clone(),
+                                    }],
+                                    album: album.as_ref().map(|a| AlbumRef {
+                                        id: String::new(),
+                                        name: a.clone(),
+                                        cover_url: cover.clone(),
+                                    }),
+                                    duration_ms: dur,
+                                    cover_url: cover.clone(),
+                                    isrc: None,
+                                    explicit: false,
+                                    external_uri: None,
+                                    local_path: None,
+                                    yt_video_id: (prov == "ytmusic")
+                                        .then(|| raw_id.to_string()),
+                                }
+                            })
+                            .clone();
+
+                        let art_name = resolved_track.primary_artist().to_string();
+                        if !art_name.trim().is_empty() && art_name != "Artista desconocido" {
+                            let entry = artist_counts
+                                .entry(art_name)
+                                .or_insert((0, resolved_track.cover_url.clone()));
+                            entry.0 = entry.0.saturating_add(1);
+                            if entry.1.is_none() {
+                                entry.1 = resolved_track.cover_url.clone();
+                            }
+                        }
+
+                        if let Some(alb_name) = resolved_track
+                            .album
+                            .as_ref()
+                            .map(|a| a.name.clone())
+                            .or(album)
+                            .filter(|s| !s.trim().is_empty())
+                        {
+                            let alb_cover = resolved_track
+                                .album
+                                .as_ref()
+                                .and_then(|a| a.cover_url.clone())
+                                .or_else(|| resolved_track.cover_url.clone());
+                            let entry = album_counts
+                                .entry((alb_name, resolved_track.primary_artist().to_string()))
+                                .or_insert((0, alb_cover.clone()));
+                            entry.0 = entry.0.saturating_add(1);
+                            if entry.1.is_none() {
+                                entry.1 = alb_cover;
+                            }
+                        }
+
+                        if let Some(h) = hour_opt {
+                            if (0..24).contains(&h) {
+                                hour_buckets[h as usize] = hour_buckets[h as usize].saturating_add(1);
+                            }
+                        }
+                        if let Some(day_str) = day_opt.and_then(|s| parse_civil_day(&s)) {
+                            day_set.insert(day_str);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Merge pre-telemetry legacy plays from play_history when viewing All Time
+        if normalized_range == "all" {
+            for (key, hist_count, last_ts) in self.list_top_played_keys(100) {
+                let recorded = event_counts_by_key.get(&key).copied().unwrap_or(0);
+                let hist_u32 = hist_count.max(0) as u32;
+                if hist_u32 > recorded {
+                    let extra = hist_u32 - recorded;
+                    total_plays = total_plays.saturating_add(extra);
+                    if let Some(k_track) = known.get(&key) {
+                        let dur = if k_track.duration_ms > 0 {
+                            k_track.duration_ms
+                        } else {
+                            195_000
+                        };
+                        total_ms = total_ms.saturating_add(dur * (extra as u64));
+                        *track_counts.entry(key.clone()).or_insert(0) += extra;
+                        track_meta.entry(key.clone()).or_insert_with(|| k_track.clone());
+                        let art_name = k_track.primary_artist().to_string();
+                        if !art_name.trim().is_empty() && art_name != "Artista desconocido" {
+                            let entry = artist_counts
+                                .entry(art_name)
+                                .or_insert((0, k_track.cover_url.clone()));
+                            entry.0 = entry.0.saturating_add(extra);
+                        }
+                        if let Some(ref alb) = k_track.album {
+                            if !alb.name.trim().is_empty() {
+                                let alb_cover = alb
+                                    .cover_url
+                                    .clone()
+                                    .or_else(|| k_track.cover_url.clone());
+                                let entry = album_counts
+                                    .entry((alb.name.clone(), k_track.primary_artist().to_string()))
+                                    .or_insert((0, alb_cover));
+                                entry.0 = entry.0.saturating_add(extra);
+                            }
+                        }
+                    } else {
+                        total_ms = total_ms.saturating_add(195_000 * (extra as u64));
+                    }
+                    if last_ts > 0 {
+                        day_set.insert(last_ts / 86_400);
+                    }
+                }
+            }
+        }
+
+        let mut top_tracks: Vec<RankedTrackStat> = track_counts
+            .into_iter()
+            .filter_map(|(k, count)| {
+                track_meta.get(&k).map(|t| RankedTrackStat {
+                    track: t.clone(),
+                    play_count: count,
+                })
+            })
+            .collect();
+        top_tracks.sort_by(|a, b| b.play_count.cmp(&a.play_count));
+        top_tracks.truncate(8);
+
+        let unique_artists = artist_counts.len() as u32;
+        let mut top_artists: Vec<RankedArtistStat> = artist_counts
+            .into_iter()
+            .map(|(name, (play_count, cover_url))| RankedArtistStat {
+                name,
+                play_count,
+                cover_url,
+            })
+            .collect();
+        top_artists.sort_by(|a, b| b.play_count.cmp(&a.play_count));
+        top_artists.truncate(6);
+
+        let mut top_albums: Vec<RankedAlbumStat> = album_counts
+            .into_iter()
+            .map(|((name, artist), (play_count, cover_url))| RankedAlbumStat {
+                name,
+                artist,
+                cover_url,
+                play_count,
+            })
+            .collect();
+        top_albums.sort_by(|a, b| b.play_count.cmp(&a.play_count));
+        top_albums.truncate(6);
+
+        let mut liked_keys: HashSet<String> = self
+            .list_local_likes()
+            .into_iter()
+            .map(|t| t.key())
+            .collect();
+        if let Some(cached) = self
+            .get_setting("spotify_liked_cache")
+            .and_then(|raw| serde_json::from_str::<Vec<Track>>(&raw).ok())
+        {
+            for t in cached {
+                liked_keys.insert(t.key());
+            }
+        }
+
+        let downloaded_count = self
+            .list_downloads()
+            .into_iter()
+            .filter(|d| d.status == "completed")
+            .count() as u32;
+
+        let peak_hour = hour_buckets
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, &c)| c)
+            .filter(|(_, &c)| c > 0)
+            .map(|(h, _)| h as u8)
+            .unwrap_or(20);
+
+        let mut days: Vec<i64> = day_set.into_iter().collect();
+        days.sort_unstable();
+        let active_days = days.len() as u32;
+        let mut best_streak = 0u32;
+        let mut cur_streak = 0u32;
+        let mut prev_day: Option<i64> = None;
+        for d in days {
+            if prev_day.map(|p| d == p + 1).unwrap_or(false) {
+                cur_streak += 1;
+            } else {
+                cur_streak = 1;
+            }
+            best_streak = best_streak.max(cur_streak);
+            prev_day = Some(d);
+        }
+
+        let unique_tracks = track_meta.len() as u32;
+        let total_minutes = (total_ms / 60_000) as u32;
+        let vibe_code = if total_plays == 0 {
+            "chill"
+        } else if peak_hour >= 22 || peak_hour < 5 {
+            "night_owl"
+        } else if (5..11).contains(&peak_hour) {
+            "early_bird"
+        } else if unique_artists >= 12 && total_plays >= 20 {
+            "explorer"
+        } else if total_plays >= 30 || total_minutes >= 90 {
+            "nonstop"
+        } else {
+            "chill"
+        }
+        .to_string();
+
+        ProfileStats {
+            range: normalized_range.to_string(),
+            total_plays,
+            total_minutes,
+            unique_tracks,
+            unique_artists,
+            liked_count: liked_keys.len() as u32,
+            downloaded_count,
+            peak_hour,
+            active_days,
+            streak_days: best_streak,
+            vibe_code,
+            top_tracks,
+            top_artists,
+            top_albums,
+        }
+    }
+
     pub fn get_play_recency_map(&self) -> HashMap<String, i64> {
         let mut map = HashMap::new();
         let Ok(conn) = self.conn.lock() else {
@@ -701,6 +1044,82 @@ impl Database {
                 map.insert(row.0, row.1);
             }
         }
+        map
+    }
+
+    pub fn list_top_played_keys(&self, limit: usize) -> Vec<(String, i64, i64)> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_key, play_count, last_played_at
+             FROM play_history
+             ORDER BY play_count DESC, last_played_at DESC
+             LIMIT ?1",
+        ) else {
+            return vec![];
+        };
+        let out = match stmt.query_map(params![limit.max(1) as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        }) {
+            Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+            Err(_) => vec![],
+        };
+        out
+    }
+
+    pub fn list_known_tracks_map(&self) -> HashMap<String, Track> {
+        let mut map = HashMap::new();
+
+        for t in self.list_local_tracks() {
+            map.insert(t.key(), t);
+        }
+
+        for d in self.list_downloads() {
+            if d.status == "completed" {
+                let exists = std::path::Path::new(&d.file_path).exists();
+                let key = d.track_key.clone();
+                map.entry(key).or_insert_with(|| Track {
+                    id: d.track_id.clone(),
+                    provider: d.provider,
+                    title: d.title.clone(),
+                    artists: vec![ArtistRef {
+                        id: String::new(),
+                        name: d.artist.clone(),
+                    }],
+                    album: d.album.as_ref().map(|name| AlbumRef {
+                        id: String::new(),
+                        name: name.clone(),
+                        cover_url: d.cover_url.clone(),
+                    }),
+                    duration_ms: d.duration_ms,
+                    cover_url: d.cover_url.clone(),
+                    isrc: None,
+                    explicit: false,
+                    external_uri: None,
+                    local_path: if exists { Some(d.file_path.clone()) } else { None },
+                    yt_video_id: (d.provider == MetadataProviderId::Ytmusic).then(|| d.track_id.clone()),
+                });
+            }
+        }
+
+        if let Some(cached) = self
+            .get_setting("spotify_liked_cache")
+            .and_then(|raw| serde_json::from_str::<Vec<Track>>(&raw).ok())
+        {
+            for t in cached {
+                map.insert(t.key(), t);
+            }
+        }
+
+        for t in self.list_local_likes() {
+            map.insert(t.key(), t);
+        }
+
         map
     }
 
@@ -1024,6 +1443,20 @@ pub fn unix_now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn parse_civil_day(date_str: &str) -> Option<i64> {
+    let mut parts = date_str.split('-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: i64 = parts.next()?.parse().ok()?;
+    let d: i64 = parts.next()?.parse().ok()?;
+    // Howard Hinnant civil-from-days inverse algorithm
+    let y_adj = y - if m <= 2 { 1 } else { 0 };
+    let era = y_adj.div_euclid(400);
+    let yoe = y_adj - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe - 719_468)
+}
+
 fn normalize_lookup_text(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut prev_space = true;
@@ -1094,6 +1527,55 @@ mod tests {
             .unwrap()
         };
         assert!(migrated_raw.starts_with("enc:v1:"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn records_play_events_and_computes_wrapped_stats() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_stats_test_{}_{}",
+            std::process::id(),
+            unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let db = Database::open(&base, base.join("dl")).expect("open db");
+
+        let t1 = Track {
+            id: "v1".to_string(),
+            provider: MetadataProviderId::Ytmusic,
+            title: "De Música Ligera".to_string(),
+            artists: vec![ArtistRef {
+                id: "ar1".to_string(),
+                name: "Soda Stereo".to_string(),
+            }],
+            album: Some(AlbumRef {
+                id: "al1".to_string(),
+                name: "Canción Animal".to_string(),
+                cover_url: Some("https://example.com/c.jpg".to_string()),
+            }),
+            duration_ms: 210_000,
+            cover_url: Some("https://example.com/c.jpg".to_string()),
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            yt_video_id: Some("v1".to_string()),
+        };
+
+        db.record_play(&t1.key());
+        db.record_play_event(&t1);
+        db.record_play(&t1.key());
+        db.record_play_event(&t1);
+
+        let stats_7d = db.compute_profile_stats("7d");
+        assert_eq!(stats_7d.total_plays, 2);
+        assert_eq!(stats_7d.total_minutes, 7);
+        assert_eq!(stats_7d.top_tracks.len(), 1);
+        assert_eq!(stats_7d.top_tracks[0].play_count, 2);
+        assert_eq!(stats_7d.top_artists[0].name, "Soda Stereo");
+        assert_eq!(stats_7d.top_albums[0].name, "Canción Animal");
+        assert_eq!(stats_7d.active_days, 1);
 
         let _ = std::fs::remove_dir_all(&base);
     }

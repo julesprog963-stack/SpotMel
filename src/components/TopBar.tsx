@@ -5,19 +5,17 @@ import {
   CloudOff,
   Disc3,
   Home,
-  Palette,
   Radio,
   Search,
   Settings,
   X,
 } from "lucide-react";
 import { api } from "../api";
-import { getDrawerThemes } from "../i18n";
 import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { MetadataProviderId } from "../types";
 
 export function TopBar() {
-  const { t, language } = useT();
+  const { t } = useT();
   const {
     history,
     historyIndex,
@@ -31,8 +29,6 @@ export function TopBar() {
     recentSearches,
     player,
     toggleRightPanel,
-    themeStyle,
-    toggleThemeStyle,
     showToast,
   } = useSpotMelStore();
 
@@ -72,8 +68,6 @@ export function TopBar() {
     }
     void switchProvider(target);
   };
-
-  const themeLabel = getDrawerThemes(language).find((th) => th.id === themeStyle)?.label ?? themeStyle;
 
   return (
     <header className="top-bar">
@@ -172,17 +166,6 @@ export function TopBar() {
       </div>
 
       <div className="top-bar-actions">
-        <button
-          type="button"
-          className="pill-btn theme-toggle-btn"
-          onClick={() => void toggleThemeStyle()}
-          title={t("top.toggleTheme")}
-        >
-          <span className="theme-dot" data-style={themeStyle} aria-hidden="true" />
-          <Palette size={14} />
-          <span>{themeLabel}</span>
-        </button>
-
         <div className="provider-switcher" role="group" aria-label={t("top.providerAria")}>
           <button
             type="button"
@@ -234,6 +217,27 @@ export function TopBar() {
           onClick={() => navigate({ page: "settings" })}
         >
           <Settings size={18} />
+        </button>
+
+        <button
+          type="button"
+          className="topbar-avatar-btn"
+          aria-label={t("prof.openWall")}
+          aria-pressed={currentView?.page === "profile"}
+          title={t("prof.openWall")}
+          onClick={() => navigate({ page: "profile" })}
+        >
+          {settings?.localUserAvatar || settings?.spotifyUserImage ? (
+            <img
+              src={(settings?.localUserAvatar || settings?.spotifyUserImage)!}
+              alt={settings?.localUserName || settings?.spotifyUserName || "SpotMel"}
+              className="mobile-avatar-img"
+            />
+          ) : (
+            (settings?.localUserName || settings?.spotifyUserName || "S")
+              .slice(0, 1)
+              .toUpperCase()
+          )}
         </button>
       </div>
     </header>

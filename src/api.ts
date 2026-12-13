@@ -14,9 +14,11 @@ import type {
   PlayerStateSnapshot,
   PlaylistDetail,
   PlaylistSummary,
+  ProfileStats,
   SearchResult,
   ShuffleMode,
   SpotifyUserProfile,
+  StatsRange,
   Track,
   UpdateInfo,
 } from "./types";
@@ -26,6 +28,20 @@ export const api = {
   getSettings: () => invoke<AppSettings>("get_settings"),
   updateSettings: (patch: Partial<AppSettings>) =>
     invoke<AppSettings>("update_settings", patch),
+  updateLocalProfile: (params: {
+    name?: string | null;
+    bio?: string | null;
+    avatarDataUrl?: string | null;
+    clearAvatar?: boolean;
+  }) =>
+    invoke<AppSettings>("update_local_profile", {
+      name: params.name ?? null,
+      bio: params.bio ?? null,
+      avatarDataUrl: params.avatarDataUrl ?? null,
+      clearAvatar: params.clearAvatar ?? false,
+    }),
+  getProfileStats: (range: StatsRange) =>
+    invoke<ProfileStats>("get_profile_stats", { range }),
 
   startSpotifyLogin: () => invoke<SpotifyUserProfile | null>("start_spotify_login"),
   completeSpotifyCookie: (spDc: string) =>

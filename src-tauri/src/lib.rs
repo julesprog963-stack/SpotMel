@@ -105,6 +105,8 @@ pub fn run() {
             diagnostics::check_environment,
             commands::get_settings,
             commands::update_settings,
+            commands::update_local_profile,
+            commands::get_profile_stats,
             commands::start_spotify_login,
             commands::complete_spotify_cookie,
             commands::complete_spotify_callback,

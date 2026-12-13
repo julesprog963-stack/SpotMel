@@ -258,6 +258,9 @@ pub struct AppSettings {
     pub spotify_logged_in: bool,
     pub spotify_user_name: Option<String>,
     pub spotify_user_image: Option<String>,
+    pub local_user_name: Option<String>,
+    pub local_user_bio: Option<String>,
+    pub local_user_avatar: Option<String>,
     pub audio_quality: String,
     pub download_dir: String,
     pub local_music_dirs: Vec<String>,
@@ -328,4 +331,47 @@ pub struct SpotifyUserProfile {
     pub id: String,
     pub display_name: String,
     pub image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RankedTrackStat {
+    pub track: Track,
+    pub play_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RankedArtistStat {
+    pub name: String,
+    pub play_count: u32,
+    pub cover_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RankedAlbumStat {
+    pub name: String,
+    pub artist: String,
+    pub cover_url: Option<String>,
+    pub play_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileStats {
+    pub range: String,
+    pub total_plays: u32,
+    pub total_minutes: u32,
+    pub unique_tracks: u32,
+    pub unique_artists: u32,
+    pub liked_count: u32,
+    pub downloaded_count: u32,
+    pub peak_hour: u8,
+    pub active_days: u32,
+    pub streak_days: u32,
+    pub vibe_code: String,
+    pub top_tracks: Vec<RankedTrackStat>,
+    pub top_artists: Vec<RankedArtistStat>,
+    pub top_albums: Vec<RankedAlbumStat>,
 }

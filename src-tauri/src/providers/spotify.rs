@@ -18,6 +18,13 @@ use url::Url;
 
 const SPOTIFY_API: &str = "https://api.spotify.com/v1";
 const SPOTIFY_GQL_URL: &str = "https://api-partner.spotify.com/pathfinder/v2/query";
+const SPOTIFY_SPCLIENT_URL: &str = "https://spclient.wg.spotify.com";
+const SPOTIFY_CLIENT_TOKEN_URL: &str = "https://clienttoken.spotify.com/v1/clienttoken";
+const SPOTIFY_OPEN_HOME_URL: &str = "https://open.spotify.com/";
+const FALLBACK_WEB_CLIENT_VERSION: &str = "1.3.15.552.g2fb6e8dbe4d1";
+const FALLBACK_WEB_CLIENT_ID: &str = "d8a5ed958d274c2e8ee717e6a4b0971d";
+const HASH_ADD_TO_PLAYLIST: &str =
+    "b907ad6b088d5bf7680fa81198996d58398c2d55dfcdf59fcc959e0be98a418a";
 const HASH_FETCH_LIBRARY_TRACKS: &str =
     "087278b20b743578a6262c2b0b4bcd20d879c503cc359a2285baf083ef944240";
 const HASH_LIBRARY_V3: &str =
@@ -334,6 +341,9 @@ impl SpotifyClient {
         self.db.set_setting("spotify_access_token", access)?;
         self.db
             .set_setting("spotify_expires_at", &expires_at.to_string())?;
+        if let Some(cid) = body["clientId"].as_str().filter(|s| !s.trim().is_empty()) {
+            let _ = self.db.set_setting("spotify_web_client_id", cid.trim());
+        }
         Ok(access.to_string())
     }
 
@@ -344,6 +354,19 @@ impl SpotifyClient {
         self.db.delete_setting("spotify_expires_at")?;
         self.db.delete_setting("spotify_user_name")?;
         self.db.delete_setting("spotify_user_image")?;
+        let _ = self.db.delete_setting("spotify_web_client_id");
+        let _ = self.db.delete_setting("spotify_client_token");
+        let _ = self.db.delete_setting("spotify_client_token_exp");
+        // Preserve all liked caches, downloads, local playlists and preferences,
+        // switching back to SpotMel's built-in catalog when signing out of Spotify.
+        if self
+            .db
+            .get_setting("metadata_provider")
+            .map(|p| p.eq_ignore_ascii_case("spotify"))
+            .unwrap_or(false)
+        {
+            let _ = self.db.set_setting("metadata_provider", "ytmusic");
+        }
         Ok(())
     }
 
@@ -419,6 +442,186 @@ impl SpotifyClient {
             .ok_or_else(|| "Token inválido al refrescar".to_string())
     }
 
+    async fn fetch_web_client_version(&self) -> String {
+        if let Some(cached) = self
+            .db
+            .get_setting("spotify_web_client_version")
+            .filter(|s| !s.trim().is_empty())
+        {
+            let exp = self
+                .db
+                .get_setting("spotify_web_client_version_exp")
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0);
+            if unix_now() < exp {
+                return cached;
+            }
+        }
+        if let Ok(resp) = self
+            .http
+            .get(SPOTIFY_OPEN_HOME_URL)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(html) = resp.text().await {
+                    let marker = "<script id=\"appServerConfig\" type=\"text/plain\">";
+                    if let Some((_, rest)) = html.split_once(marker) {
+                        if let Some((encoded, _)) = rest.split_once("</script>") {
+                            use base64::Engine as _;
+                            if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(encoded.trim()) {
+                                if let Ok(cfg) = serde_json::from_slice::<Value>(&decoded) {
+                                    if let Some(ver) = cfg["clientVersion"].as_str().filter(|s| !s.is_empty()) {
+                                        let _ = self.db.set_setting("spotify_web_client_version", ver);
+                                        let _ = self.db.set_setting(
+                                            "spotify_web_client_version_exp",
+                                            &(unix_now() + 21_600).to_string(),
+                                        );
+                                        return ver.to_string();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        FALLBACK_WEB_CLIENT_VERSION.to_string()
+    }
+
+    async fn fetch_spclient_context(&self) -> Result<(String, String), String> {
+        let client_version = self.fetch_web_client_version().await;
+        let exp = self
+            .db
+            .get_setting("spotify_client_token_exp")
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(0);
+        if let Some(cached) = self
+            .db
+            .get_setting("spotify_client_token")
+            .filter(|s| !s.trim().is_empty())
+        {
+            if unix_now() < exp {
+                return Ok((client_version, cached));
+            }
+        }
+
+        let client_id = self
+            .db
+            .get_setting("spotify_web_client_id")
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| FALLBACK_WEB_CLIENT_ID.to_string());
+
+        let payload = json!({
+            "client_data": {
+                "client_version": client_version,
+                "client_id": client_id,
+                "js_sdk_data": {
+                    "device_brand": "unknown",
+                    "device_model": "unknown",
+                    "os": "Linux",
+                    "os_version": "x86_64",
+                    "device_id": format!("spotmel-{}", unix_now()),
+                    "device_type": "computer",
+                }
+            }
+        });
+        let resp = self
+            .http
+            .post(SPOTIFY_CLIENT_TOKEN_URL)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| format!("Error obteniendo client-token de Spotify: {e}"))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Spotify client-token ({status}): {txt}"));
+        }
+        let body: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let token = body["granted_token"]["token"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| "Spotify no devolvió client-token válido.".to_string())?
+            .to_string();
+        let ttl = body["granted_token"]["refresh_after_seconds"]
+            .as_i64()
+            .or_else(|| body["granted_token"]["expires_after_seconds"].as_i64())
+            .unwrap_or(1800)
+            .clamp(60, 43_200);
+        let _ = self.db.set_setting("spotify_client_token", &token);
+        let _ = self
+            .db
+            .set_setting("spotify_client_token_exp", &(unix_now() + ttl - 30).to_string());
+        Ok((client_version, token))
+    }
+
+    async fn spclient_post_json(&self, path: &str, body: Value) -> Result<Value, String> {
+        let token = self.valid_token().await?;
+        let (client_version, client_token) = self.fetch_spclient_context().await?;
+        let url = format!("{SPOTIFY_SPCLIENT_URL}{path}");
+        let mut resp = self
+            .http
+            .post(&url)
+            .bearer_auth(&token)
+            .header("client-token", &client_token)
+            .header("spotify-app-version", &client_version)
+            .header("app-platform", "WebPlayer")
+            .header("User-Agent", WEB_PLAYER_UA)
+            .header("Origin", "https://open.spotify.com")
+            .header("Referer", "https://open.spotify.com/")
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json;charset=UTF-8")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Error de red con Spotify spclient: {e}"))?;
+
+        if resp.status() == StatusCode::UNAUTHORIZED {
+            let fresh = self.refresh_access_token().await?;
+            resp = self
+                .http
+                .post(&url)
+                .bearer_auth(&fresh)
+                .header("client-token", &client_token)
+                .header("spotify-app-version", &client_version)
+                .header("app-platform", "WebPlayer")
+                .header("User-Agent", WEB_PLAYER_UA)
+                .header("Origin", "https://open.spotify.com")
+                .header("Referer", "https://open.spotify.com/")
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json;charset=UTF-8")
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+            let retry = resp
+                .headers()
+                .get("Retry-After")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("unos segundos");
+            return Err(format!("Spotify aplicó rate-limit. Reintenta en {retry}s."));
+        }
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let txt = resp.text().await.unwrap_or_default();
+            return Err(format!("Spotify spclient ({status}): {txt}"));
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if text.trim().is_empty() {
+            Ok(Value::Null)
+        } else {
+            serde_json::from_str(&text).map_err(|e| e.to_string())
+        }
+    }
+
     async fn gql_post(
         &self,
         operation_name: &str,
@@ -426,6 +629,7 @@ impl SpotifyClient {
         variables: Value,
     ) -> Result<Value, String> {
         let token = self.valid_token().await?;
+        let client_ctx = self.fetch_spclient_context().await.ok();
         let payload = json!({
             "variables": variables,
             "operationName": operation_name,
@@ -436,7 +640,7 @@ impl SpotifyClient {
                 }
             }
         });
-        let mut resp = self
+        let mut req = self
             .http
             .post(SPOTIFY_GQL_URL)
             .bearer_auth(&token)
@@ -444,7 +648,13 @@ impl SpotifyClient {
             .header("Origin", "https://open.spotify.com")
             .header("Referer", "https://open.spotify.com/")
             .header("app-platform", "WebPlayer")
-            .header("Accept", "application/json")
+            .header("Accept", "application/json");
+        if let Some((ref ver, ref ctok)) = client_ctx {
+            req = req
+                .header("client-token", ctok)
+                .header("spotify-app-version", ver);
+        }
+        let mut resp = req
             .json(&payload)
             .send()
             .await
@@ -452,7 +662,7 @@ impl SpotifyClient {
 
         if resp.status() == StatusCode::UNAUTHORIZED {
             let fresh = self.refresh_access_token().await?;
-            resp = self
+            let mut retry_req = self
                 .http
                 .post(SPOTIFY_GQL_URL)
                 .bearer_auth(&fresh)
@@ -460,7 +670,13 @@ impl SpotifyClient {
                 .header("Origin", "https://open.spotify.com")
                 .header("Referer", "https://open.spotify.com/")
                 .header("app-platform", "WebPlayer")
-                .header("Accept", "application/json")
+                .header("Accept", "application/json");
+            if let Some((ref ver, ref ctok)) = client_ctx {
+                retry_req = retry_req
+                    .header("client-token", ctok)
+                    .header("spotify-app-version", ver);
+            }
+            resp = retry_req
                 .json(&payload)
                 .send()
                 .await
@@ -571,7 +787,7 @@ impl SpotifyClient {
             let fresh = self.refresh_access_token().await?;
             resp = self
                 .http
-                .request(method, &url)
+                .request(method.clone(), &url)
                 .bearer_auth(&fresh)
                 .header("User-Agent", WEB_PLAYER_UA)
                 .header("Origin", "https://open.spotify.com")
@@ -580,6 +796,39 @@ impl SpotifyClient {
                 .send()
                 .await
                 .map_err(|e| e.to_string())?;
+        }
+        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+            let retry_secs = resp
+                .headers()
+                .get("Retry-After")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.trim().parse::<u64>().ok());
+            if let Some(secs) = retry_secs.filter(|&s| s <= 3) {
+                tokio::time::sleep(std::time::Duration::from_secs(secs.max(1))).await;
+                let fresh = self.valid_token().await?;
+                resp = self
+                    .http
+                    .request(method, &url)
+                    .bearer_auth(&fresh)
+                    .header("User-Agent", WEB_PLAYER_UA)
+                    .header("Origin", "https://open.spotify.com")
+                    .header("Referer", "https://open.spotify.com/")
+                    .json(&body)
+                    .send()
+                    .await
+                    .map_err(|e| e.to_string())?;
+            } else {
+                let wait = retry_secs.unwrap_or(5);
+                return Err(format!("Spotify aplicó rate-limit. Reintenta en {wait}s."));
+            }
+        }
+        if resp.status() == StatusCode::TOO_MANY_REQUESTS {
+            let retry = resp
+                .headers()
+                .get("Retry-After")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("5");
+            return Err(format!("Spotify aplicó rate-limit. Reintenta en {retry}s."));
         }
         if !resp.status().is_success() {
             let status = resp.status();
@@ -1168,25 +1417,144 @@ impl SpotifyClient {
         track_ids: Vec<String>,
     ) -> Result<PlaylistDetail, String> {
         let me = self.get_profile().await?;
-        let created = self
-            .api_json(
-                reqwest::Method::POST,
-                &format!("/users/{}/playlists", me.id),
-                json!({
-                    "name": name,
-                    "public": false,
-                    "description": "Creada desde SpotMel"
-                }),
-            )
-            .await?;
-        let pid = created["id"]
-            .as_str()
-            .ok_or_else(|| "No se recibió id de playlist".to_string())?
-            .to_string();
+        let mut pid = String::new();
+        let mut last_err: Option<String> = None;
+
+        // Primary path for Web Player cookie sessions: spclient playlist/v2 avoids Web API v1 429s
+        let has_sp_dc = self
+            .db
+            .get_setting("spotify_sp_dc")
+            .filter(|s| !s.trim().is_empty())
+            .is_some();
+        if has_sp_dc {
+            let create_payload = json!({
+                "ops": [
+                    {
+                        "kind": "UPDATE_LIST_ATTRIBUTES",
+                        "updateListAttributes": {
+                            "newAttributes": {
+                                "values": {
+                                    "name": name,
+                                    "description": "Creada desde SpotMel"
+                                }
+                            }
+                        }
+                    }
+                ]
+            });
+            match self
+                .spclient_post_json("/playlist/v2/playlist", create_payload)
+                .await
+            {
+                Ok(res) => {
+                    if let Some(uri) = res["uri"].as_str().filter(|u| !u.is_empty()) {
+                        let created_id = uri.rsplit(':').next().unwrap_or(uri).to_string();
+                        if !me.id.trim().is_empty() {
+                            let rootlist_payload = json!({
+                                "deltas": [
+                                    {
+                                        "ops": [
+                                            {
+                                                "kind": "ADD",
+                                                "add": {
+                                                    "items": [
+                                                        {
+                                                            "uri": uri,
+                                                            "attributes": {
+                                                                "timestamp": crate::db::unix_now_ms().to_string()
+                                                            }
+                                                        }
+                                                    ],
+                                                    "addFirst": true
+                                                }
+                                            }
+                                        ],
+                                        "info": { "source": { "client": "WEBPLAYER" } }
+                                    }
+                                ]
+                            });
+                            let rootlist_path = format!(
+                                "/playlist/v2/user/{}/rootlist/changes",
+                                url::form_urlencoded::byte_serialize(me.id.as_bytes())
+                                    .collect::<String>()
+                            );
+                            if let Err(e) = self.spclient_post_json(&rootlist_path, rootlist_payload).await {
+                                eprintln!("SpotMel warning pushing playlist to rootlist: {e}");
+                            }
+                        }
+                        pid = created_id;
+                    }
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                }
+            }
+        }
+
+        // Secondary path (OAuth PKCE or fallback): Web API v1 /me/playlists -> /users/{id}/playlists
+        if pid.is_empty() {
+            let body = json!({
+                "name": name,
+                "public": false,
+                "description": "Creada desde SpotMel"
+            });
+            let created = match self.api_json(reqwest::Method::POST, "/me/playlists", body.clone()).await {
+                Ok(v) => v,
+                Err(e1) => {
+                    if !me.id.trim().is_empty() {
+                        self.api_json(
+                            reqwest::Method::POST,
+                            &format!("/users/{}/playlists", me.id),
+                            body,
+                        )
+                        .await
+                        .map_err(|e2| last_err.clone().unwrap_or_else(|| format!("{e1} | {e2}")))?
+                    } else {
+                        return Err(last_err.unwrap_or(e1));
+                    }
+                }
+            };
+            pid = created["id"]
+                .as_str()
+                .ok_or_else(|| "No se recibió id de playlist".to_string())?
+                .to_string();
+        }
+
+        let added_count = track_ids.len() as u32;
         if !track_ids.is_empty() {
             self.add_tracks_to_playlist(&pid, track_ids).await?;
         }
-        self.get_playlist(&pid).await
+
+        let detail = match self.get_playlist(&pid).await {
+            Ok(d) => d,
+            Err(_) => PlaylistDetail {
+                summary: PlaylistSummary {
+                    id: pid.clone(),
+                    provider: MetadataProviderId::Spotify,
+                    name: name.to_string(),
+                    description: Some("Creada desde SpotMel".to_string()),
+                    owner: Some(me.display_name.clone()),
+                    cover_url: None,
+                    track_count: Some(added_count),
+                    is_local: false,
+                },
+                tracks: vec![],
+            },
+        };
+
+        // Keep cached Spotify playlist list warm so Biblioteca reflects it right away
+        let mut cached: Vec<PlaylistSummary> = self
+            .db
+            .get_setting("spotify_playlists_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        cached.retain(|p| p.id != detail.summary.id);
+        cached.insert(0, detail.summary.clone());
+        if let Ok(raw) = serde_json::to_string(&cached) {
+            let _ = self.db.set_setting("spotify_playlists_cache", &raw);
+        }
+
+        Ok(detail)
     }
 
     pub async fn add_tracks_to_playlist(
@@ -1196,6 +1564,7 @@ impl SpotifyClient {
     ) -> Result<(), String> {
         let uris: Vec<String> = track_ids
             .into_iter()
+            .filter(|id| !id.trim().is_empty())
             .map(|id| {
                 if id.starts_with("spotify:track:") {
                     id
@@ -1207,13 +1576,94 @@ impl SpotifyClient {
         if uris.is_empty() {
             return Ok(());
         }
-        let _ = self
-            .api_json(
-                reqwest::Method::POST,
-                &format!("/playlists/{playlist_id}/tracks"),
-                json!({ "uris": uris }),
-            )
-            .await?;
+
+        let clean_pid = playlist_id
+            .strip_prefix("spotify:playlist:")
+            .unwrap_or(playlist_id);
+        let playlist_uri = format!("spotify:playlist:{clean_pid}");
+
+        for chunk in uris.chunks(100) {
+            let gql_res = self
+                .gql_post(
+                    "addToPlaylist",
+                    HASH_ADD_TO_PLAYLIST,
+                    json!({
+                        "playlistItemUris": chunk,
+                        "playlistUri": playlist_uri,
+                        "newPosition": {
+                            "moveType": "BOTTOM_OF_PLAYLIST",
+                            "fromUid": serde_json::Value::Null,
+                        }
+                    }),
+                )
+                .await;
+            let gql_ok = gql_res
+                .as_ref()
+                .map(|v| {
+                    v["data"]["addItemsToPlaylist"]["__typename"].as_str()
+                        == Some("AddItemsToPlaylistPayload")
+                })
+                .unwrap_or(false);
+            if gql_ok {
+                continue;
+            }
+
+            // Fallback: spclient playlist changes (ADD) if Web Player cookie is present
+            let has_sp_dc = self
+                .db
+                .get_setting("spotify_sp_dc")
+                .filter(|s| !s.trim().is_empty())
+                .is_some();
+            if has_sp_dc {
+                let items: Vec<Value> = chunk
+                    .iter()
+                    .map(|u| {
+                        json!({
+                            "uri": u,
+                            "attributes": { "timestamp": crate::db::unix_now_ms().to_string() }
+                        })
+                    })
+                    .collect();
+                let sp_res = self
+                    .spclient_post_json(
+                        &format!("/playlist/v2/playlist/{clean_pid}/changes"),
+                        json!({
+                            "deltas": [{
+                                "ops": [{
+                                    "kind": "ADD",
+                                    "add": { "items": items, "addLast": true }
+                                }],
+                                "info": { "source": { "client": "WEBPLAYER" } }
+                            }],
+                            "wantSyncResult": true
+                        }),
+                    )
+                    .await;
+                if sp_res.is_ok() {
+                    continue;
+                }
+            }
+
+            // Final fallback: Web API v1 /items -> /tracks
+            let payload = json!({ "uris": chunk });
+            if self
+                .api_json(
+                    reqwest::Method::POST,
+                    &format!("/playlists/{clean_pid}/items"),
+                    payload.clone(),
+                )
+                .await
+                .is_err()
+            {
+                self.api_json(
+                    reqwest::Method::POST,
+                    &format!("/playlists/{clean_pid}/tracks"),
+                    payload,
+                )
+                .await
+                .map_err(|e| gql_res.err().unwrap_or(e))?;
+            }
+        }
         Ok(())
     }
 

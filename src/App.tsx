@@ -68,8 +68,6 @@ export default function App() {
     openCreatePlaylist,
     settings,
     themeStyle,
-    languagePref,
-    setLanguagePref,
     networkOffline,
     maybeAutoCheckUpdates,
     showToast,
@@ -103,8 +101,6 @@ export default function App() {
       openCreatePlaylist: s.openCreatePlaylist,
       settings: s.settings,
       themeStyle: s.themeStyle,
-      languagePref: s.languagePref,
-      setLanguagePref: s.setLanguagePref,
       networkOffline: s.networkOffline,
       maybeAutoCheckUpdates: s.maybeAutoCheckUpdates,
       showToast: s.showToast,
@@ -331,7 +327,9 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [setPlayerState]);
 
-  const userInitial = (settings?.spotifyUserName || "S").slice(0, 1).toUpperCase();
+  const displayUserName = settings?.localUserName || settings?.spotifyUserName || "SpotMel";
+  const displayAvatar = settings?.localUserAvatar || settings?.spotifyUserImage || null;
+  const userInitial = displayUserName.slice(0, 1).toUpperCase();
 
   return (
     <>
@@ -454,46 +452,30 @@ export default function App() {
             aria-label={t("app.drawer.aria")}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="drawer-user-header">
+            <button
+              type="button"
+              className="drawer-user-header drawer-user-trigger"
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                navigate({ page: "profile" });
+              }}
+            >
               <span className="mobile-avatar-btn lg">
-                {settings?.spotifyUserImage ? (
+                {displayAvatar ? (
                   <img
-                    src={settings.spotifyUserImage}
-                    alt={settings.spotifyUserName || "SpotMel"}
+                    src={displayAvatar}
+                    alt={displayUserName}
                     className="mobile-avatar-img"
                   />
                 ) : (
                   userInitial
                 )}
               </span>
-              <div>
-                <strong>{settings?.spotifyUserName || "SpotMel"}</strong>
-                <span>{settings?.offlineMode ? t("app.drawer.offlineMode") : t("app.drawer.online")}</span>
+              <div className="drawer-user-copy">
+                <strong>{displayUserName}</strong>
+                <span>{t("prof.openWallHint")}</span>
               </div>
-            </div>
-
-            <div className="drawer-theme-box">
-              <span>{t("app.drawer.language")}</span>
-              <div className="drawer-theme-pills">
-                {(
-                  [
-                    ["auto", t("app.drawer.langAuto")],
-                    ["es", "Español"],
-                    ["en", "English"],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className="chip"
-                    aria-selected={languagePref === id}
-                    onClick={() => setLanguagePref(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            </button>
 
             <div className="drawer-theme-box">
               <span>{t("app.drawer.visualStyle")}</span>

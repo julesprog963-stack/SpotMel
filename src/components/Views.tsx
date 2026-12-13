@@ -10,7 +10,6 @@ import {
   List,
   ListMusic,
   Mic2,
-  Palette,
   Pin,
   Play,
   Plus,
@@ -28,6 +27,7 @@ import type { AlbumSummary, PlaylistSummary, Track } from "../types";
 import { SpotMelSignature } from "./SplashScreen";
 import { PIXEL_SCENE_ASSETS } from "./hardware/PixelArtBackdrop";
 import { TrackList } from "./TrackList";
+import { ProfileView } from "./ProfileView";
 import { SettingsView } from "./SettingsView";
 
 function SpotMelLoader({ label }: { label: string }) {
@@ -96,8 +96,9 @@ function DownloadRingButton({
 function MobileAvatarButton() {
   const { t } = useT();
   const { settings, setMobileDrawerOpen } = useSpotMelStore();
-  const initial = (settings?.spotifyUserName || "S").slice(0, 1).toUpperCase();
-  const avatarUrl = settings?.spotifyUserImage;
+  const displayName = settings?.localUserName || settings?.spotifyUserName || "SpotMel";
+  const initial = displayName.slice(0, 1).toUpperCase();
+  const avatarUrl = settings?.localUserAvatar || settings?.spotifyUserImage || null;
   return (
     <button
       type="button"
@@ -106,7 +107,7 @@ function MobileAvatarButton() {
       onClick={() => setMobileDrawerOpen(true)}
     >
       {avatarUrl ? (
-        <img src={avatarUrl} alt={settings?.spotifyUserName || "SpotMel"} className="mobile-avatar-img" />
+        <img src={avatarUrl} alt={displayName} className="mobile-avatar-img" />
       ) : (
         initial
       )}
@@ -152,7 +153,6 @@ export function MainView() {
     setLibraryViewMode,
     openCreatePlaylist,
     setSceneDrawerOpen,
-    toggleThemeStyle,
     networkOffline,
     showToast,
   } = useSpotMelStore();
@@ -263,6 +263,10 @@ export function MainView() {
 
   if (view.page === "settings") {
     return <SettingsView />;
+  }
+
+  if (view.page === "profile") {
+    return <ProfileView />;
   }
 
   /* ===========================================================
@@ -579,9 +583,6 @@ export function MainView() {
             <MobileAvatarButton />
             <h1>{t("search.title")}</h1>
           </div>
-          <button type="button" className="icon-btn" onClick={() => void toggleThemeStyle()} aria-label={t("search.toggleTheme")}>
-            <Palette size={19} />
-          </button>
         </header>
 
         <form className="search-white-form" onSubmit={onSearchSubmit} role="search">

@@ -497,7 +497,13 @@ export function PlayerBar() {
             aria-label={isPlaying ? t("player.pause") : t("player.play")}
             onClick={() => void api.togglePlayPause().then(setPlayerState)}
           >
-            {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+            {isLoading ? (
+              <span className="spinner-xs" aria-hidden="true" />
+            ) : isPlaying ? (
+              <Pause size={20} fill="currentColor" />
+            ) : (
+              <Play size={20} fill="currentColor" />
+            )}
           </button>
 
           <div className="mobile-mini-progress" style={{ width: `${progressPct}%` }} />

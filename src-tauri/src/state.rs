@@ -1203,8 +1203,9 @@ impl PlayerCoordinator {
 
     async fn start_track_playback_at(&self, track: Track, start_pos_ms: u64) -> Result<(), String> {
         let key = track.key();
-        let my_gen = {
+        let (my_gen, had_audio) = {
             let mut st = self.inner.lock().await;
+            let had_audio = st.audio_loaded;
             st.playback_gen = st.playback_gen.wrapping_add(1);
             st.status = PlaybackStatus::Loading;
             st.audio_loaded = true;
@@ -1213,14 +1214,18 @@ impl PlayerCoordinator {
             st.duration_ms = track.duration_ms;
             st.error = None;
             self.persist_queue(&st);
-            st.playback_gen
+            (st.playback_gen, had_audio)
         };
+        if had_audio {
+            let _ = self.audio.stop().await;
+        }
         let _ = self
             .db
             .set_setting("last_position_ms", &start_pos_ms.to_string());
         // Emit immediately so title, artist, cover art & queue counter update in 0ms!
         self.emit_state().await;
         self.db.record_play(&key);
+        self.db.record_play_event(&track);
 
         let coord = self.clone();
         tauri::async_runtime::spawn(async move {
@@ -1440,28 +1445,63 @@ impl PlayerCoordinator {
         if self.db.load_app_settings().offline_mode {
             return;
         }
-        let Ok(vid) = self.resolve_video_id_only(seed_track).await else {
+        let mut recs: Vec<Track> = Vec::new();
+        if let Ok(vid) = self.resolve_video_id_only(seed_track).await {
+            if let Ok(radio) = self.ytmusic.get_up_next_radio(&vid).await {
+                recs.extend(radio);
+            }
+        }
+        if recs.len() < 4 {
+            let q = format!("{} {}", seed_track.primary_artist(), seed_track.title);
+            if let Ok(found) = self.ytmusic.search_songs(&q).await {
+                recs.extend(found);
+            }
+        }
+        if recs.len() < 4 {
+            let known = self.db.list_known_tracks_map();
+            for (k, _, _) in self.db.list_top_played_keys(6) {
+                if let Some(t) = known.get(&k) {
+                    if let Ok(vid) = self.resolve_video_id_only(t).await {
+                        if let Ok(radio) = self.ytmusic.get_up_next_radio(&vid).await {
+                            recs.extend(radio);
+                            if recs.len() >= 8 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if recs.is_empty() {
             return;
-        };
-        let Ok(recs) = self.ytmusic.get_up_next_radio(&vid).await else {
-            return;
-        };
+        }
+        let recency = self.db.get_play_recency_map();
+        let now = crate::db::unix_now();
         let mut st = self.inner.lock().await;
         if st.shuffle_mode != ShuffleMode::SmartShuffle {
             return;
         }
         st.context_queue.retain(|q| !q.is_smart_rec);
-        let existing_keys: HashSet<String> = st
+        let mut seen_keys: HashSet<String> = st
             .context_queue
             .iter()
             .map(|q| q.track.key())
             .chain(st.current_track.iter().map(|t| t.key()))
+            .chain(st.history.iter().map(|q| q.track.key()))
             .collect();
-        let fresh: Vec<Track> = recs
-            .into_iter()
-            .filter(|t| !existing_keys.contains(&t.key()))
-            .take(6)
-            .collect();
+        let mut candidates: Vec<Track> = Vec::new();
+        for t in recs {
+            let k = t.key();
+            if seen_keys.insert(k) {
+                candidates.push(t);
+            }
+        }
+        // Prefer tracks not played recently so recommendations stay fresh
+        candidates.sort_by_key(|t| {
+            let played_at = recency.get(&t.key()).copied().unwrap_or(0);
+            i64::from(now - played_at < 21_600)
+        });
+        let fresh: Vec<Track> = candidates.into_iter().take(6).collect();
 
         let mut merged = Vec::new();
         let mut rec_iter = fresh.into_iter();

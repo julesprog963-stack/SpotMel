@@ -108,6 +108,7 @@ export function SettingsView() {
     await api.logoutSpotify();
     const updated = await api.getSettings();
     useSpotMelStore.setState({ settings: updated });
+    await Promise.all([refreshHome(), refreshLibrary()]);
     showToast(t("set.loggedOutToast"));
   };
 
@@ -208,6 +209,20 @@ export function SettingsView() {
               <span className="muted-text">{t("set.loginHint")}</span>
             </div>
           )}
+
+          <div className="profile-settings-shortcut">
+            <div>
+              <strong>{settings.localUserName || settings.spotifyUserName || "SpotMel"}</strong>
+              <span className="muted-text">{settings.localUserBio || t("prof.settingsShortcutSub")}</span>
+            </div>
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => useSpotMelStore.getState().navigate({ page: "profile" })}
+            >
+              {t("prof.openWall")}
+            </button>
+          </div>
 
           {!settings.spotifyLoggedIn && (
             <details className="advanced-cookie-disclosure">

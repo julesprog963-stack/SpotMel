@@ -3,10 +3,11 @@ use crate::downloads::{scan_local_audio_dirs, DownloadManager};
 use crate::jam::JamCoordinator;
 use crate::lyrics::fetch_lyrics;
 use crate::models::{
-    AlbumDetail, AppSettings, ArtistDetail, AudioMatchCandidate, BrowseSection, DownloadEntry,
-    JamState, LyricsData, MetadataProviderId, PlayerStateSnapshot, PlaylistDetail,
-    PlaylistSummary, SearchResult, ShuffleMode, SpotifyUserProfile, Track,
+    AlbumDetail, AppSettings, ArtistDetail, AudioMatchCandidate, BrowseCard, BrowseSection,
+    DownloadEntry, JamState, LyricsData, MetadataProviderId, PlayerStateSnapshot, PlaylistDetail,
+    PlaylistSummary, ProfileStats, SearchResult, ShuffleMode, SpotifyUserProfile, Track,
 };
+use std::collections::HashSet;
 use crate::providers::spotify::SpotifyClient;
 use crate::providers::ytmusic::YtMusicClient;
 use crate::resolver::{update_yt_dlp_binary, AudioResolver};
@@ -30,6 +31,50 @@ pub struct AppServices {
 #[tauri::command]
 pub fn get_settings(svc: State<'_, AppServices>) -> AppSettings {
     svc.db.load_app_settings()
+}
+
+#[tauri::command]
+pub fn update_local_profile(
+    svc: State<'_, AppServices>,
+    name: Option<String>,
+    bio: Option<String>,
+    avatar_data_url: Option<String>,
+    clear_avatar: Option<bool>,
+) -> Result<AppSettings, String> {
+    if let Some(raw_name) = name {
+        let trimmed: String = raw_name.trim().chars().take(40).collect();
+        if trimmed.is_empty() {
+            svc.db.delete_setting("local_user_name")?;
+        } else {
+            svc.db.set_setting("local_user_name", &trimmed)?;
+        }
+    }
+    if let Some(raw_bio) = bio {
+        let trimmed: String = raw_bio.trim().chars().take(140).collect();
+        if trimmed.is_empty() {
+            svc.db.delete_setting("local_user_bio")?;
+        } else {
+            svc.db.set_setting("local_user_bio", &trimmed)?;
+        }
+    }
+    if clear_avatar == Some(true) {
+        svc.db.delete_setting("local_user_avatar")?;
+    } else if let Some(avatar) = avatar_data_url {
+        let trimmed = avatar.trim();
+        if trimmed.is_empty() {
+            svc.db.delete_setting("local_user_avatar")?;
+        } else if !trimmed.starts_with("data:image/") || trimmed.len() > 350_000 {
+            return Err("Imagen de perfil inválida o demasiado grande.".to_string());
+        } else {
+            svc.db.set_setting("local_user_avatar", trimmed)?;
+        }
+    }
+    Ok(svc.db.load_app_settings())
+}
+
+#[tauri::command]
+pub fn get_profile_stats(svc: State<'_, AppServices>, range: String) -> ProfileStats {
+    svc.db.compute_profile_stats(&range)
 }
 
 #[tauri::command]
@@ -239,6 +284,148 @@ pub fn logout_spotify(svc: State<'_, AppServices>) -> Result<(), String> {
     svc.spotify.logout()
 }
 
+fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
+    let mut all = db.list_local_likes();
+    let cached: Vec<Track> = db
+        .get_setting("spotify_liked_cache")
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let mut seen: HashSet<String> = all.iter().map(|t| t.key()).collect();
+    for t in cached {
+        if seen.insert(t.key()) {
+            all.push(t);
+        }
+    }
+    all
+}
+
+async fn build_spotmel_home_feed(
+    db: &Database,
+    ytmusic: &YtMusicClient,
+    spotify: &SpotifyClient,
+    provider: MetadataProviderId,
+    offline: bool,
+) -> Result<Vec<BrowseSection>, String> {
+    if !offline && provider == MetadataProviderId::Spotify {
+        return spotify.get_browse_home().await;
+    }
+
+    let mut sections: Vec<BrowseSection> = Vec::new();
+    let known = db.list_known_tracks_map();
+    let top_played = db.list_top_played_keys(30);
+    let liked = collect_all_liked_tracks(db);
+
+    let mut rotation_tracks: Vec<Track> = Vec::new();
+    let mut seen_keys: HashSet<String> = HashSet::new();
+    for (key, _count, _ts) in &top_played {
+        if let Some(t) = known.get(key) {
+            if seen_keys.insert(t.key()) {
+                rotation_tracks.push(t.clone());
+            }
+        }
+        if rotation_tracks.len() >= 12 {
+            break;
+        }
+    }
+    if !rotation_tracks.is_empty() {
+        sections.push(BrowseSection {
+            title: "Tu rotación frecuente".to_string(),
+            items: rotation_tracks.iter().cloned().map(BrowseCard::Track).collect(),
+        });
+    }
+
+    if !offline {
+        // Pick up to 2 distinct taste seeds across top-played + liked songs
+        let mut seed_candidates: Vec<Track> = Vec::new();
+        let mut seen_artists: HashSet<String> = HashSet::new();
+        for t in rotation_tracks.iter().chain(liked.iter()) {
+            let artist_norm = t.primary_artist().trim().to_lowercase();
+            if seen_artists.insert(artist_norm) {
+                seed_candidates.push(t.clone());
+            }
+            if seed_candidates.len() >= 2 {
+                break;
+            }
+        }
+
+        for seed in seed_candidates {
+            let mut vid = seed
+                .yt_video_id
+                .clone()
+                .or_else(|| (seed.provider == MetadataProviderId::Ytmusic).then(|| seed.id.clone()));
+            if vid.is_none() {
+                if let Ok(found) = ytmusic
+                    .search_songs(&format!("{} {}", seed.title, seed.primary_artist()))
+                    .await
+                {
+                    vid = found.into_iter().next().and_then(|t| t.yt_video_id.or(Some(t.id)));
+                }
+            }
+
+            let mut recs = if let Some(ref v) = vid {
+                ytmusic.get_up_next_radio(v).await.unwrap_or_default()
+            } else {
+                vec![]
+            };
+            if recs.is_empty() {
+                recs = ytmusic
+                    .search_songs(seed.primary_artist())
+                    .await
+                    .unwrap_or_default();
+            }
+
+            let seed_key = seed.key();
+            let filtered: Vec<BrowseCard> = recs
+                .into_iter()
+                .filter(|r| r.key() != seed_key)
+                .take(12)
+                .map(BrowseCard::Track)
+                .collect();
+            if !filtered.is_empty() {
+                sections.push(BrowseSection {
+                    title: format!("Mix SpotMel · Inspirado en {}", seed.title),
+                    items: filtered,
+                });
+            }
+        }
+
+        if provider == MetadataProviderId::Ytmusic {
+            if let Ok(base) = ytmusic.browse_home().await {
+                for sec in base {
+                    if !sections
+                        .iter()
+                        .any(|s| s.title.eq_ignore_ascii_case(&sec.title))
+                    {
+                        sections.push(sec);
+                    }
+                }
+            }
+        }
+    }
+
+    if !liked.is_empty() {
+        let mut favs: Vec<Track> = liked
+            .into_iter()
+            .filter(|t| !seen_keys.contains(&t.key()))
+            .collect();
+        if favs.len() > 1 {
+            // Gentle time-window rotation so offline/local Favorites feel fresh on relaunch
+            let bucket = (crate::db::unix_now() / 3600).max(0) as usize;
+            let shift = bucket % favs.len();
+            favs.rotate_left(shift);
+        }
+        let cards: Vec<BrowseCard> = favs.into_iter().take(12).map(BrowseCard::Track).collect();
+        if !cards.is_empty() {
+            sections.push(BrowseSection {
+                title: "Favoritos para volver a escuchar".to_string(),
+                items: cards,
+            });
+        }
+    }
+
+    Ok(sections)
+}
+
 #[tauri::command]
 pub async fn get_home_feed(
     app: AppHandle,
@@ -254,7 +441,19 @@ pub async fn get_home_feed(
         .unwrap_or_default();
 
     if settings.offline_mode {
-        return Ok(cached);
+        let mut offline_sections =
+            build_spotmel_home_feed(&svc.db, &svc.ytmusic, &svc.spotify, provider, true)
+                .await
+                .unwrap_or_default();
+        for sec in cached {
+            if !offline_sections
+                .iter()
+                .any(|s| s.title.eq_ignore_ascii_case(&sec.title))
+            {
+                offline_sections.push(sec);
+            }
+        }
+        return Ok(offline_sections);
     }
 
     // Local-first: if cached sections exist, return instantly and revalidate in background
@@ -264,12 +463,9 @@ pub async fn get_home_feed(
         let ytmusic = svc.ytmusic.clone();
         let cache_key_bg = cache_key.clone();
         tokio::spawn(async move {
-            let res = match provider {
-                MetadataProviderId::Spotify => spotify.get_browse_home().await,
-                MetadataProviderId::Ytmusic => ytmusic.browse_home().await,
-                MetadataProviderId::Local => Ok(vec![]),
-            };
-            if let Ok(sections) = res {
+            if let Ok(sections) =
+                build_spotmel_home_feed(&db, &ytmusic, &spotify, provider, false).await
+            {
                 if !sections.is_empty() {
                     if let Ok(raw) = serde_json::to_string(&sections) {
                         let _ = db.set_setting(&cache_key_bg, &raw);
@@ -281,11 +477,8 @@ pub async fn get_home_feed(
         return Ok(cached);
     }
 
-    let res = match provider {
-        MetadataProviderId::Spotify => svc.spotify.get_browse_home().await,
-        MetadataProviderId::Ytmusic => svc.ytmusic.browse_home().await,
-        MetadataProviderId::Local => Ok(vec![]),
-    };
+    let res =
+        build_spotmel_home_feed(&svc.db, &svc.ytmusic, &svc.spotify, provider, false).await;
     match res {
         Ok(sections) if !sections.is_empty() => {
             if let Ok(raw) = serde_json::to_string(&sections) {
@@ -461,8 +654,15 @@ pub async fn create_playlist(
     use_spotify: bool,
 ) -> Result<PlaylistDetail, String> {
     let settings = svc.db.load_app_settings();
-    if use_spotify && settings.spotify_logged_in && tracks.iter().all(|t| t.provider == MetadataProviderId::Spotify) {
-        let ids = tracks.into_iter().map(|t| t.id).collect();
+    if use_spotify && settings.spotify_logged_in {
+        let mut ids = Vec::with_capacity(tracks.len());
+        for t in tracks {
+            if t.provider == MetadataProviderId::Spotify {
+                ids.push(t.id);
+            } else if let Some(resolved) = svc.spotify.resolve_track_for_library(&t).await {
+                ids.push(resolved.id);
+            }
+        }
         svc.spotify.create_playlist(&name, ids).await
     } else {
         svc.db.create_local_playlist(&name, tracks)
@@ -509,30 +709,18 @@ pub async fn get_liked_songs(
     provider: MetadataProviderId,
 ) -> Result<Vec<Track>, String> {
     let settings = svc.db.load_app_settings();
-    let mut local = svc.db.list_local_likes();
-    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in {
+    // Always preserve both local likes and synced likes even after Sign Out or Offline switch
+    let merged_local = collect_all_liked_tracks(&svc.db);
+
+    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode {
         let cached: Vec<Track> = svc
             .db
             .get_setting("spotify_liked_cache")
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
 
-        if settings.offline_mode {
-            for t in cached {
-                if !local.iter().any(|l| l.key() == t.key()) {
-                    local.push(t);
-                }
-            }
-            return Ok(local);
-        }
-
         if !cached.is_empty() {
             let cached_len = cached.len();
-            for t in cached {
-                if !local.iter().any(|l| l.key() == t.key()) {
-                    local.push(t);
-                }
-            }
             // Refresh silently in background without blocking startup
             let db = svc.db.clone();
             let spotify = svc.spotify.clone();
@@ -543,17 +731,12 @@ pub async fn get_liked_songs(
                         if let Ok(raw) = serde_json::to_string(&sp) {
                             let _ = db.set_setting("spotify_liked_cache", &raw);
                         }
-                        let mut merged = db.list_local_likes();
-                        for t in sp {
-                            if !merged.iter().any(|l| l.key() == t.key()) {
-                                merged.push(t);
-                            }
-                        }
+                        let merged = collect_all_liked_tracks(&db);
                         let _ = app.emit("liked-tracks-updated", merged);
                     }
                 }
             });
-            return Ok(local);
+            return Ok(merged_local);
         }
 
         if let Ok(sp) = svc.spotify.get_all_liked_tracks().await {
@@ -561,16 +744,11 @@ pub async fn get_liked_songs(
                 if let Ok(raw) = serde_json::to_string(&sp) {
                     let _ = svc.db.set_setting("spotify_liked_cache", &raw);
                 }
-                for t in sp {
-                    if !local.iter().any(|l| l.key() == t.key()) {
-                        local.push(t);
-                    }
-                }
-                return Ok(local);
+                return Ok(collect_all_liked_tracks(&svc.db));
             }
         }
     }
-    Ok(local)
+    Ok(merged_local)
 }
 
 #[tauri::command]
@@ -595,6 +773,14 @@ pub async fn toggle_like_track(
         let _ = svc.db.toggle_local_like(&track)?;
     } else if !liked_now && in_local {
         let _ = svc.db.toggle_local_like(&track)?;
+    }
+
+    // Always keep spotify_liked_cache consistent on unlike even when signed out or offline
+    if !liked_now && in_spotify_cache {
+        cached.retain(|t| t.key() != key);
+        if let Ok(raw) = serde_json::to_string(&cached) {
+            let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+        }
     }
 
     if settings.spotify_logged_in && !settings.offline_mode {
@@ -973,6 +1159,106 @@ pub async fn check_app_update(
     svc: State<'_, AppServices>,
 ) -> Result<crate::updater::UpdateInfo, String> {
     crate::updater::check_for_updates(&svc.http).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{ArtistRef, DownloadEntry};
+
+    #[test]
+    fn sign_out_preserves_liked_songs_downloads_and_preferences() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_cmd_test_{}_{}",
+            std::process::id(),
+            crate::db::unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let dl_dir = base.join("downloads");
+        let db = Database::open(&base, dl_dir).expect("open db");
+
+        db.set_setting("spotify_sp_dc", "spdc_secret").unwrap();
+        db.set_setting("spotify_access_token", "tok_secret").unwrap();
+        db.set_setting("metadata_provider", "spotify").unwrap();
+        db.set_setting("theme_style", "cyber").unwrap();
+        db.set_setting("mp3_skin", "gameboy").unwrap();
+
+        let sp_track = Track {
+            id: "sp123".to_string(),
+            provider: MetadataProviderId::Spotify,
+            title: "Brillas".to_string(),
+            artists: vec![ArtistRef {
+                id: "a1".to_string(),
+                name: "León Larregui".to_string(),
+            }],
+            album: None,
+            duration_ms: 210_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            yt_video_id: None,
+        };
+        let local_track = Track {
+            id: "yt999".to_string(),
+            provider: MetadataProviderId::Ytmusic,
+            title: "Labios Rotos".to_string(),
+            artists: vec![ArtistRef {
+                id: "a2".to_string(),
+                name: "Zoé".to_string(),
+            }],
+            album: None,
+            duration_ms: 240_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            yt_video_id: Some("yt999".to_string()),
+        };
+
+        db.set_setting(
+            "spotify_liked_cache",
+            &serde_json::to_string(&vec![sp_track.clone()]).unwrap(),
+        )
+        .unwrap();
+        assert!(db.toggle_local_like(&local_track).unwrap());
+        db.upsert_download(&DownloadEntry {
+            track_key: sp_track.key(),
+            provider: MetadataProviderId::Spotify,
+            track_id: sp_track.id.clone(),
+            title: sp_track.title.clone(),
+            artist: "León Larregui".to_string(),
+            album: None,
+            cover_url: None,
+            duration_ms: sp_track.duration_ms,
+            file_path: "/tmp/brillas.m4a".to_string(),
+            format: "m4a".to_string(),
+            file_size: 1024,
+            status: "completed".to_string(),
+            progress: 1.0,
+            created_at: 1,
+        })
+        .unwrap();
+
+        let sp = SpotifyClient::new(db.clone(), reqwest::Client::new());
+        sp.logout().unwrap();
+
+        let settings = db.load_app_settings();
+        assert!(!settings.spotify_logged_in);
+        assert_eq!(settings.metadata_provider, MetadataProviderId::Ytmusic);
+        assert_eq!(db.get_setting("theme_style").as_deref(), Some("cyber"));
+        assert_eq!(db.get_setting("mp3_skin").as_deref(), Some("gameboy"));
+        assert_eq!(db.list_downloads().len(), 1);
+
+        let liked = collect_all_liked_tracks(&db);
+        assert_eq!(liked.len(), 2);
+        assert!(liked.iter().any(|t| t.id == "sp123"));
+        assert!(liked.iter().any(|t| t.id == "yt999"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
 
 #[tauri::command]
