@@ -13,16 +13,30 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.10 — Switching photorealistic retro MP3 skins, rotary volume wheel and tactile LED LIKE button" width="230" /><br />
+      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel — Switching photorealistic retro MP3 skins, rotary volume wheel and tactile LED LIKE button" width="230" /><br />
       <b>Retro MP3 &amp; Rotary Wheel</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel v1.0.10 — Live Pixel Art Atmosphere switcher and backdrop opacity slider" width="230" /><br />
+      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel — Live Pixel Art Atmosphere switcher and backdrop opacity slider" width="230" /><br />
       <b>Live Pixel Art Atmospheres</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel v1.0.10 — Auto-scrolling synchronized lyrics" width="230" /><br />
+      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel — Auto-scrolling synchronized lyrics" width="230" /><br />
       <b>Synced Lyrics</b>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/welcome-demo.gif" alt="SpotMel v1.0.16 — Animated splash and welcome screen with Google Drive sign-in or local mode" width="230" /><br />
+      <b>Welcome &amp; Sign-In</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/profile-wall-demo.gif" alt="SpotMel v1.0.16 — Interactive Profile Wall with 3D/pixel-art physics ornaments and SpotMel Summary carousel" width="230" /><br />
+      <b>Profile Wall &amp; SpotMel Summary</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/custom-backgrounds-demo.gif" alt="SpotMel v1.0.16 — My backgrounds tab for custom photo/GIF groups and backdrop visibility slider" width="230" /><br />
+      <b>Custom Backgrounds</b>
     </td>
   </tr>
 </table>
@@ -79,6 +93,40 @@
       <img src="docs/screenshots/atmosphere-playero.webp" alt="Beach Pixel Art Atmosphere" width="230" /><br />
       <b>Atmosphere · Coastal</b><br />
       <sub>Sunsets, bonfire, pier &amp; bioluminescence</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/welcome.webp" alt="Welcome screen and Google Drive sign-in" width="230" /><br />
+      <b>Welcome &amp; Google Drive</b><br />
+      <sub>Interactive ornaments &amp; Google or local start</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/profile-wall.webp" alt="Interactive Profile Wall with 3D and pixel-art ornaments" width="230" /><br />
+      <b>Interactive Profile Wall</b><br />
+      <sub>Real-time physics, 3D vinyl &amp; cloud backup</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/spotmel-resumen.webp" alt="SpotMel Summary listening statistics carousel" width="230" /><br />
+      <b>SpotMel Summary</b><br />
+      <sub>Monthly cards &amp; local listening stats</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/custom-backgrounds.webp" alt="Custom backgrounds tab with photo/GIF groups and visibility slider" width="230" /><br />
+      <b>Custom Backgrounds</b><br />
+      <sub>Photo/GIF groups, rotation &amp; visibility</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/quick-drawer.webp" alt="Quick profile drawer and 12 nocturnal color accents" width="230" /><br />
+      <b>Quick Drawer &amp; 12 Accents</b><br />
+      <sub>Nocturnal themes, Jam, queue &amp; players</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/settings-drive.webp" alt="Spotify/YouTube Music deep links and private Google Drive backup settings" width="230" /><br />
+      <b>Deep Links &amp; Google Drive</b><br />
+      <sub>Direct links &amp; private drive.appdata backup</sub>
     </td>
   </tr>
 </table>

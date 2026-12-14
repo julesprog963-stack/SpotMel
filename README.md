@@ -13,16 +13,30 @@
 <table>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel v1.0.10 — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="230" /><br />
+      <img src="docs/screenshots/spotmel-demo.gif" alt="SpotMel — Cambio de reproductores MP3 retro, rueda táctil de volumen y botón LED LIKE" width="230" /><br />
       <b>MP3 Retro &amp; Rueda Táctil</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel v1.0.10 — Cambio de Atmósferas Pixel Art y control de opacidad en vivo" width="230" /><br />
+      <img src="docs/screenshots/atmosphere-demo.gif" alt="SpotMel — Cambio de Atmósferas Pixel Art y control de opacidad en vivo" width="230" /><br />
       <b>Atmósferas Pixel Art en vivo</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel v1.0.10 — Letras sincronizadas con seguimiento automático" width="230" /><br />
+      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel — Letras sincronizadas con seguimiento automático" width="230" /><br />
       <b>Letras sincronizadas</b>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/welcome-demo.gif" alt="SpotMel v1.0.16 — Splash animado y pantalla de bienvenida con inicio de sesión en Google Drive o modo local" width="230" /><br />
+      <b>Bienvenida &amp; Inicio de sesión</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/profile-wall-demo.gif" alt="SpotMel v1.0.16 — Muro de perfil con física de adornos 3D/pixel art y carrusel SpotMel Resumen" width="230" /><br />
+      <b>Muro Musical &amp; SpotMel Resumen</b>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/custom-backgrounds-demo.gif" alt="SpotMel v1.0.16 — Pestaña Mis fondos para grupos personalizados de fotos y GIFs con control de visibilidad" width="230" /><br />
+      <b>Mis fondos personalizados</b>
     </td>
   </tr>
 </table>
@@ -79,6 +93,40 @@
       <img src="docs/screenshots/atmosphere-playero.webp" alt="Atmósfera Estilo Playero" width="230" /><br />
       <b>Atmósfera · Playero</b><br />
       <sub>Atardeceres, fogata, muelle y bioluminiscencia</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/welcome.webp" alt="Pantalla de bienvenida e inicio de sesión con Google Drive" width="230" /><br />
+      <b>Bienvenida &amp; Google Drive</b><br />
+      <sub>Adornos interactivos e inicio con Google o local</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/profile-wall.webp" alt="Muro de perfil musical interactivo con adornos 3D y pixel art" width="230" /><br />
+      <b>Muro de perfil interactivo</b><br />
+      <sub>Física en tiempo real, vinilo 3D y respaldo en nube</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/spotmel-resumen.webp" alt="Carrusel de estadísticas SpotMel Resumen" width="230" /><br />
+      <b>SpotMel Resumen</b><br />
+      <sub>Tarjetas mensuales y estadísticas locales</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/custom-backgrounds.webp" alt="Fondos personalizados en Mis fondos con grupos y control de visibilidad" width="230" /><br />
+      <b>Mis fondos personalizados</b><br />
+      <sub>Grupos de fotos/GIFs, rotación y visibilidad</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/quick-drawer.webp" alt="Cajón rápido de perfil y 12 acentos de color nocturno" width="230" /><br />
+      <b>Cajón rápido &amp; 12 acentos</b><br />
+      <sub>Colores nocturnos, Jam, cola y reproductores</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/settings-drive.webp" alt="Ajustes de enlaces directos de Spotify/YouTube Music y respaldo privado en Google Drive" width="230" /><br />
+      <b>Deep Links &amp; Google Drive</b><br />
+      <sub>Enlaces directos y respaldo privado drive.appdata</sub>
     </td>
   </tr>
 </table>
