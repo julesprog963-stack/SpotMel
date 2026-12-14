@@ -959,3 +959,150 @@ h2,.faq-slide h3,.story-copy h3 {letter-spacing:-.045em;line-height:1.06;text-wr
   color: #e6eefc;
   font-style: italic;
 }
+
+.header nav a[href="./#instalar"],
+.header nav a[href="../#instalar"] {
+  background: #e6dfff;
+  color: #100d1b;
+  border-radius: 2rem;
+  padding: 0 1.32rem;
+  min-height: 2.38rem;
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.35rem;
+}
+
+.footer-meta-link {
+  font-size: .83rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.footer-meta-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.privacy-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  padding-block: clamp(2.6rem, 6vw, 4.4rem);
+}
+
+.privacy-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, #080a11ee 0%, #080a11c4 52%, #080a11 100%),
+    url("assets/rain.webp") center 50% / cover no-repeat;
+  opacity: .55;
+}
+
+.privacy-hero-inner {
+  display: grid;
+  gap: .9rem;
+  max-width: 52rem;
+}
+
+.privacy-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  width: fit-content;
+  padding: .34rem .72rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #0d1220d8;
+  font-family: var(--font);
+  font-size: .76rem;
+  color: var(--accent);
+}
+
+.privacy-hero h1 {
+  font-family: var(--display);
+  font-size: clamp(2.2rem, 5.2vw, 3.8rem);
+  line-height: 1.06;
+  letter-spacing: -.048em;
+}
+
+.privacy-hero-lead {
+  max-width: 60ch;
+  color: #c7cedf;
+  font-size: clamp(.98rem, 1.5vw, 1.12rem);
+  line-height: 1.58;
+}
+
+.privacy-updated {
+  font-family: var(--font);
+  font-size: .78rem;
+  color: var(--muted);
+}
+
+.privacy-section {
+  padding-block: clamp(2.2rem, 5vw, 3.8rem) 1rem;
+}
+
+.privacy-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1.15rem;
+}
+
+.privacy-card {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  padding: clamp(1.25rem, 2.5vw, 1.65rem);
+  border: 1px solid var(--border);
+  border-radius: .9rem;
+  background: linear-gradient(180deg, #101523cc 0%, #0b0e17f0 100%);
+}
+
+.privacy-card.wide {
+  grid-column: 1 / -1;
+}
+
+.privacy-card h2 {
+  font-family: var(--display);
+  font-size: clamp(1.18rem, 2vw, 1.45rem);
+  letter-spacing: -.03em;
+  color: #f3f6ff;
+}
+
+.privacy-card p,
+.privacy-list {
+  margin: 0;
+  font-size: .92rem;
+  line-height: 1.62;
+  color: #c3c7d7;
+}
+
+.privacy-list {
+  padding-left: 1.15rem;
+  display: grid;
+  gap: .48rem;
+}
+
+.privacy-list code {
+  font-family: var(--font);
+  font-size: .82em;
+  padding: .12rem .36rem;
+  border-radius: .28rem;
+  background: #171f33;
+  color: var(--accent-hover);
+}
+
+.privacy-back-row {
+  margin-top: 1.8rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+}

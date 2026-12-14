@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b13">
+  <meta name="description" content="SpotMel Privacy Policy and Terms of Service, covering private Google Drive (drive.appdata) cloud backups with zero external servers.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SpotMel">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Privacy Policy · SpotMel">
+  <meta property="og:description" content="How SpotMel protects your local music library and uses private Google Drive appDataFolder backups without external servers.">
+  <meta property="og:url" content="https://julesprog963-stack.github.io/SpotMel/en/privacy.html">
+  <meta property="og:image" content="https://julesprog963-stack.github.io/SpotMel/assets/og-banner.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Privacy Policy · SpotMel</title>
+  <link rel="canonical" href="https://julesprog963-stack.github.io/SpotMel/en/privacy.html">
+  <link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/privacy.html">
+  <link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/privacy.html">
+  <link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/privacy.html">
+  <link rel="icon" type="image/png" sizes="512x512" href="../assets/logo.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="../assets/favicon-96.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="../assets/favicon-48.png">
+  <link rel="apple-touch-icon" href="../assets/logo.png">
+  <link rel="shortcut icon" href="../favicon.ico" type="image/x-icon">
+  <link rel="preload" href="../assets/fonts/AdwaitaMono-Bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css?v=studio-10">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="external-icon" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+    <symbol id="star-icon" viewBox="0 0 24 24"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6-5.4-2.9L6.6 20l1-6L3.2 9.4l6.1-.9z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="left-icon" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  </svg>
+
+  <a class="skip" href="#contenido">Skip to content</a>
+  <header class="container header" id="inicio">
+    <a class="brand" href="./"><img src="../assets/logo.png" width="32" height="32" alt=""><span>SpotMel</span></a>
+    <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="main-nav">Menu ☰</button>
+    <nav id="main-nav" aria-label="Main navigation">
+      <a href="./#features">Features</a>
+      <a href="./#atmosferas">Backgrounds</a>
+      <a href="./#reproductores">Player skins</a>
+      <a href="./#demo">Demo</a>
+      <a href="https://github.com/julesprog963-stack/SpotMel">GitHub <svg class="icon" aria-hidden="true"><use href="#external-icon"/></svg></a>
+      <a class="language-switch" href="../privacy.html" lang="es" hreflang="es" aria-label="Leer en español">ES</a>
+      <a href="./#instalar">Install</a>
+    </nav>
+  </header>
+
+  <main id="contenido">
+    <section class="privacy-hero" aria-labelledby="privacy-title">
+      <div class="container privacy-hero-inner">
+        <span class="privacy-kicker">Privacy · Open Source (MIT)</span>
+        <h1 id="privacy-title">Privacy Policy &amp; Data Use</h1>
+        <p class="privacy-hero-lead">SpotMel runs with zero backend servers: your downloaded audio, preferences, and tokens stay encrypted on your device, and optional Google Drive sync uses only your hidden app-private folder.</p>
+        <p class="privacy-updated">Last updated: December 14, 2026</p>
+      </div>
+    </section>
+
+    <section class="container privacy-section" aria-label="Privacy policy details">
+      <div class="privacy-grid">
+        <article class="privacy-card">
+          <h2>1. No Developer Servers</h2>
+          <p>SpotMel operates no backend servers, tracking analytics, telemetry databases, or advertising SDKs. You can use the entire app locally without signing into any cloud account.</p>
+        </article>
+
+        <article class="privacy-card">
+          <h2>2. Data Requested by Google Sign-In</h2>
+          <p>If you choose to sign in with Google at startup or in Settings, SpotMel requests only three non-sensitive permissions:</p>
+          <ul class="privacy-list">
+            <li><code>drive.appdata</code>: isolated access solely to SpotMel's hidden app data folder in your Google Drive.</li>
+            <li><code>userinfo.email</code> and <code>userinfo.profile</code>: your name, email, and avatar displayed locally inside Settings.</li>
+          </ul>
+        </article>
+
+        <article class="privacy-card wide">
+          <h2>3. Private Google Drive Backups (<code>appDataFolder</code>)</h2>
+          <p>SpotMel reads and writes exclusively one file named <code>spotmel-backup-v1.json</code> inside your private <code>spaces=appDataFolder</code>. It cannot list, view, read, or modify any other files in your Google Drive.</p>
+          <ul class="privacy-list">
+            <li><strong>Included in backup:</strong> local profile (name, bio, avatar), liked tracks, local playlists, pinned audio matches, playback history/stats, and portable preferences (theme, equalizer, quality).</li>
+            <li><strong>Never uploaded to Google Drive:</strong> Spotify session cookies/tokens, Google OAuth tokens, local file system paths, or downloaded audio files.</li>
+            <li><strong>On-device encryption:</strong> sensitive OAuth tokens stored locally in SQLite are encrypted with AES-256-GCM.</li>
+          </ul>
+        </article>
+
+        <article class="privacy-card wide">
+          <h2>4. Google API Services User Data Policy</h2>
+          <p>SpotMel's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer">Google API Services User Data Policy</a>, including the <strong>Limited Use requirements</strong>. SpotMel never sells, rents, or shares user data with third parties, data brokers, or advertisers.</p>
+        </article>
+
+        <article class="privacy-card">
+          <h2>5. Optional Metadata &amp; Playback Providers</h2>
+          <p>Metadata lookups and public stream playback communicate directly from your device to YouTube Music or, if linked separately in Settings, your optional Spotify session. Those sessions never leave your device.</p>
+        </article>
+
+        <article class="privacy-card">
+          <h2>6. Control, Revocation &amp; Deletion</h2>
+          <ul class="privacy-list">
+            <li><strong>Disconnect in SpotMel:</strong> go to <strong>Settings → Google Drive Backup → Disconnect</strong> to wipe local tokens immediately.</li>
+            <li><strong>Revoke or delete in Google:</strong> revoke permissions in <a href="https://myaccount.google.com/permissions" rel="noopener noreferrer">Google Account Permissions</a> or remove hidden app data from Google Drive → Settings → Manage Apps → SpotMel.</li>
+          </ul>
+        </article>
+
+        <article class="privacy-card wide" id="terms">
+          <h2>7. Terms of Use &amp; Contact</h2>
+          <p>SpotMel is free, open-source software licensed under the <strong>MIT License</strong> for personal and educational use, provided as-is without warranty. For privacy or security questions, contact <a href="mailto:jc.ariasg984@gmail.com">jc.ariasg984@gmail.com</a> or open an issue at <a href="https://github.com/julesprog963-stack/SpotMel/issues">github.com/julesprog963-stack/SpotMel</a>.</p>
+        </article>
+      </div>
+
+      <div class="privacy-back-row">
+        <a class="button button-outline" href="./"><svg class="icon" aria-hidden="true"><use href="#left-icon"/></svg> Back to home</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container footer">
+    <a class="brand" href="./"><img src="../assets/logo.png" width="32" height="32" alt=""><span>SpotMel</span></a>
+    <div class="footer-links">
+      <a class="footer-meta-link" href="privacy.html">Privacy Policy</a>
+      <a class="footer-meta-link" href="privacy.html#terms">Terms</a>
+      <a class="star-link" href="https://github.com/julesprog963-stack/SpotMel"><svg class="icon" aria-hidden="true"><use href="#star-icon"/></svg> Like SpotMel? Give it a star on GitHub.</a>
+    </div>
+  </footer>
+
+  <script>
+    const navToggle = document.querySelector(".nav-toggle");
+    navToggle?.addEventListener("click", () => {
+      const open = navToggle.getAttribute("aria-expanded") === "true";
+      navToggle.setAttribute("aria-expanded", String(!open));
+    });
+  </script>
+</body>
+</html>

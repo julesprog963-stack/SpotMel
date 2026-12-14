@@ -12,4 +12,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/" />
   </url>
+  <url>
+    <loc>https://julesprog963-stack.github.io/SpotMel/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
+  </url>
+  <url>
+    <loc>https://julesprog963-stack.github.io/SpotMel/en/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
+  </url>
 </urlset>
