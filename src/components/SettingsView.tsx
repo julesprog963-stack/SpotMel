@@ -45,6 +45,7 @@ export function SettingsView() {
     updateInfo,
     checkingUpdate,
     checkForUpdates,
+    openUpdateModal,
     showToast,
   } = useSpotMelStore();
   const [manualCookie, setManualCookie] = useState("");
@@ -683,11 +684,17 @@ export function SettingsView() {
           <button
             type="button"
             className="secondary-btn"
-            disabled={checkingUpdate}
-            onClick={() => void checkForUpdates(true)}
+            disabled={!updateInfo?.hasUpdate && checkingUpdate}
+            onClick={() => {
+              if (updateInfo?.hasUpdate) {
+                openUpdateModal();
+              } else {
+                void checkForUpdates(true);
+              }
+            }}
           >
-            <RefreshCw size={15} className={checkingUpdate ? "spin" : ""} />
-            {checkingUpdate
+            <RefreshCw size={15} className={!updateInfo?.hasUpdate && checkingUpdate ? "spin" : ""} />
+            {!updateInfo?.hasUpdate && checkingUpdate
               ? t("set.checkingUpdates")
               : updateInfo?.hasUpdate
                 ? t("set.updateAvailable", { ver: updateInfo.latestVersion })

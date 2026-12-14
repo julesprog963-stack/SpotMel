@@ -219,6 +219,7 @@ interface SpotMelStore {
   setDragPayload: (payload: DragPayload | null) => void;
   checkForUpdates: (manual?: boolean) => Promise<void>;
   maybeAutoCheckUpdates: () => void;
+  openUpdateModal: () => void;
   closeUpdateModal: (skipThisVersion?: boolean) => void;
   showToast: (msg: string) => void;
   setGoogleSyncStatus: (status: GoogleSyncStatus | null) => void;
@@ -236,7 +237,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.15";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.16";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -1168,6 +1169,11 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     const elapsed = Date.now() - lastUpdateCheckAt;
     if (lastUpdateCheckAt === 0 || !lastUpdateCheckOk || elapsed >= 10 * 60_000) {
       void get().checkForUpdates(false);
+    }
+  },
+  openUpdateModal: () => {
+    if (get().updateInfo?.hasUpdate) {
+      set({ updateModalOpen: true });
     }
   },
   closeUpdateModal: (skipThisVersion = false) => {

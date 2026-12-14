@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 interface SplashScreenProps {
   initialized: boolean;
@@ -35,6 +35,11 @@ export function SplashScreen({ initialized, startingLabel, onFinish }: SplashScr
   const [minDrawDone, setMinDrawDone] = useState(false);
   const [showSlowHint, setShowSlowHint] = useState(false);
   const [exiting, setExiting] = useState(false);
+  const onFinishRef = useRef(onFinish);
+
+  useEffect(() => {
+    onFinishRef.current = onFinish;
+  }, [onFinish]);
 
   useEffect(() => {
     const reducedMotion =
@@ -52,13 +57,13 @@ export function SplashScreen({ initialized, startingLabel, onFinish }: SplashScr
   }, []);
 
   useEffect(() => {
-    if (!initialized || !minDrawDone || exiting) return;
+    if (!initialized || !minDrawDone) return;
     setExiting(true);
     const doneTimer = window.setTimeout(() => {
-      onFinish();
+      onFinishRef.current();
     }, 280);
     return () => window.clearTimeout(doneTimer);
-  }, [initialized, minDrawDone, exiting, onFinish]);
+  }, [initialized, minDrawDone]);
 
   return (
     <div

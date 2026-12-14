@@ -22,6 +22,7 @@ export function Modals() {
     diagnostics,
     initialized,
     welcomeDone,
+    updateModalOpen,
     showToast,
   } = useSpotMelStore();
 
@@ -35,7 +36,7 @@ export function Modals() {
   const linksDialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (!initialized || !welcomeDone || diagnostics?.platform !== "android") return;
+    if (!initialized || !welcomeDone || updateModalOpen || diagnostics?.platform !== "android") return;
     try {
       if (localStorage.getItem("spotmel-links-onboard-v1") === "1") return;
     } catch {
@@ -58,7 +59,7 @@ export function Modals() {
         .catch(() => {});
     }, 1800);
     return () => window.clearTimeout(timer);
-  }, [initialized, welcomeDone, diagnostics?.platform]);
+  }, [initialized, welcomeDone, updateModalOpen, diagnostics?.platform]);
 
   useEffect(() => {
     const dlg = linksDialogRef.current;

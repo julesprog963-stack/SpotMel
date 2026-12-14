@@ -1947,7 +1947,7 @@ h3,
   .toast-banner {
     position: fixed !important;
     bottom: calc(var(--mobile-nav-height, 64px) + 74px + env(safe-area-inset-bottom, 0px)) !important;
-    z-index: 100 !important;
+    z-index: 10050 !important;
   }
 }
 
@@ -5039,7 +5039,7 @@ h3,
 
 /* First-launch Session Chooser (Google Sign-In or Continue Locally) */
 .toast-banner {
-  z-index: 260;
+  z-index: 10050;
 }
 
 .welcome-gate {

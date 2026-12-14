@@ -2179,12 +2179,14 @@
   }
 
   .spotmel-dialog {
+    box-sizing: border-box;
     background: var(--bg-elevated);
     color: var(--text-primary);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
     padding: 20px;
     width: min(440px, 92vw);
+    max-width: calc(100vw - 24px);
     max-height: 85dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -3201,8 +3203,30 @@
   }
 }
 
+.update-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 16px)) 12px
+    max(16px, env(safe-area-inset-bottom, 16px));
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  box-sizing: border-box;
+}
+
 .update-dialog {
   width: min(470px, 92vw);
+}
+
+.update-modal-card {
+  width: min(470px, 100%);
+  max-height: min(
+    85dvh,
+    calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+  );
+  margin: 0;
 }
 
 .update-title-block {
