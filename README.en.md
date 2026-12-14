@@ -80,48 +80,14 @@
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-night.webp" alt="Rainy Night Pixel Art Atmosphere" width="230" /><br />
-      <b>Atmosphere · Rainy Night</b><br />
-      <sub>6 nocturnal pixel-art scenes</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-folklorico.webp" alt="Folklorico Pixel Art Atmosphere" width="230" /><br />
-      <b>Atmosphere · Folklórico</b><br />
-      <sub>Plaza, cempasúchil, alley &amp; fairgrounds</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-playero.webp" alt="Beach Pixel Art Atmosphere" width="230" /><br />
-      <b>Atmosphere · Coastal</b><br />
-      <sub>Sunsets, bonfire, pier &amp; bioluminescence</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/welcome.webp" alt="Welcome screen and Google Drive sign-in" width="230" /><br />
-      <b>Welcome &amp; Google Drive</b><br />
-      <sub>Interactive ornaments &amp; Google or local start</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/profile-wall.webp" alt="Interactive Profile Wall with 3D and pixel-art ornaments" width="230" /><br />
-      <b>Interactive Profile Wall</b><br />
-      <sub>Real-time physics, 3D vinyl &amp; cloud backup</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/spotmel-resumen.webp" alt="SpotMel Summary listening statistics carousel" width="230" /><br />
-      <b>SpotMel Summary</b><br />
-      <sub>Monthly cards &amp; local listening stats</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/custom-backgrounds.webp" alt="Custom backgrounds tab with photo/GIF groups and visibility slider" width="230" /><br />
-      <b>Custom Backgrounds</b><br />
-      <sub>Photo/GIF groups, rotation &amp; visibility</sub>
-    </td>
-    <td align="center" width="33%">
       <img src="docs/screenshots/quick-drawer.webp" alt="Quick profile drawer and 12 nocturnal color accents" width="230" /><br />
       <b>Quick Drawer &amp; 12 Accents</b><br />
       <sub>Nocturnal themes, Jam, queue &amp; players</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/settings-spotify.webp" alt="Bilingual language selector and Spotify login without API keys" width="230" /><br />
+      <b>No-API Spotify &amp; Bilingual</b><br />
+      <sub>WebView / sp_dc login &amp; instant language switch</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/settings-drive.webp" alt="Spotify/YouTube Music deep links and private Google Drive backup settings" width="230" /><br />

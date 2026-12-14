@@ -80,48 +80,14 @@
   </tr>
   <tr>
     <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-night.webp" alt="Atmósfera Noche Lluviosa" width="230" /><br />
-      <b>Atmósfera · Noche lluviosa</b><br />
-      <sub>6 escenarios pixel art nocturnos</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-folklorico.webp" alt="Atmósfera Estilo Folklórico" width="230" /><br />
-      <b>Atmósfera · Folklórico</b><br />
-      <sub>Plaza, cempasúchil, callejón y feria</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/atmosphere-playero.webp" alt="Atmósfera Estilo Playero" width="230" /><br />
-      <b>Atmósfera · Playero</b><br />
-      <sub>Atardeceres, fogata, muelle y bioluminiscencia</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/welcome.webp" alt="Pantalla de bienvenida e inicio de sesión con Google Drive" width="230" /><br />
-      <b>Bienvenida &amp; Google Drive</b><br />
-      <sub>Adornos interactivos e inicio con Google o local</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/profile-wall.webp" alt="Muro de perfil musical interactivo con adornos 3D y pixel art" width="230" /><br />
-      <b>Muro de perfil interactivo</b><br />
-      <sub>Física en tiempo real, vinilo 3D y respaldo en nube</sub>
-    </td>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/spotmel-resumen.webp" alt="Carrusel de estadísticas SpotMel Resumen" width="230" /><br />
-      <b>SpotMel Resumen</b><br />
-      <sub>Tarjetas mensuales y estadísticas locales</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
-      <img src="docs/screenshots/custom-backgrounds.webp" alt="Fondos personalizados en Mis fondos con grupos y control de visibilidad" width="230" /><br />
-      <b>Mis fondos personalizados</b><br />
-      <sub>Grupos de fotos/GIFs, rotación y visibilidad</sub>
-    </td>
-    <td align="center" width="33%">
       <img src="docs/screenshots/quick-drawer.webp" alt="Cajón rápido de perfil y 12 acentos de color nocturno" width="230" /><br />
       <b>Cajón rápido &amp; 12 acentos</b><br />
       <sub>Colores nocturnos, Jam, cola y reproductores</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/settings-spotify.webp" alt="Ajustes de idioma bilingüe e inicio de sesión de Spotify sin claves API" width="230" /><br />
+      <b>Spotify sin API &amp; Bilingüe</b><br />
+      <sub>Sesión WebView / sp_dc e idioma al instante</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/settings-drive.webp" alt="Ajustes de enlaces directos de Spotify/YouTube Music y respaldo privado en Google Drive" width="230" /><br />
