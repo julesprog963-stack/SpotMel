@@ -6,8 +6,10 @@ import android.content.Intent
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.webkit.CookieManager
 import androidx.core.content.ContextCompat
@@ -125,6 +127,9 @@ object SpotMelAudioBridge {
     external fun nativeOnSpotifyAuthError(error: String)
 
     @JvmStatic
+    external fun nativeOnExternalUrl(url: String)
+
+    @JvmStatic
     fun openSpotifyLogin() {
         val ctx = appContext ?: return
         val intent = Intent(ctx, SpotifyLoginActivity::class.java).apply {
@@ -161,6 +166,141 @@ object SpotMelAudioBridge {
             ctx.startActivity(intent)
         }.onFailure { t ->
             Log.w(TAG, "Could not open external web URL", t)
+        }
+    }
+
+    @JvmStatic
+    fun shareText(title: String, text: String): Boolean {
+        val ctx = appContext ?: return false
+        return runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(send, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(chooser)
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "shareText failed", t)
+            false
+        }
+    }
+
+    @JvmStatic
+    fun shareImageBase64(title: String, text: String, pngBase64: String): Boolean {
+        val ctx = appContext ?: return false
+        return runCatching {
+            val bytes = android.util.Base64.decode(pngBase64, android.util.Base64.DEFAULT)
+            val file = File(ctx.cacheDir, "spotmel-share-card.png")
+            file.outputStream().use { it.write(bytes) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                ctx,
+                "${ctx.packageName}.fileprovider",
+                file
+            )
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, text)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(send, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(chooser)
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "shareImageBase64 failed", t)
+            false
+        }
+    }
+
+    @JvmStatic
+    fun areSpotifyLinksEnabled(): Boolean {
+        val ctx = appContext ?: return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        return runCatching {
+            val dvm = ctx.getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+                ?: return false
+            val state = dvm.getDomainVerificationUserState(ctx.packageName) ?: return false
+            val hostState = state.hostToStateMap["open.spotify.com"]
+            hostState == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED ||
+                hostState == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+        }.getOrDefault(false)
+    }
+
+    @JvmStatic
+    fun openDefaultLinkSettings(): Boolean {
+        val ctx = appContext ?: return false
+        return runCatching {
+            val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS
+            } else {
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+            }
+            val intent = Intent(action, Uri.parse("package:${ctx.packageName}")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "openDefaultLinkSettings failed", t)
+            runCatching {
+                val fallback = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${ctx.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ctx.startActivity(fallback)
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    @JvmStatic
+    fun openInSpotify(url: String): Boolean {
+        val ctx = appContext ?: return false
+        val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+        val pm = ctx.packageManager
+
+        for (pkg in listOf("com.spotify.music", "com.spotify.lite")) {
+            val spotifyIntent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (spotifyIntent.resolveActivity(pm) != null) {
+                return runCatching {
+                    ctx.startActivity(spotifyIntent)
+                    true
+                }.getOrDefault(false)
+            }
+        }
+
+        // Fallback: launch a non-SpotMel viewer (browser) so we never loop back into SpotMel
+        return runCatching {
+            val base = Intent(Intent.ACTION_VIEW, parsed)
+            val resolved = pm.queryIntentActivities(base, 0)
+            val externalTarget = resolved.firstOrNull { info ->
+                val pkg = info.activityInfo?.packageName ?: ""
+                pkg.isNotEmpty() && pkg != ctx.packageName && !pkg.startsWith("com.spotmel.")
+            }
+            val launch = Intent(Intent.ACTION_VIEW, parsed).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (externalTarget != null) {
+                    setPackage(externalTarget.activityInfo.packageName)
+                }
+            }
+            ctx.startActivity(launch)
+            true
+        }.getOrElse { t ->
+            Log.w(TAG, "openInSpotify failed", t)
+            false
         }
     }
 
@@ -551,6 +691,29 @@ object SpotMelAudioBridge {
                 le.enabled = normalize
                 le.setTargetGain(if (normalize) 450 else 0)
             }
+        }
+    }
+
+    @Volatile
+    private var hostActivityRef: java.lang.ref.WeakReference<MainActivity>? = null
+
+    @JvmStatic
+    fun setHostActivity(activity: MainActivity) {
+        hostActivityRef = java.lang.ref.WeakReference(activity)
+    }
+
+    external fun nativeOnGoogleToken(token: String)
+    external fun nativeOnGoogleError(error: String)
+
+    @JvmStatic
+    fun startGoogleDriveAuth(silentOnly: Boolean) {
+        val act = hostActivityRef?.get()
+        if (act == null || act.isFinishing || act.isDestroyed) {
+            nativeOnGoogleError("La ventana de SpotMel no está activa para abrir Google.")
+            return
+        }
+        mainHandler.post {
+            act.launchGoogleDriveAuth(silentOnly)
         }
     }
 }

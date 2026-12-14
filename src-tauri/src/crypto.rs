@@ -13,6 +13,11 @@ pub const SENSITIVE_SETTING_KEYS: &[&str] = &[
     "spotify_refresh_token",
     "spotify_pkce_verifier",
     "spotify_pkce_state",
+    "google_access_token",
+    "google_refresh_token",
+    "google_client_secret",
+    "google_pkce_verifier",
+    "google_pkce_state",
 ];
 
 pub fn is_sensitive_key(key: &str) -> bool {

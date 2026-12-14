@@ -4,12 +4,14 @@ import {
   ArrowDown,
   Disc3,
   Download,
+  ExternalLink,
   Heart,
   ListEnd,
   ListPlus,
   MoreVertical,
   Pause,
   Play,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -44,6 +46,7 @@ export function TrackList({
     navigate,
     openSourcePicker,
     setAddToPlaylistTrack,
+    setShareTrack,
     setDragPayload,
     setPlayerState,
     refreshDownloads,
@@ -328,7 +331,7 @@ export function TrackList({
                       {track.artists.map((artist, aIdx) => (
                         <span key={`${artist.id || artist.name}-${aIdx}`}>
                           {aIdx > 0 && ", "}
-                          {artist.id ? (
+                          {artist.id || artist.name ? (
                             <button
                               type="button"
                               className="inline-link"
@@ -337,7 +340,7 @@ export function TrackList({
                                 navigate({
                                   page: "artist",
                                   provider: track.provider,
-                                  id: artist.id,
+                                  id: artist.id || artist.name,
                                 });
                               }}
                             >
@@ -509,6 +512,31 @@ export function TrackList({
                       onClick={() => {
                         const tTrack = menuTrack;
                         setMenuTrack(null);
+                        setShareTrack(tTrack);
+                      }}
+                    >
+                      <Share2 size={18} /> {t("tracks.shareTrack")}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const tTrack = menuTrack;
+                        setMenuTrack(null);
+                        showToast(t("ext.openingSpotify"));
+                        void api.openTrackInSpotify(tTrack).catch(() => {
+                          showToast(t("ext.spotifyErr"));
+                        });
+                      }}
+                    >
+                      <ExternalLink size={18} /> {t("tracks.openInSpotify")}
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        const tTrack = menuTrack;
+                        setMenuTrack(null);
                         void openSourcePicker(tTrack);
                       }}
                     >
@@ -561,7 +589,7 @@ export function TrackList({
                         <Disc3 size={18} /> {t("tracks.goToAlbum")}
                       </button>
                     )}
-                    {menuTrack.artists[0]?.id && (
+                    {(menuTrack.artists[0]?.id || menuTrack.artists[0]?.name) && (
                       <button
                         type="button"
                         role="menuitem"
@@ -571,7 +599,7 @@ export function TrackList({
                           navigate({
                             page: "artist",
                             provider: tTrack.provider,
-                            id: tTrack.artists[0].id,
+                            id: tTrack.artists[0].id || tTrack.artists[0].name,
                           });
                         }}
                       >

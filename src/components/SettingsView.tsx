@@ -1,4 +1,5 @@
-import { useState, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { GoogleDriveSettingsSection } from "./GoogleDriveSettingsSection";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -6,6 +7,7 @@ import {
   Disc3,
   Globe,
   Layers,
+  Link2,
   LogIn,
   LogOut,
   Palette,
@@ -48,6 +50,17 @@ export function SettingsView() {
   const [manualCookie, setManualCookie] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
+  const [linksEnabled, setLinksEnabled] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (diagnostics?.platform !== "android") return;
+    const checkLinks = () => {
+      void api.areSpotifyLinksEnabled().then(setLinksEnabled).catch(() => {});
+    };
+    checkLinks();
+    window.addEventListener("spotmel-resume", checkLinks);
+    return () => window.removeEventListener("spotmel-resume", checkLinks);
+  }, [diagnostics?.platform]);
 
   if (!settings) return null;
 
@@ -275,6 +288,44 @@ export function SettingsView() {
           </button>
         </div>
       </section>
+
+      {/* Open with SpotMel (Spotify & YouTube Music deep-link settings) */}
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <Link2 size={18} />
+          </span>
+          <div style={{ flex: 1 }}>
+            <h2>{t("set.linksTitle")}</h2>
+            <p>{t("set.linksDesc")}</p>
+          </div>
+          {diagnostics?.platform === "android" && (
+            <span className="settings-links-badge" data-active={linksEnabled}>
+              {linksEnabled ? t("set.linksStatusActive") : t("set.linksStatusPending")}
+            </span>
+          )}
+        </div>
+        {diagnostics?.platform === "android" ? (
+          <div className="settings-links-actions">
+            <button
+              type="button"
+              className="secondary-btn settings-links-btn"
+              onClick={() => void api.openAndroidLinkSettings()}
+            >
+              <Link2 size={15} /> {linksEnabled ? t("set.linksBtnActive") : t("set.linksBtn")}
+            </button>
+            <p className="muted-text" style={{ margin: 0 }}>
+              {t("set.linksHint")}
+            </p>
+          </div>
+        ) : (
+          <p className="muted-text" style={{ margin: 0 }}>
+            {t("set.linksDesktop")}
+          </p>
+        )}
+      </section>
+
+      <GoogleDriveSettingsSection />
 
       {/* Color Palettes */}
       <section className="settings-group">

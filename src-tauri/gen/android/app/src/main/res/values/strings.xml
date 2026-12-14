@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">"SpotMel"</string>
     <string name="main_activity_title">"SpotMel"</string>
+    <string name="open_with_spotmel">"Open with SpotMel"</string>
 </resources>

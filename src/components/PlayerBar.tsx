@@ -198,12 +198,12 @@ export function PlayerBar() {
                   {track.artists.map((a, idx) => (
                     <span key={`${a.id || a.name}-${idx}`}>
                       {idx > 0 && ", "}
-                      {a.id ? (
+                      {a.id || a.name ? (
                         <button
                           type="button"
                           className="inline-link"
                           onClick={() =>
-                            navigate({ page: "artist", provider: track.provider, id: a.id })
+                            navigate({ page: "artist", provider: track.provider, id: a.id || a.name })
                           }
                         >
                           {a.name}

@@ -8,6 +8,7 @@ import type {
   BrowseSection,
   DownloadEntry,
   EnvDiagnostics,
+  ExternalOpenResult,
   JamState,
   LyricsData,
   MetadataProviderId,
@@ -187,7 +188,30 @@ export const api = {
 
   checkAppUpdate: () => invoke<UpdateInfo>("check_app_update"),
   openReleaseUrl: (url: string) => invoke<void>("open_release_url", { url }),
+  takePendingExternalUrl: () => invoke<string | null>("take_pending_external_url"),
+  openExternalUrl: (url: string) => invoke<ExternalOpenResult>("open_external_url", { url }),
+  shareTrackNative: (title: string, text: string, pngBase64: string | null) =>
+    invoke<boolean>("share_track_native", { title, text, pngBase64 }),
+  resolveSpotifyShareUrl: (track: Track) =>
+    invoke<string>("resolve_spotify_share_url", { track }),
+  openTrackInSpotify: (track: Track) =>
+    invoke<string>("open_track_in_spotify", { track }),
+  areSpotifyLinksEnabled: () =>
+    invoke<boolean>("are_spotify_links_enabled"),
+  openAndroidLinkSettings: () =>
+    invoke<boolean>("open_android_link_settings"),
 };
+
+export function isExternalMusicUrl(raw: string): boolean {
+  const s = raw.trim().toLowerCase();
+  return (
+    s.startsWith("spotify:") ||
+    s.startsWith("spotmel:") ||
+    /^https?:\/\/(open\.spotify\.com|spotify\.link|spoti\.fi|music\.youtube\.com|youtu\.be|(www\.)?youtube\.com\/(watch|playlist))\b/.test(
+      s,
+    )
+  );
+}
 
 export function trackKey(t: Track): string {
   return `${t.provider}:${t.id}`;

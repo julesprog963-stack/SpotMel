@@ -18,6 +18,11 @@ static APP_HANDLE: StdMutex<Option<AppHandle>> = StdMutex::new(None);
 static PENDING_OAUTH_CODE: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_OAUTH_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_SP_DC: StdMutex<Option<String>> = StdMutex::new(None);
+static PENDING_EXTERNAL_URL: StdMutex<Option<String>> = StdMutex::new(None);
+static PENDING_GOOGLE_TOKEN: StdMutex<Option<String>> = StdMutex::new(None);
+static PENDING_GOOGLE_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
+static SILENT_GOOGLE_WAITER: StdMutex<Option<tokio::sync::oneshot::Sender<Result<String, String>>>> =
+    StdMutex::new(None);
 static WEBVIEW_FOREGROUND: AtomicBool = AtomicBool::new(true);
 
 pub fn is_foreground() -> bool {
@@ -42,6 +47,16 @@ pub fn set_app_handle(app: &AppHandle) {
     if let Ok(mut pending_err) = PENDING_OAUTH_ERROR.lock() {
         if let Some(err) = pending_err.take() {
             let _ = app.emit("spotify-oauth-error", err);
+        }
+    }
+    if let Ok(mut pending_gtok) = PENDING_GOOGLE_TOKEN.lock() {
+        if let Some(token) = pending_gtok.take() {
+            let _ = app.emit("google-auth-token", token);
+        }
+    }
+    if let Ok(mut pending_gerr) = PENDING_GOOGLE_ERROR.lock() {
+        if let Some(err) = pending_gerr.take() {
+            let _ = app.emit("google-auth-error", err);
         }
     }
     if let Ok(mut pending_cookie) = PENDING_SP_DC.lock() {
@@ -238,6 +253,103 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnSpotifyAu
     }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnExternalUrl(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    url: JString<'_>,
+) {
+    let url_str = get_jstring(&mut env, &url).trim().to_string();
+    if url_str.is_empty() {
+        return;
+    }
+    if let Ok(mut pending) = PENDING_EXTERNAL_URL.lock() {
+        *pending = Some(url_str.clone());
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("external-url", url_str);
+        }
+    }
+}
+
+pub fn take_pending_external_url() -> Option<String> {
+    PENDING_EXTERNAL_URL
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())
+}
+
+pub fn share_text(title: &str, text: &str) -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let j_title = env.new_string(title).map_err(|e| e.to_string())?;
+        let j_text = env.new_string(text).map_err(|e| e.to_string())?;
+        let res = env
+            .call_static_method(
+                cls,
+                "shareText",
+                "(Ljava/lang/String;Ljava/lang/String;)Z",
+                &[JValue::Object(&j_title), JValue::Object(&j_text)],
+            )
+            .map_err(|e| format!("JNI shareText: {e}"))?;
+        Ok(res.z().unwrap_or(false))
+    })
+}
+
+pub fn share_image_base64(title: &str, text: &str, png_base64: &str) -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let j_title = env.new_string(title).map_err(|e| e.to_string())?;
+        let j_text = env.new_string(text).map_err(|e| e.to_string())?;
+        let j_png = env.new_string(png_base64).map_err(|e| e.to_string())?;
+        let res = env
+            .call_static_method(
+                cls,
+                "shareImageBase64",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+                &[
+                    JValue::Object(&j_title),
+                    JValue::Object(&j_text),
+                    JValue::Object(&j_png),
+                ],
+            )
+            .map_err(|e| format!("JNI shareImageBase64: {e}"))?;
+        Ok(res.z().unwrap_or(false))
+    })
+}
+
+pub fn are_spotify_links_enabled() -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let res = env
+            .call_static_method(cls, "areSpotifyLinksEnabled", "()Z", &[])
+            .map_err(|e| format!("JNI areSpotifyLinksEnabled: {e}"))?;
+        Ok(res.z().unwrap_or(false))
+    })
+}
+
+pub fn open_default_link_settings() -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let res = env
+            .call_static_method(cls, "openDefaultLinkSettings", "()Z", &[])
+            .map_err(|e| format!("JNI openDefaultLinkSettings: {e}"))?;
+        Ok(res.z().unwrap_or(false))
+    })
+}
+
+pub fn open_in_spotify(url: &str) -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
+        let res = env
+            .call_static_method(
+                cls,
+                "openInSpotify",
+                "(Ljava/lang/String;)Z",
+                &[JValue::Object(&j_url)],
+            )
+            .map_err(|e| format!("JNI openInSpotify: {e}"))?;
+        Ok(res.z().unwrap_or(false))
+    })
+}
+
 pub fn open_spotify_login() -> Result<(), String> {
     with_bridge(|env, cls| {
         env.call_static_method(cls, "openSpotifyLogin", "()V", &[])
@@ -430,4 +542,103 @@ pub fn apply_audio_filters(eq_bands: &[f32], normalize: bool) -> Result<(), Stri
         .map_err(|e| format!("JNI applyAudioEffects: {e}"))?;
         Ok(())
     })
+}
+
+pub fn start_google_auth(silent_only: bool) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        env.call_static_method(
+            cls,
+            "startGoogleDriveAuth",
+            "(Z)V",
+            &[JValue::Bool(if silent_only { 1 } else { 0 } as jboolean)],
+        )
+        .map_err(|e| format!("JNI startGoogleDriveAuth: {e}"))?;
+        Ok(())
+    })
+}
+
+pub async fn refresh_google_token_silent() -> Result<String, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Ok(mut slot) = SILENT_GOOGLE_WAITER.lock() {
+        *slot = Some(tx);
+    }
+    if let Err(e) = start_google_auth(true) {
+        if let Ok(mut slot) = SILENT_GOOGLE_WAITER.lock() {
+            *slot = None;
+        }
+        return Err(e);
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(12), rx).await {
+        Ok(Ok(Ok(token))) => Ok(token),
+        Ok(Ok(Err(err))) => {
+            if err == "NEEDS_INTERACTION" {
+                Err("Tu sesión de Google Drive necesita confirmarse de nuevo. Toca Conectar con Google Drive.".to_string())
+            } else {
+                Err(err)
+            }
+        }
+        Ok(Err(_)) | Err(_) => {
+            if let Ok(mut slot) = SILENT_GOOGLE_WAITER.lock() {
+                *slot = None;
+            }
+            Err("No se pudo renovar el acceso silencioso a Google Drive. Toca Conectar con Google Drive.".to_string())
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnGoogleToken(
+    mut env: JNIEnv,
+    _class: JClass,
+    jtoken: JString,
+) {
+    let token = env
+        .get_string(&jtoken)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if token.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut waiter) = SILENT_GOOGLE_WAITER.lock() {
+        if let Some(tx) = waiter.take() {
+            let _ = tx.send(Ok(token));
+            return;
+        }
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("google-auth-token", token);
+            return;
+        }
+    }
+    if let Ok(mut pending) = PENDING_GOOGLE_TOKEN.lock() {
+        *pending = Some(token);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnGoogleError(
+    mut env: JNIEnv,
+    _class: JClass,
+    jerr: JString,
+) {
+    let err = env
+        .get_string(&jerr)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| "Error conectando con Google".to_string());
+    if let Ok(mut waiter) = SILENT_GOOGLE_WAITER.lock() {
+        if let Some(tx) = waiter.take() {
+            let _ = tx.send(Err(err));
+            return;
+        }
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("google-auth-error", err);
+            return;
+        }
+    }
+    if let Ok(mut pending) = PENDING_GOOGLE_ERROR.lock() {
+        *pending = Some(err);
+    }
 }

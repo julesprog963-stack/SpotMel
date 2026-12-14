@@ -26,6 +26,13 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Scope
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewCompat
@@ -46,6 +53,96 @@ class MainActivity : TauriActivity() {
 
   private var stoppedSinceElapsedMs: Long = 0L
 
+  private val googleAuthLauncher =
+    registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+      handleGoogleAuthResult(result.resultCode, result.data)
+    }
+
+  fun launchGoogleDriveAuth(silentOnly: Boolean) {
+    val request = AuthorizationRequest.builder()
+      .setRequestedScopes(
+        listOf(
+          Scope("https://www.googleapis.com/auth/drive.appdata"),
+          Scope("https://www.googleapis.com/auth/userinfo.email"),
+          Scope("https://www.googleapis.com/auth/userinfo.profile")
+        )
+      )
+      .build()
+
+    Identity.getAuthorizationClient(this)
+      .authorize(request)
+      .addOnSuccessListener { authResult ->
+        if (authResult.hasResolution()) {
+          if (silentOnly) {
+            SpotMelAudioBridge.nativeOnGoogleError("NEEDS_INTERACTION")
+            return@addOnSuccessListener
+          }
+          val pendingIntent = authResult.pendingIntent
+          if (pendingIntent != null) {
+            runCatching {
+              googleAuthLauncher.launch(
+                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+              )
+            }.onFailure { err ->
+              SpotMelAudioBridge.nativeOnGoogleError(
+                "No se pudo abrir el selector de cuenta Google: ${err.localizedMessage ?: "error"}"
+              )
+            }
+          } else {
+            SpotMelAudioBridge.nativeOnGoogleError("Google no devolvió pantalla de autorización.")
+          }
+        } else {
+          val token = authResult.accessToken
+          if (!token.isNullOrBlank()) {
+            SpotMelAudioBridge.nativeOnGoogleToken(token)
+          } else {
+            SpotMelAudioBridge.nativeOnGoogleError("Google no devolvió un token de acceso.")
+          }
+        }
+      }
+      .addOnFailureListener { exc ->
+        val apiEx = exc as? ApiException
+        val msg = when (apiEx?.statusCode) {
+          CommonStatusCodes.DEVELOPER_ERROR ->
+            "Google Auth sin configurar para esta firma APK (error 10). Verifica el SHA-1 en Google Cloud Console (ver docs/GOOGLE_DRIVE_SETUP.md)."
+          CommonStatusCodes.CANCELED ->
+            "Inicio de sesión con Google cancelado."
+          CommonStatusCodes.NETWORK_ERROR ->
+            "Sin conexión de red para conectar con Google."
+          else ->
+            exc.localizedMessage ?: "No se pudo autorizar Google Drive."
+        }
+        SpotMelAudioBridge.nativeOnGoogleError(msg)
+      }
+  }
+
+  private fun handleGoogleAuthResult(resultCode: Int, data: android.content.Intent?) {
+    if (resultCode != RESULT_OK || data == null) {
+      SpotMelAudioBridge.nativeOnGoogleError("Inicio de sesión con Google cancelado.")
+      return
+    }
+    try {
+      val authResult = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
+      val token = authResult.accessToken
+      if (!token.isNullOrBlank()) {
+        SpotMelAudioBridge.nativeOnGoogleToken(token)
+      } else {
+        SpotMelAudioBridge.nativeOnGoogleError("No se recibió token de acceso de Google.")
+      }
+    } catch (e: ApiException) {
+      val msg = if (e.statusCode == CommonStatusCodes.CANCELED) {
+        "Inicio de sesión con Google cancelado."
+      } else {
+        "Error completando acceso a Google Drive (${e.statusCode}): ${e.localizedMessage ?: ""}".trim()
+      }
+      SpotMelAudioBridge.nativeOnGoogleError(msg)
+    } catch (e: Exception) {
+      SpotMelAudioBridge.nativeOnGoogleError(
+        e.localizedMessage ?: "Error inesperado completando Google Drive."
+      )
+    }
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -53,6 +150,7 @@ class MainActivity : TauriActivity() {
     )
     super.onCreate(savedInstanceState)
     SpotMelAudioBridge.initialize(applicationContext)
+    SpotMelAudioBridge.setHostActivity(this)
     SpotMelAudioBridge.setForeground(true)
     requestNotificationPermissionIfNeeded()
     handleSpotifyIntent(intent)
@@ -306,15 +404,43 @@ class MainActivity : TauriActivity() {
   }
 
   private fun handleSpotifyIntent(intent: Intent?) {
-    val uri = intent?.data ?: return
-    if (uri.scheme == "spotmel" && uri.host == "callback") {
-      val err = uri.getQueryParameter("error")
-      if (!err.isNullOrBlank()) {
-        runCatching { SpotMelAudioBridge.nativeOnOAuthError(err) }
+    if (intent == null) return
+    val uri = intent.data
+    if (uri != null) {
+      if (uri.scheme == "spotmel" && uri.host == "callback") {
+        val err = uri.getQueryParameter("error")
+        if (!err.isNullOrBlank()) {
+          runCatching { SpotMelAudioBridge.nativeOnOAuthError(err) }
+          return
+        }
+        val code = uri.getQueryParameter("code") ?: return
+        runCatching { SpotMelAudioBridge.nativeOnOAuthCode(code) }
         return
       }
-      val code = uri.getQueryParameter("code") ?: return
-      runCatching { SpotMelAudioBridge.nativeOnOAuthCode(code) }
+      val scheme = uri.scheme?.lowercase()
+      val host = uri.host?.lowercase()
+      if (scheme == "spotify" ||
+        scheme == "spotmel" ||
+        host == "open.spotify.com" ||
+        host == "spotify.link" ||
+        host == "spoti.fi" ||
+        host == "music.youtube.com" ||
+        host == "youtu.be"
+      ) {
+        runCatching { SpotMelAudioBridge.nativeOnExternalUrl(uri.toString()) }
+        return
+      }
+    }
+
+    val sharedText = when (intent.action) {
+      Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+      Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+      else -> null
+    }
+    if (!sharedText.isNullOrBlank()) {
+      val match = Regex("(https?://\\S+|spotify:\\S+|spotmel:\\S+)", RegexOption.IGNORE_CASE).find(sharedText) ?: return
+      val candidate = match.value.trimEnd('.', ',', ';', ')', ']', '>')
+      runCatching { SpotMelAudioBridge.nativeOnExternalUrl(candidate) }
     }
   }
 }

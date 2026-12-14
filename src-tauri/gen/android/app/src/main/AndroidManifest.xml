@@ -39,8 +39,60 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="spotmel" android:host="callback" />
+                <data android:scheme="spotmel" android:host="open" />
+                <data android:scheme="spotmel" android:host="track" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/track" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/album" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/playlist" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/artist" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/search" />
+                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/intl-" />
+                <data android:scheme="http" android:host="open.spotify.com" android:pathPrefix="/track" />
+                <data android:scheme="http" android:host="open.spotify.com" android:pathPrefix="/album" />
+                <data android:scheme="http" android:host="open.spotify.com" android:pathPrefix="/playlist" />
+                <data android:scheme="http" android:host="open.spotify.com" android:pathPrefix="/artist" />
+                <data android:scheme="http" android:host="open.spotify.com" android:pathPrefix="/search" />
+                <data android:scheme="http" android:host="open.spotify.com" android:pathPrefix="/intl-" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="spotify.link" />
+                <data android:scheme="https" android:host="spoti.fi" />
+                <data android:scheme="https" android:host="music.youtube.com" android:pathPrefix="/watch" />
+                <data android:scheme="https" android:host="music.youtube.com" android:pathPrefix="/playlist" />
+                <data android:scheme="https" android:host="youtu.be" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="spotify" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".OpenWithSpotMelAlias"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:label="@string/open_with_spotmel">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".SpotifyLoginActivity"

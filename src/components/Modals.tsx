@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, Disc3, SlidersHorizontal, X } from "lucide-react";
+import { Check, Disc3, Link2, SlidersHorizontal, X } from "lucide-react";
 import { api, formatDuration } from "../api";
 import { useSpotMelStore, useT } from "../store/useSpotMelStore";
+import { ShareTrackModal } from "./ShareTrackModal";
 
 export function Modals() {
   const { t } = useT();
@@ -18,15 +19,53 @@ export function Modals() {
     setAddToPlaylistTrack,
     playlists,
     settings,
+    diagnostics,
+    initialized,
+    welcomeDone,
     showToast,
   } = useSpotMelStore();
 
   const [playlistName, setPlaylistName] = useState("");
   const [useSpotify, setUseSpotify] = useState(false);
+  const [linksPromptOpen, setLinksPromptOpen] = useState(false);
 
   const sourceDialogRef = useRef<HTMLDialogElement>(null);
   const createDialogRef = useRef<HTMLDialogElement>(null);
   const addDialogRef = useRef<HTMLDialogElement>(null);
+  const linksDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (!initialized || !welcomeDone || diagnostics?.platform !== "android") return;
+    try {
+      if (localStorage.getItem("spotmel-links-onboard-v1") === "1") return;
+    } catch {
+      // ignore
+    }
+    const timer = window.setTimeout(() => {
+      void api
+        .areSpotifyLinksEnabled()
+        .then((enabled) => {
+          if (!enabled) {
+            setLinksPromptOpen(true);
+          } else {
+            try {
+              localStorage.setItem("spotmel-links-onboard-v1", "1");
+            } catch {
+              // ignore
+            }
+          }
+        })
+        .catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [initialized, welcomeDone, diagnostics?.platform]);
+
+  useEffect(() => {
+    const dlg = linksDialogRef.current;
+    if (!dlg) return;
+    if (linksPromptOpen && !dlg.open) dlg.showModal();
+    else if (!linksPromptOpen && dlg.open) dlg.close();
+  }, [linksPromptOpen]);
 
   useEffect(() => {
     const dlg = sourceDialogRef.current;
@@ -251,6 +290,89 @@ export function Modals() {
           ))}
         </div>
       </dialog>
+
+      <dialog
+        ref={linksDialogRef}
+        className="spotmel-dialog"
+        onCancel={(e) => {
+          e.preventDefault();
+          try {
+            localStorage.setItem("spotmel-links-onboard-v1", "1");
+          } catch {
+            // ignore
+          }
+          setLinksPromptOpen(false);
+        }}
+        onClick={(e) => {
+          if (e.target === linksDialogRef.current) {
+            try {
+              localStorage.setItem("spotmel-links-onboard-v1", "1");
+            } catch {
+              // ignore
+            }
+            setLinksPromptOpen(false);
+          }
+        }}
+      >
+        <div className="dialog-header">
+          <div>
+            <h3>
+              <Link2 size={17} /> {t("linksPrompt.title")}
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="icon-btn-sm"
+            aria-label={t("app.nav.close")}
+            onClick={() => {
+              try {
+                localStorage.setItem("spotmel-links-onboard-v1", "1");
+              } catch {
+                // ignore
+              }
+              setLinksPromptOpen(false);
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <p className="muted-text" style={{ margin: "0 0 14px", lineHeight: 1.45 }}>
+          {t("linksPrompt.desc")}
+        </p>
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => {
+              try {
+                localStorage.setItem("spotmel-links-onboard-v1", "1");
+              } catch {
+                // ignore
+              }
+              setLinksPromptOpen(false);
+            }}
+          >
+            {t("linksPrompt.laterBtn")}
+          </button>
+          <button
+            type="button"
+            className="primary-btn"
+            onClick={() => {
+              try {
+                localStorage.setItem("spotmel-links-onboard-v1", "1");
+              } catch {
+                // ignore
+              }
+              setLinksPromptOpen(false);
+              void api.openAndroidLinkSettings();
+            }}
+          >
+            <Link2 size={15} /> {t("linksPrompt.enableBtn")}
+          </button>
+        </div>
+      </dialog>
+
+      <ShareTrackModal />
     </>
   );
 }

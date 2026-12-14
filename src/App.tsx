@@ -28,6 +28,7 @@ import { MainView } from "./components/Views";
 import { getDrawerThemes, translate } from "./i18n";
 import { useSpotMelStore, useT } from "./store/useSpotMelStore";
 import type {
+  AppSettings,
   BrowseSection,
   DownloadEntry,
   PlayerStateSnapshot,
@@ -174,9 +175,15 @@ export default function App() {
       listen("likes-updated", () => {
         void refreshLibrary();
       }),
+      listen<AppSettings>("settings-updated", (e) => {
+        if (e.payload) {
+          useSpotMelStore.setState({ settings: e.payload });
+        }
+      }),
       listen<BrowseSection[]>("home-updated", (e) => {
         if (Array.isArray(e.payload) && e.payload.length > 0) {
           useSpotMelStore.setState({ homeSections: e.payload, homeLoading: false });
+          void api.getSettings().then((s) => useSpotMelStore.setState({ settings: s })).catch(() => {});
         }
       }),
       listen<PlaylistSummary[]>("playlists-updated", (e) => {
@@ -205,11 +212,15 @@ export default function App() {
           void api
             .completeSpotifyCookie(e.payload)
             .then(async (profile) => {
-              useSpotMelStore.setState({ settings: await api.getSettings() });
+              useSpotMelStore.setState({
+                settings: await api.getSettings(),
+                homeLoading: true,
+              });
               await Promise.all([
                 useSpotMelStore.getState().refreshHome(),
                 refreshLibrary(),
               ]);
+              useSpotMelStore.setState({ settings: await api.getSettings() });
               showToast(
                 translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
                   name: profile.displayName,
@@ -221,14 +232,20 @@ export default function App() {
       }),
       listen<string>("spotify-oauth-code", (e) => {
         if (e.payload) {
+          const lang = useSpotMelStore.getState().language;
+          showToast(translate(lang, "app.spotifyConnecting"));
           void api
             .completeSpotifyCallback(e.payload)
             .then(async (profile) => {
-              useSpotMelStore.setState({ settings: await api.getSettings() });
+              useSpotMelStore.setState({
+                settings: await api.getSettings(),
+                homeLoading: true,
+              });
               await Promise.all([
                 useSpotMelStore.getState().refreshHome(),
                 refreshLibrary(),
               ]);
+              useSpotMelStore.setState({ settings: await api.getSettings() });
               showToast(
                 translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
                   name: profile.displayName,
@@ -253,6 +270,11 @@ export default function App() {
       listen<string>("spotify-sync-warning", (e) => {
         if (e.payload) {
           showToast(e.payload);
+        }
+      }),
+      listen<string>("external-url", (e) => {
+        if (e.payload) {
+          window.dispatchEvent(new CustomEvent("spotmel-external-url", { detail: e.payload }));
         }
       }),
     ];
@@ -300,6 +322,23 @@ export default function App() {
       }
       document.documentElement.dataset.resumed = String(Date.now());
       void api.getPlayerState().then(setPlayerState).catch(() => {});
+      void api
+        .getSettings()
+        .then((fresh) => {
+          const prev = useSpotMelStore.getState().settings;
+          useSpotMelStore.setState({ settings: fresh });
+          if (
+            prev &&
+            (prev.spotifyLoggedIn !== fresh.spotifyLoggedIn ||
+              prev.metadataProvider !== fresh.metadataProvider ||
+              prev.localUserAvatar !== fresh.localUserAvatar ||
+              prev.spotifyUserImage !== fresh.spotifyUserImage)
+          ) {
+            void useSpotMelStore.getState().refreshHome();
+            void refreshLibrary();
+          }
+        })
+        .catch(() => {});
       void refreshDownloads().catch(() => {});
       maybeAutoCheckUpdates();
     };
@@ -312,6 +351,39 @@ export default function App() {
       window.removeEventListener("spotmel-resume", onVisible);
     };
   }, [setPlayerState, refreshDownloads, maybeAutoCheckUpdates]);
+
+  useEffect(() => {
+    if (!initialized) return;
+    let lastHandledUrl = "";
+    let lastHandledAt = 0;
+
+    const handleIncomingUrl = async (rawUrl: string) => {
+      const url = rawUrl.trim();
+      const now = Date.now();
+      if (!url || (url === lastHandledUrl && now - lastHandledAt < 2500)) return;
+      lastHandledUrl = url;
+      lastHandledAt = now;
+      await useSpotMelStore.getState().openExternalMusicUrl(url);
+    };
+
+    const flushPending = () => {
+      void api.takePendingExternalUrl().then((pending) => {
+        if (pending) void handleIncomingUrl(pending);
+      }).catch(() => {});
+    };
+
+    flushPending();
+    const onExtEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<string>).detail;
+      if (detail) void handleIncomingUrl(detail);
+    };
+    window.addEventListener("spotmel-external-url", onExtEvent);
+    window.addEventListener("spotmel-resume", flushPending);
+    return () => {
+      window.removeEventListener("spotmel-external-url", onExtEvent);
+      window.removeEventListener("spotmel-resume", flushPending);
+    };
+  }, [initialized, navigate, setPlayerState, showToast]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

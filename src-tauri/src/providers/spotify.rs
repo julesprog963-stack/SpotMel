@@ -890,8 +890,31 @@ impl SpotifyClient {
             display_name = "Usuario Spotify".to_string();
         }
         let _ = self.db.set_setting("spotify_user_name", &display_name);
+        if self
+            .db
+            .get_setting("local_user_name")
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+            && display_name != "Usuario Spotify"
+        {
+            let _ = self.db.set_setting("local_user_name", &display_name);
+            let _ = self
+                .db
+                .set_setting("local_profile_updated_at", &unix_now().to_string());
+        }
         if let Some(ref img) = image_url {
             let _ = self.db.set_setting("spotify_user_image", img);
+            if self
+                .db
+                .get_setting("local_user_avatar")
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true)
+            {
+                let _ = self.db.set_setting("local_user_avatar", img);
+                let _ = self
+                    .db
+                    .set_setting("local_profile_updated_at", &unix_now().to_string());
+            }
         }
         Ok(SpotifyUserProfile {
             id,
@@ -1058,24 +1081,59 @@ impl SpotifyClient {
             .collect())
     }
 
-    pub async fn get_all_liked_tracks(&self) -> Result<Vec<Track>, String> {
-        let mut all = Vec::new();
-        let mut offset = 0u32;
-        let page_size = 100u32;
-        let mut saw_total: u32 = 0;
+    pub async fn get_recently_played(&self, limit: u32) -> Result<Vec<(Track, i64)>, String> {
+        let limit_str = limit.clamp(1, 50).to_string();
+        let data = self
+            .api_get("/me/player/recently-played", &[("limit", &limit_str)])
+            .await?;
+        let out = data["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|it| {
+                let track = parse_track(&it["track"])?;
+                let played_at = it["played_at"]
+                    .as_str()
+                    .and_then(crate::db::parse_iso8601_utc_secs)?;
+                Some((track, played_at))
+            })
+            .collect();
+        Ok(out)
+    }
 
-        for _ in 0..45 {
-            let Ok(gql) = self
-                .gql_post(
-                    "fetchLibraryTracks",
-                    HASH_FETCH_LIBRARY_TRACKS,
-                    json!({
-                        "offset": offset,
-                        "limit": page_size,
-                    }),
-                )
-                .await
-            else {
+    pub async fn get_all_liked_tracks(&self) -> Result<Vec<Track>, String> {
+        let mut gql_tracks = Vec::new();
+        let mut gql_seen = std::collections::HashSet::new();
+        let mut offset = 0u32;
+        let page_size = 50u32;
+        let mut gql_total: u32 = 0;
+        let mut gql_complete = false;
+
+        for _ in 0..120 {
+            let mut gql_opt: Option<Value> = None;
+            for attempt in 0..3 {
+                match self
+                    .gql_post(
+                        "fetchLibraryTracks",
+                        HASH_FETCH_LIBRARY_TRACKS,
+                        json!({
+                            "offset": offset,
+                            "limit": page_size,
+                        }),
+                    )
+                    .await
+                {
+                    Ok(v) => {
+                        gql_opt = Some(v);
+                        break;
+                    }
+                    Err(_) if attempt < 2 => {
+                        tokio::time::sleep(std::time::Duration::from_millis(300 * (attempt as u64 + 1))).await;
+                    }
+                    Err(_) => break,
+                }
+            }
+            let Some(gql) = gql_opt else {
                 break;
             };
             let Some(items) = gql["data"]["me"]["library"]["tracks"]["items"].as_array() else {
@@ -1083,70 +1141,153 @@ impl SpotifyClient {
             };
             let raw_len = items.len() as u32;
             if raw_len == 0 {
+                gql_complete = true;
                 break;
             }
             let total = gql["data"]["me"]["library"]["tracks"]["totalCount"]
                 .as_u64()
                 .unwrap_or(0) as u32;
             if total > 0 {
-                saw_total = total;
+                gql_total = total;
             }
 
-            let inline: Vec<Track> = items
-                .iter()
-                .filter_map(parse_gql_library_track)
-                .collect();
-            if !inline.is_empty() {
-                all.extend(inline);
-            } else {
-                // Fallback: fetch metadata for this batch of IDs
-                let ids: Vec<String> = items
-                    .iter()
-                    .filter(|it| it["__typename"].as_str() == Some("UserLibraryTrackResponse"))
-                    .filter_map(|it| {
-                        it["track"]["_uri"]
-                            .as_str()
-                            .or_else(|| it["track"]["uri"].as_str())
-                            .and_then(|u| u.rsplit(':').next())
-                            .filter(|id| !id.is_empty())
-                            .map(|id| id.to_string())
-                    })
-                    .collect();
-                for chunk in ids.chunks(50) {
-                    if let Ok(fetched) = self.fetch_tracks_by_ids(chunk).await {
-                        all.extend(fetched);
+            let mut parsed_slots: Vec<Option<Track>> = Vec::with_capacity(items.len());
+            let mut missing_ids: Vec<(usize, String)> = Vec::new();
+            for (idx, item) in items.iter().enumerate() {
+                if let Some(track) = parse_gql_library_track(item) {
+                    parsed_slots.push(Some(track));
+                } else {
+                    let tid = item["track"]["_uri"]
+                        .as_str()
+                        .or_else(|| item["track"]["uri"].as_str())
+                        .or_else(|| item["track"]["data"]["uri"].as_str())
+                        .and_then(|u| u.rsplit(':').next())
+                        .filter(|id| !id.is_empty())
+                        .map(|id| id.to_string());
+                    if let Some(id) = tid {
+                        missing_ids.push((idx, id));
+                    }
+                    parsed_slots.push(None);
+                }
+            }
+
+            if !missing_ids.is_empty() {
+                let ids_only: Vec<String> = missing_ids.iter().map(|(_, id)| id.clone()).collect();
+                if let Ok(fetched) = self.fetch_tracks_by_ids(&ids_only).await {
+                    let by_id: std::collections::HashMap<String, Track> =
+                        fetched.into_iter().map(|t| (t.id.clone(), t)).collect();
+                    for (slot_idx, id) in missing_ids {
+                        if let Some(tr) = by_id.get(&id) {
+                            parsed_slots[slot_idx] = Some(tr.clone());
+                        }
                     }
                 }
             }
+
+            for t in parsed_slots.into_iter().flatten() {
+                if gql_seen.insert(t.id.clone()) {
+                    gql_tracks.push(t);
+                }
+            }
+
             offset += raw_len;
-            if saw_total > 0 && offset >= saw_total {
+            if gql_total > 0 && offset >= gql_total {
+                gql_complete = true;
                 break;
             }
-            if saw_total == 0 && raw_len < 20 {
+            if gql_total == 0 && raw_len < page_size {
+                gql_complete = true;
                 break;
             }
-        }
-        if !all.is_empty() {
-            return Ok(all);
         }
 
-        // REST fallback paginated cleanly
+        if gql_complete
+            && !gql_tracks.is_empty()
+            && (gql_total == 0 || gql_tracks.len() + 10 >= gql_total as usize)
+        {
+            return Ok(gql_tracks);
+        }
+
+        // REST API fallback (more authoritative & consistent when GQL omits or truncates)
         let mut rest_all = Vec::new();
+        let mut rest_seen = std::collections::HashSet::new();
         let mut rest_offset = 0u32;
-        for _ in 0..30 {
-            let Ok(page) = self.get_liked_tracks(50, rest_offset).await else {
+        let mut rest_total: u32 = 0;
+        let mut rest_complete = false;
+        for _ in 0..120 {
+            let mut data_opt: Option<Value> = None;
+            for attempt in 0..3 {
+                match self
+                    .api_get(
+                        "/me/tracks",
+                        &[
+                            ("limit", "50"),
+                            ("offset", &rest_offset.to_string()),
+                        ],
+                    )
+                    .await
+                {
+                    Ok(d) => {
+                        data_opt = Some(d);
+                        break;
+                    }
+                    Err(_) if attempt < 2 => {
+                        tokio::time::sleep(std::time::Duration::from_millis(350 * (attempt as u64 + 1))).await;
+                    }
+                    Err(_) => break,
+                }
+            }
+            let Some(data) = data_opt else {
                 break;
             };
-            let n = page.len() as u32;
-            rest_all.extend(page);
-            if n < 50 {
+            if let Some(t) = data["total"].as_u64() {
+                rest_total = t as u32;
+            }
+            let items = data["items"].as_array();
+            let raw_len = items.map(|a| a.len() as u32).unwrap_or(0);
+            if raw_len == 0 {
+                rest_complete = true;
                 break;
             }
-            rest_offset += n;
+            if let Some(arr) = items {
+                for it in arr {
+                    if let Some(track) = parse_track(&it["track"]) {
+                        if rest_seen.insert(track.id.clone()) {
+                            rest_all.push(track);
+                        }
+                    }
+                }
+            }
+            rest_offset += raw_len;
+            if (rest_total > 0 && rest_offset >= rest_total) || raw_len < 50 {
+                rest_complete = true;
+                break;
+            }
         }
-        if !rest_all.is_empty() {
-            return Ok(rest_all);
+
+        let expected_total = rest_total.max(gql_total);
+        let best = if rest_all.len() > gql_tracks.len() {
+            rest_all
+        } else {
+            gql_tracks
+        };
+
+        if !gql_complete
+            && !rest_complete
+            && expected_total > 0
+            && best.len() + 20 < expected_total as usize
+        {
+            return Err(format!(
+                "Sincronización incompleta de Me gusta ({}/{}). Se conserva la caché actual.",
+                best.len(),
+                expected_total
+            ));
         }
+
+        if !best.is_empty() || gql_complete || rest_complete {
+            return Ok(best);
+        }
+
         self.get_liked_tracks(50, 0).await
     }
 
@@ -1753,6 +1894,77 @@ impl SpotifyClient {
             })
             .collect();
         Ok(AlbumDetail { summary, tracks })
+    }
+
+    pub async fn get_track(&self, id: &str) -> Result<Track, String> {
+        let clean_id = id
+            .strip_prefix("spotify:track:")
+            .unwrap_or(id)
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if clean_id.is_empty() {
+            return Err("ID de canción de Spotify inválido.".to_string());
+        }
+
+        if let Ok(data) = self.api_get(&format!("/tracks/{clean_id}"), &[]).await {
+            if let Some(mut track) = parse_track(&data) {
+                if track.external_uri.is_none() {
+                    track.external_uri = Some(format!("https://open.spotify.com/track/{clean_id}"));
+                }
+                return Ok(track);
+            }
+        }
+
+        let embed_url = format!("https://open.spotify.com/embed/track/{clean_id}");
+        if let Ok(resp) = self
+            .http
+            .get(&embed_url)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(html) = resp.text().await {
+                    if let Some(track) = parse_spotify_embed_track_html(clean_id, &html) {
+                        return Ok(track);
+                    }
+                }
+            }
+        }
+
+        let oembed_url = format!(
+            "https://open.spotify.com/oembed?url=https://open.spotify.com/track/{clean_id}"
+        );
+        if let Ok(resp) = self
+            .http
+            .get(&oembed_url)
+            .header("User-Agent", WEB_PLAYER_UA)
+            .send()
+            .await
+        {
+            if let Ok(json) = resp.json::<Value>().await {
+                if let Some(title) = json["title"].as_str().filter(|s| !s.trim().is_empty()) {
+                    return Ok(Track {
+                        id: clean_id.to_string(),
+                        provider: MetadataProviderId::Spotify,
+                        title: title.trim().to_string(),
+                        artists: vec![],
+                        album: None,
+                        duration_ms: 0,
+                        cover_url: json["thumbnail_url"].as_str().map(|s| s.to_string()),
+                        isrc: None,
+                        explicit: false,
+                        external_uri: Some(format!("https://open.spotify.com/track/{clean_id}")),
+                        local_path: None,
+                        yt_video_id: None,
+                    });
+                }
+            }
+        }
+
+        Err("No se pudo obtener la información de esta canción de Spotify.".to_string())
     }
 
     pub async fn get_artist(&self, id: &str) -> Result<ArtistDetail, String> {
@@ -2420,5 +2632,77 @@ fn parse_artist_summary(val: &Value) -> Option<ArtistSummary> {
         name: val["name"].as_str()?.to_string(),
         cover_url: first_image(&val["images"]),
         subtitle: followers.map(|n| format!("{n} seguidores")),
+    })
+}
+
+fn parse_spotify_embed_track_html(clean_id: &str, html: &str) -> Option<Track> {
+    let marker_idx = html.find("id=\"__NEXT_DATA__\"")?;
+    let after_marker = &html[marker_idx..];
+    let gt_idx = after_marker.find('>')?;
+    let json_start = &after_marker[gt_idx + 1..];
+    let end_idx = json_start.find("</script>")?;
+    let raw_json = json_start[..end_idx].trim();
+    let root: Value = serde_json::from_str(raw_json).ok()?;
+    let entity = &root["props"]["pageProps"]["state"]["data"]["entity"];
+    if entity.is_null() {
+        return None;
+    }
+    let title = entity["name"]
+        .as_str()
+        .or_else(|| entity["title"].as_str())?
+        .trim()
+        .to_string();
+    if title.is_empty() {
+        return None;
+    }
+    let artists: Vec<ArtistRef> = entity["artists"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let name = a["name"].as_str()?.trim().to_string();
+            if name.is_empty() {
+                return None;
+            }
+            let id = a["uri"]
+                .as_str()
+                .and_then(|u| u.rsplit(':').next())
+                .unwrap_or_default()
+                .to_string();
+            Some(ArtistRef { id, name })
+        })
+        .collect();
+
+    let cover_url = entity["visualIdentity"]["image"]
+        .as_array()
+        .or_else(|| entity["coverArt"]["sources"].as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|item| {
+                    let url = item["url"].as_str()?.to_string();
+                    let w = item["maxWidth"]
+                        .as_u64()
+                        .or_else(|| item["width"].as_u64())
+                        .unwrap_or(0);
+                    Some((w, url))
+                })
+                .max_by_key(|(w, _)| *w)
+                .map(|(_, url)| url)
+        });
+
+    let duration_ms = entity["duration"].as_u64().unwrap_or(0);
+    Some(Track {
+        id: clean_id.to_string(),
+        provider: MetadataProviderId::Spotify,
+        title,
+        artists,
+        album: None,
+        duration_ms,
+        cover_url,
+        isrc: None,
+        explicit: entity["isExplicit"].as_bool().unwrap_or(false),
+        external_uri: Some(format!("https://open.spotify.com/track/{clean_id}")),
+        local_path: None,
+        yt_video_id: None,
     })
 }

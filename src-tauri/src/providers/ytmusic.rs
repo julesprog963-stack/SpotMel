@@ -234,41 +234,114 @@ impl YtMusicClient {
         })
     }
 
-    pub async fn get_artist(&self, browse_id: &str) -> Result<ArtistDetail, String> {
-        let data = self
-            .post("browse", json!({ "browseId": browse_id }))
-            .await?;
-        let name = extract_header_title(&data).unwrap_or_else(|| "Artista".to_string());
-        let cover = extract_header_thumb(&data);
+    pub async fn get_artist(&self, browse_id_or_name: &str) -> Result<ArtistDetail, String> {
+        let needle = browse_id_or_name.trim();
+        if needle.is_empty() {
+            return Err("Artista vacío".to_string());
+        }
 
-        let mut list_items = Vec::new();
-        collect_objects_by_key(&data, "musicResponsiveListItemRenderer", &mut list_items);
-        let top_tracks: Vec<Track> = list_items
-            .iter()
-            .filter_map(|r| parse_responsive_track(r, None))
-            .take(15)
-            .collect();
+        if needle.starts_with("UC") {
+            if let Ok(data) = self.post("browse", json!({ "browseId": needle })).await {
+                let name = extract_header_title(&data).unwrap_or_else(|| "Artista".to_string());
+                let cover = extract_header_thumb(&data);
 
-        let mut cards = Vec::new();
-        collect_objects_by_key(&data, "musicTwoRowItemRenderer", &mut cards);
-        let albums: Vec<AlbumSummary> = cards
+                let mut list_items = Vec::new();
+                collect_objects_by_key(&data, "musicResponsiveListItemRenderer", &mut list_items);
+                let top_tracks: Vec<Track> = list_items
+                    .iter()
+                    .filter_map(|r| parse_responsive_track(r, None))
+                    .take(15)
+                    .collect();
+
+                let mut cards = Vec::new();
+                collect_objects_by_key(&data, "musicTwoRowItemRenderer", &mut cards);
+                let albums: Vec<AlbumSummary> = cards
+                    .iter()
+                    .filter_map(|r| match parse_two_row_card(r) {
+                        Some(BrowseCard::Album(a)) => Some(a),
+                        _ => None,
+                    })
+                    .collect();
+
+                if !top_tracks.is_empty() || !albums.is_empty() {
+                    return Ok(ArtistDetail {
+                        summary: ArtistSummary {
+                            id: needle.to_string(),
+                            provider: MetadataProviderId::Ytmusic,
+                            name,
+                            cover_url: cover,
+                            subtitle: Some("YouTube Music".to_string()),
+                        },
+                        top_tracks,
+                        albums,
+                    });
+                }
+            }
+        }
+
+        // Resolve by name / fallback search (works for artists without UC browseId or Spotify IDs)
+        let search_res = self.search(needle).await?;
+        let needle_lower = needle.to_lowercase();
+        let matched_artist = search_res
+            .artists
             .iter()
-            .filter_map(|r| match parse_two_row_card(r) {
-                Some(BrowseCard::Album(a)) => Some(a),
-                _ => None,
+            .find(|a| a.name.trim().eq_ignore_ascii_case(needle))
+            .or_else(|| {
+                search_res
+                    .artists
+                    .iter()
+                    .find(|a| a.name.to_lowercase().contains(&needle_lower))
             })
-            .collect();
+            .or_else(|| search_res.artists.first())
+            .cloned();
 
-        Ok(ArtistDetail {
-            summary: ArtistSummary {
-                id: browse_id.to_string(),
+        if let Some(ref ar) = matched_artist {
+            if ar.id.starts_with("UC") && ar.id != needle {
+                if let Ok(mut detail) = Box::pin(self.get_artist(&ar.id)).await {
+                    if detail.summary.cover_url.is_none() {
+                        detail.summary.cover_url = ar.cover_url.clone();
+                    }
+                    if detail.summary.name == "Artista" && !ar.name.trim().is_empty() {
+                        detail.summary.name = ar.name.clone();
+                    }
+                    return Ok(detail);
+                }
+            }
+        }
+
+        let mut top_tracks = search_res.tracks;
+        if top_tracks.is_empty() {
+            if let Ok(songs) = self.search_songs(needle).await {
+                top_tracks = songs;
+            }
+        }
+        if top_tracks.is_empty() && search_res.albums.is_empty() && matched_artist.is_none() {
+            return Err(format!("No se encontró el artista «{needle}» en YouTube Music."));
+        }
+
+        let summary = match matched_artist {
+            Some(mut ar) => {
+                if ar.cover_url.is_none() {
+                    ar.cover_url = top_tracks.first().and_then(|t| t.cover_url.clone());
+                }
+                if ar.subtitle.is_none() {
+                    ar.subtitle = Some("YouTube Music".to_string());
+                }
+                ar
+            }
+            None => ArtistSummary {
+                id: needle.to_string(),
                 provider: MetadataProviderId::Ytmusic,
-                name,
-                cover_url: cover,
+                name: needle.to_string(),
+                cover_url: top_tracks.first().and_then(|t| t.cover_url.clone()),
                 subtitle: Some("YouTube Music".to_string()),
             },
-            top_tracks,
-            albums,
+        };
+
+        Ok(ArtistDetail {
+            summary,
+            top_tracks: top_tracks.into_iter().take(15).collect(),
+            albums: search_res.albums,
         })
     }
 
@@ -370,6 +443,7 @@ fn extract_header_title(data: &Value) -> Option<String> {
         "musicResponsiveHeaderRenderer",
         "musicDetailHeaderRenderer",
         "musicImmersiveHeaderRenderer",
+        "musicVisualHeaderRenderer",
     ] {
         let mut found = Vec::new();
         collect_objects_by_key(data, key, &mut found);
@@ -387,13 +461,19 @@ fn extract_header_thumb(data: &Value) -> Option<String> {
         "musicResponsiveHeaderRenderer",
         "musicDetailHeaderRenderer",
         "musicImmersiveHeaderRenderer",
+        "musicVisualHeaderRenderer",
     ] {
         let mut found = Vec::new();
         collect_objects_by_key(data, key, &mut found);
         if let Some(h) = found.first() {
             if let Some(url) = extract_last_thumb(
                 &h["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"],
-            ) {
+            )
+            .or_else(|| {
+                extract_last_thumb(
+                    &h["foregroundThumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"],
+                )
+            }) {
                 return Some(url);
             }
         }

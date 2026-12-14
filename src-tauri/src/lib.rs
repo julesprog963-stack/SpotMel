@@ -53,6 +53,7 @@ pub fn run() {
                 .map_err(|e| e.to_string())?;
             let spotify = SpotifyClient::new(db.clone(), http.clone());
             let ytmusic = YtMusicClient::new(http.clone());
+            let google_drive = crate::providers::google_drive::GoogleDriveClient::new(db.clone(), http.clone());
             let resolver = AudioResolver::new(db.clone(), ytmusic.clone());
             let downloads = DownloadManager::new(db.clone(), resolver.clone(), http.clone());
             let jam = JamCoordinator::new(http.clone());
@@ -93,6 +94,7 @@ pub fn run() {
                 db,
                 http,
                 spotify,
+                google_drive,
                 ytmusic,
                 resolver,
                 downloads,
@@ -165,6 +167,19 @@ pub fn run() {
             commands::leave_jam,
             commands::check_app_update,
             commands::open_release_url,
+            commands::take_pending_external_url,
+            commands::open_external_url,
+            commands::share_track_native,
+            commands::resolve_spotify_share_url,
+            commands::open_track_in_spotify,
+            commands::are_spotify_links_enabled,
+            commands::open_android_link_settings,
+            commands::get_google_sync_status,
+            commands::start_google_login,
+            commands::complete_google_token,
+            commands::logout_google,
+            commands::backup_to_google_drive,
+            commands::restore_from_google_drive,
         ])
         .build(tauri::generate_context!())
         .expect("error while building SpotMel")

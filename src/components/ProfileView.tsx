@@ -1,3 +1,4 @@
+import { ProfileCloudBadge } from "./GoogleDriveSettingsSection";
 import galaxyImg from "../assets/profile/galaxy.webp";
 import sunImg from "../assets/profile/sun.webp";
 import rocketImg from "../assets/profile/rocket.webp";
@@ -34,6 +35,7 @@ import flagsImg from "../assets/profile/picado.svg";
 import discoBallImg from "../assets/profile/disco_ball.webp";
 import starCharmImg from "../assets/profile/star_3d.webp";
 import vinylDiscImg from "../assets/profile/vinyl_disc.webp";
+import { listen } from "@tauri-apps/api/event";
 import { api, formatDuration, trackKey } from "../api";
 import { getMp3SkinCopy, getSceneGroups, getThemePalettes } from "../i18n";
 import { useSpotMelStore, useT } from "../store/useSpotMelStore";
@@ -159,6 +161,7 @@ export function ProfileView() {
   const [range, setRange] = useState<StatsRange>("all");
   const [stats, setStats] = useState<ProfileStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncTick, setSyncTick] = useState(0);
 
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -187,6 +190,31 @@ export function ProfileView() {
   const userInitial = displayName.slice(0, 1).toUpperCase();
 
   useEffect(() => {
+    let active = true;
+    const unlisteners: Array<() => void> = [];
+    void Promise.all([
+      listen("spotify-hydrated", () => {
+        if (active) setSyncTick((n) => n + 1);
+      }),
+      listen("cloud-backup-restored", () => {
+        if (active) setSyncTick((n) => n + 1);
+      }),
+    ])
+      .then((fns) => {
+        if (!active) {
+          fns.forEach((fn) => fn());
+          return;
+        }
+        unlisteners.push(...fns);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlisteners.forEach((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     setLoading(true);
     api
@@ -203,7 +231,7 @@ export function ProfileView() {
     return () => {
       cancelled = true;
     };
-  }, [range]);
+  }, [range, syncTick]);
 
   useEffect(() => {
     const wall = stageRef.current!.querySelector<HTMLElement>(".profile-stage-wall")!;
@@ -508,6 +536,7 @@ export function ProfileView() {
           <h1>{displayName}</h1>
           {displayBio && <p>{displayBio}</p>}
           <div className="sound-stamp" aria-hidden="true">{[6,12,8,19,10,24,14,8,19,12,6].map((h,i)=><i key={i} style={{height:h,animationDelay:-i*.17+"s"}}/>)}</div>
+          <ProfileCloudBadge />
         </div>
       </section>
 

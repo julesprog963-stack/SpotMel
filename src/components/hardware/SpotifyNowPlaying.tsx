@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   CheckCircle2,
   ChevronDown,
   Disc3,
+  ExternalLink,
   Heart,
   Layers,
   ListMusic,
@@ -12,13 +14,16 @@ import {
   Play,
   Repeat,
   Repeat1,
+  Share2,
   Shuffle,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
+  User,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../../api";
 import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
@@ -76,9 +81,13 @@ export function SpotifyNowPlaying({
     setRightPanel,
     setSceneDrawerOpen,
     setPlayerMode,
+    setAddToPlaylistTrack,
+    setShareTrack,
     navigate,
     showToast,
   } = useSpotMelStore();
+
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [tintRgb, setTintRgb] = useState<[number, number, number]>(() =>
     hashCoverTone(track.id || track.title),
@@ -360,7 +369,7 @@ export function SpotifyNowPlaying({
               aria-label={t("sp.audioOptions")}
               onClick={() => {
                 triggerHaptic(8);
-                onSourcePicker();
+                setMenuOpen(true);
               }}
             >
               <MoreHorizontal size={22} />
@@ -621,6 +630,124 @@ export function SpotifyNowPlaying({
           </button>
         </footer>
       </div>
+
+      {menuOpen &&
+        createPortal(
+          <div
+            className="track-sheet-backdrop"
+            role="presentation"
+            onClick={() => setMenuOpen(false)}
+          >
+            <div
+              className="track-action-sheet"
+              role="dialog"
+              aria-label={t("tracks.optionsFor", { title: track.title })}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="track-sheet-head">
+                {track.coverUrl ? (
+                  <img src={track.coverUrl} alt="" className="track-sheet-cover" />
+                ) : (
+                  <span className="track-sheet-cover fallback">
+                    <Disc3 size={20} />
+                  </span>
+                )}
+                <div className="track-sheet-meta">
+                  <strong>{track.title}</strong>
+                  <span>{track.artists.map((a) => a.name).join(", ") || t("hw.unknownArtist")}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  aria-label={t("tracks.closeMenu")}
+                  onClick={() => setMenuOpen(false)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="track-sheet-actions" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setShareTrack(track);
+                  }}
+                >
+                  <Share2 size={18} /> {t("tracks.shareTrack")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    showToast(t("ext.openingSpotify"));
+                    void api.openTrackInSpotify(track).catch(() => {
+                      showToast(t("ext.spotifyErr"));
+                    });
+                  }}
+                >
+                  <ExternalLink size={18} /> {t("tracks.openInSpotify")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onSourcePicker();
+                  }}
+                >
+                  <SlidersHorizontal size={18} /> {t("tracks.changeSource")}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setAddToPlaylistTrack(track);
+                  }}
+                >
+                  <Sparkles size={18} /> {t("tracks.addToPlaylist")}
+                </button>
+                {track.album?.id && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      requestClose();
+                      navigate({
+                        page: "album",
+                        provider: track.provider,
+                        id: track.album!.id,
+                      });
+                    }}
+                  >
+                    <Disc3 size={18} /> {t("tracks.goToAlbum")}
+                  </button>
+                )}
+                {(track.artists[0]?.id || track.artists[0]?.name) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      requestClose();
+                      navigate({
+                        page: "artist",
+                        provider: track.provider,
+                        id: track.artists[0].id || track.artists[0].name,
+                      });
+                    }}
+                  >
+                    <User size={18} /> {t("tracks.goToArtist")}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

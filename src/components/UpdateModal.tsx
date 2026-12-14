@@ -5,29 +5,30 @@ import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 
 export function UpdateModal({ suspended = false }: { suspended?: boolean }) {
   const { t } = useT();
-  const { updateInfo, updateModalOpen, closeUpdateModal, showToast } =
+  const { updateInfo, updateModalOpen, welcomeDone, closeUpdateModal, showToast } =
     useSpotMelStore();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openedAtRef = useRef<number>(0);
+  const isSuspended = suspended || !welcomeDone;
 
   useEffect(() => {
     const dlg = dialogRef.current;
     if (!dlg) return;
-    if (!suspended && updateModalOpen && updateInfo && !dlg.open) {
+    if (!isSuspended && updateModalOpen && updateInfo && !dlg.open) {
       openedAtRef.current = performance.now();
       try {
         dlg.showModal();
       } catch {
         dlg.setAttribute("open", "");
       }
-    } else if ((suspended || !updateModalOpen) && dlg.open) {
+    } else if ((isSuspended || !updateModalOpen) && dlg.open) {
       try {
         dlg.close();
       } catch {
         dlg.removeAttribute("open");
       }
     }
-  }, [suspended, updateModalOpen, updateInfo]);
+  }, [isSuspended, updateModalOpen, updateInfo]);
 
   if (!updateInfo) return null;
 

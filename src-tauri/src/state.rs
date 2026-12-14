@@ -61,6 +61,9 @@ struct InnerState {
     sleep_until_ms: Option<u64>,
     sleep_after_track: bool,
     playback_gen: u64,
+    play_recorded_gen: u64,
+    listened_ms_in_gen: u64,
+    last_tick_pos_ms: u64,
     state_seq: u64,
 }
 
@@ -115,6 +118,9 @@ impl PlayerCoordinator {
             sleep_until_ms: None,
             sleep_after_track: false,
             playback_gen: 0,
+            play_recorded_gen: 0,
+            listened_ms_in_gen: 0,
+            last_tick_pos_ms: 0,
             state_seq: 0,
         };
 
@@ -144,6 +150,7 @@ impl PlayerCoordinator {
                         saved_pos
                     };
                     initial.last_pos_persist_ms = initial.position_ms;
+                    initial.last_tick_pos_ms = initial.position_ms;
                 }
             }
         }
@@ -629,6 +636,7 @@ impl PlayerCoordinator {
             let mut st = self.inner.lock().await;
             st.position_ms = position_ms;
             st.last_pos_persist_ms = position_ms;
+            st.last_tick_pos_ms = position_ms;
             self.persist_queue(&st);
         }
         let _ = self
@@ -961,14 +969,35 @@ impl PlayerCoordinator {
     async fn handle_audio_event(&self, ev: AudioEvent) {
         match ev {
             AudioEvent::PositionMs(pos) => {
-                let (should_prefetch, sleep_expired, promoted_playing, persist_pos) = {
+                let (should_prefetch, sleep_expired, promoted_playing, persist_pos, track_to_record) = {
                     let mut st = self.inner.lock().await;
+                    if st.status == PlaybackStatus::Playing && pos > st.last_tick_pos_ms {
+                        let delta = pos - st.last_tick_pos_ms;
+                        if delta <= 3_000 {
+                            st.listened_ms_in_gen = st.listened_ms_in_gen.saturating_add(delta);
+                        }
+                    }
+                    st.last_tick_pos_ms = pos;
                     st.position_ms = pos;
                     let promoted = if st.status == PlaybackStatus::Loading && pos > 0 {
                         st.status = PlaybackStatus::Playing;
                         true
                     } else {
                         false
+                    };
+                    let threshold_ms = if st.duration_ms > 0 {
+                        (st.duration_ms * 40 / 100).clamp(5_000, 15_000)
+                    } else {
+                        15_000
+                    };
+                    let track_to_record = if st.status == PlaybackStatus::Playing
+                        && st.play_recorded_gen != st.playback_gen
+                        && st.listened_ms_in_gen >= threshold_ms
+                    {
+                        st.play_recorded_gen = st.playback_gen;
+                        st.current_track.clone()
+                    } else {
+                        None
                     };
                     let expired = st
                         .sleep_until_ms
@@ -988,8 +1017,12 @@ impl PlayerCoordinator {
                     } else {
                         false
                     };
-                    (prefetch, expired, promoted, persist)
+                    (prefetch, expired, promoted, persist, track_to_record)
                 };
+                if let Some(track) = track_to_record {
+                    self.db.record_play(&track.key());
+                    self.db.record_play_event(&track);
+                }
                 if persist_pos {
                     let _ = self.db.set_setting("last_position_ms", &pos.to_string());
                 }
@@ -1042,12 +1075,24 @@ impl PlayerCoordinator {
                 }
             }
             AudioEvent::TrackEnded => {
-                let stop_after = {
+                let (stop_after, track_to_record) = {
                     let mut st = self.inner.lock().await;
                     let s = st.sleep_after_track;
                     st.sleep_after_track = false;
-                    s
+                    let rec = if st.play_recorded_gen != st.playback_gen
+                        && st.listened_ms_in_gen >= 3_000
+                    {
+                        st.play_recorded_gen = st.playback_gen;
+                        st.current_track.clone()
+                    } else {
+                        None
+                    };
+                    (s, rec)
                 };
+                if let Some(track) = track_to_record {
+                    self.db.record_play(&track.key());
+                    self.db.record_play_event(&track);
+                }
                 if stop_after {
                     self.inner.lock().await.status = PlaybackStatus::Paused;
                     self.emit_state().await;
@@ -1202,11 +1247,16 @@ impl PlayerCoordinator {
     }
 
     async fn start_track_playback_at(&self, track: Track, start_pos_ms: u64) -> Result<(), String> {
-        let key = track.key();
         let (my_gen, had_audio) = {
             let mut st = self.inner.lock().await;
             let had_audio = st.audio_loaded;
             st.playback_gen = st.playback_gen.wrapping_add(1);
+            st.listened_ms_in_gen = 0;
+            st.last_tick_pos_ms = start_pos_ms;
+            if start_pos_ms > 15_000 {
+                // Resuming an already-started track after app restart shouldn't double-count a play.
+                st.play_recorded_gen = st.playback_gen;
+            }
             st.status = PlaybackStatus::Loading;
             st.audio_loaded = true;
             st.position_ms = start_pos_ms;
@@ -1224,8 +1274,6 @@ impl PlayerCoordinator {
             .set_setting("last_position_ms", &start_pos_ms.to_string());
         // Emit immediately so title, artist, cover art & queue counter update in 0ms!
         self.emit_state().await;
-        self.db.record_play(&key);
-        self.db.record_play_event(&track);
 
         let coord = self.clone();
         tauri::async_runtime::spawn(async move {

@@ -382,3 +382,145 @@ pub struct ProfileStats {
     pub monthly_plays: Vec<u32>,
     pub available_months: Vec<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalOpenResult {
+    pub kind: String,
+    pub provider: MetadataProviderId,
+    pub id: String,
+    pub title: Option<String>,
+    pub subtitle: Option<String>,
+    pub player_state: Option<PlayerStateSnapshot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleSyncStatus {
+    pub connected: bool,
+    pub email: Option<String>,
+    pub name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub auto_sync: bool,
+    pub last_sync_at: Option<i64>,
+    pub last_sync_device: Option<String>,
+    pub has_remote_backup: bool,
+    pub remote_modified_at: Option<String>,
+    pub client_id: String,
+    pub has_client_secret: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupImportSummary {
+    pub liked_added: u32,
+    pub playlists_merged: u32,
+    pub events_added: u32,
+    pub matches_merged: u32,
+    pub profile_updated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupProfile {
+    pub local_user_name: Option<String>,
+    pub local_user_bio: Option<String>,
+    pub local_user_avatar: Option<String>,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupLikedTrack {
+    pub track: Track,
+    #[serde(default)]
+    pub liked_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPlaylistRecord {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupTrackMatch {
+    pub provider: String,
+    pub track_id: String,
+    pub youtube_id: String,
+    pub title: String,
+    pub uploader: String,
+    pub duration_ms: u64,
+    pub thumbnail_url: Option<String>,
+    pub confidence: f32,
+    pub user_pinned: bool,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPlayHistory {
+    pub track_key: String,
+    pub play_count: i64,
+    pub last_played_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPlayEvent {
+    pub track_key: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub cover_url: Option<String>,
+    pub duration_ms: i64,
+    pub played_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupUsageEvent {
+    pub kind: String,
+    pub value: String,
+    pub used_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotMelBackupPayload {
+    pub schema_version: u32,
+    pub exported_at: i64,
+    pub device_name: String,
+    #[serde(default)]
+    pub profile: BackupProfile,
+    #[serde(default)]
+    pub safe_settings: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub liked_tracks: Vec<BackupLikedTrack>,
+    #[serde(default)]
+    pub playlists: Vec<BackupPlaylistRecord>,
+    #[serde(default)]
+    pub synced_collections: Vec<String>,
+    #[serde(default)]
+    pub track_matches: Vec<BackupTrackMatch>,
+    #[serde(default)]
+    pub play_history: Vec<BackupPlayHistory>,
+    #[serde(default)]
+    pub play_events: Vec<BackupPlayEvent>,
+    #[serde(default)]
+    pub usage_events: Vec<BackupUsageEvent>,
+    #[serde(default)]
+    pub cached_spotify_playlist_summaries: Vec<PlaylistSummary>,
+    #[serde(default)]
+    pub cached_spotify_playlists: Vec<PlaylistDetail>,
+    #[serde(default)]
+    pub cached_spotify_likes: Vec<Track>,
+}

@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { create } from "zustand";
-import { api, friendlyError, trackKey } from "../api";
+import { api, friendlyError, isExternalMusicUrl, trackKey } from "../api";
 import {
   parseLanguagePref,
   resolveLanguage,
@@ -17,6 +17,7 @@ import type {
   BrowseSection,
   DownloadEntry,
   EnvDiagnostics,
+  GoogleSyncStatus,
   MetadataProviderId,
   Mp3SkinId,
   PlayerMode,
@@ -153,12 +154,15 @@ interface SpotMelStore {
 
   createPlaylistModal: { open: boolean; seedTracks: Track[] };
   addToPlaylistTrack: Track | null;
+  shareTrack: Track | null;
   updateInfo: UpdateInfo | null;
   updateModalOpen: boolean;
   checkingUpdate: boolean;
   lastUpdateCheckAt: number;
   lastUpdateCheckOk: boolean;
   toast: string | null;
+  googleSyncStatus: GoogleSyncStatus | null;
+  welcomeDone: boolean;
 
   bootstrap: () => Promise<void>;
   refreshHome: () => Promise<void>;
@@ -201,6 +205,7 @@ interface SpotMelStore {
 
   switchProvider: (provider: MetadataProviderId) => Promise<void>;
   runSearch: (query: string) => Promise<void>;
+  openExternalMusicUrl: (rawUrl: string) => Promise<boolean>;
   toggleLike: (track: Track) => Promise<void>;
   openSourcePicker: (track: Track) => Promise<void>;
   closeSourcePicker: () => void;
@@ -210,11 +215,14 @@ interface SpotMelStore {
   closeCreatePlaylist: () => void;
   submitCreatePlaylist: (name: string, useSpotify: boolean) => Promise<void>;
   setAddToPlaylistTrack: (track: Track | null) => void;
+  setShareTrack: (track: Track | null) => void;
   setDragPayload: (payload: DragPayload | null) => void;
   checkForUpdates: (manual?: boolean) => Promise<void>;
   maybeAutoCheckUpdates: () => void;
   closeUpdateModal: (skipThisVersion?: boolean) => void;
   showToast: (msg: string) => void;
+  setGoogleSyncStatus: (status: GoogleSyncStatus | null) => void;
+  completeWelcome: () => void;
 }
 
 function applyThemeDom(style: ThemeStyle) {
@@ -228,7 +236,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.14";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.15";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -465,12 +473,23 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
 
   createPlaylistModal: { open: false, seedTracks: [] },
   addToPlaylistTrack: null,
+  shareTrack: null,
   updateInfo: null,
   updateModalOpen: false,
   checkingUpdate: false,
   lastUpdateCheckAt: 0,
   lastUpdateCheckOk: false,
   toast: null,
+  googleSyncStatus: null,
+  welcomeDone:
+    typeof window !== "undefined" &&
+    (() => {
+      try {
+        return localStorage.getItem("spotmel-welcome-done-v1") === "1";
+      } catch {
+        return false;
+      }
+    })(),
 
   bootstrap: async () => {
     try {
@@ -941,6 +960,10 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     const q = query.trim();
     set({ searchQuery: query });
     if (!q) return;
+    if (isExternalMusicUrl(q)) {
+      await get().openExternalMusicUrl(q);
+      return;
+    }
     const provider = get().settings?.metadataProvider ?? "ytmusic";
     get().navigate({ page: "search", query: q });
     set({ searchLoading: true });
@@ -953,6 +976,48 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
       get().showToast(
         friendlyError(e, translate(get().language, "store.searchOfflineFallback"), get().language),
       );
+    }
+  },
+
+  openExternalMusicUrl: async (rawUrl) => {
+    const url = rawUrl.trim();
+    if (!url) return false;
+    const lang = get().language;
+    get().showToast(translate(lang, "ext.openingLink"));
+    try {
+      const res = await api.openExternalUrl(url);
+      if (res.kind === "track" && res.playerState) {
+        set({ player: res.playerState, mobileNowPlayingOpen: true });
+        if (res.title) {
+          get().showToast(translate(lang, "ext.playingTrack", { title: res.title }));
+        }
+        return true;
+      }
+      if (res.kind === "album" || res.kind === "playlist" || res.kind === "artist") {
+        get().navigate({
+          page: res.kind,
+          provider: res.provider,
+          id: res.id,
+        });
+        return true;
+      }
+      if (res.kind === "search" && res.id) {
+        const provider = get().settings?.metadataProvider ?? "ytmusic";
+        get().navigate({ page: "search", query: res.id });
+        set({ searchQuery: res.id, searchLoading: true });
+        try {
+          const searchResult = await api.searchMusic(provider, res.id);
+          const recentSearches = await api.listRecentSearches();
+          set({ searchResult, recentSearches, searchLoading: false });
+        } catch {
+          set({ searchLoading: false });
+        }
+        return true;
+      }
+      return false;
+    } catch (e) {
+      get().showToast(friendlyError(e, translate(lang, "ext.openErr"), lang));
+      return false;
     }
   },
 
@@ -1041,6 +1106,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   },
 
   setAddToPlaylistTrack: (addToPlaylistTrack) => set({ addToPlaylistTrack }),
+  setShareTrack: (shareTrack) => set({ shareTrack }),
   setDragPayload: (dragPayload) => set({ dragPayload }),
   checkForUpdates: async (manual = false) => {
     if (get().checkingUpdate) return;
@@ -1123,6 +1189,15 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         set({ toast: null });
       }
     }, 3200);
+  },
+  setGoogleSyncStatus: (googleSyncStatus) => set({ googleSyncStatus }),
+  completeWelcome: () => {
+    try {
+      localStorage.setItem("spotmel-welcome-done-v1", "1");
+    } catch {
+      // ignore
+    }
+    set({ welcomeDone: true });
   },
 }));
 

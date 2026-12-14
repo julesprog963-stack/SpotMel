@@ -301,3 +301,34 @@ export interface UpdateInfo {
   assetName: string | null;
   assetSizeBytes: number | null;
 }
+
+export interface ExternalOpenResult {
+  kind: "track" | "album" | "playlist" | "artist" | "search" | string;
+  provider: MetadataProviderId;
+  id: string;
+  title: string | null;
+  subtitle: string | null;
+  playerState: PlayerStateSnapshot | null;
+}
+
+export interface GoogleSyncStatus {
+  connected: boolean;
+  email: string | null;
+  name: string | null;
+  avatarUrl: string | null;
+  autoSync: boolean;
+  lastSyncAt: number | null;
+  lastSyncDevice: string | null;
+  hasRemoteBackup: boolean;
+  remoteModifiedAt: string | null;
+  clientId: string;
+  hasClientSecret: boolean;
+}
+
+export interface BackupImportSummary {
+  likedAdded: number;
+  playlistsMerged: number;
+  eventsAdded: number;
+  matchesMerged: number;
+  profileUpdated: boolean;
+}

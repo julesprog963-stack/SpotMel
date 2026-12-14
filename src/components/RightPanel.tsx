@@ -437,7 +437,7 @@ export function RightPanel() {
               <div className="np-title-block">
                 <h3>{currentTrack.title}</h3>
                 <p>
-                  {currentTrack.artists[0]?.id ? (
+                  {currentTrack.artists[0]?.id || currentTrack.artists[0]?.name ? (
                     <button
                       type="button"
                       className="inline-link"
@@ -445,7 +445,7 @@ export function RightPanel() {
                         navigate({
                           page: "artist",
                           provider: currentTrack.provider,
-                          id: currentTrack.artists[0].id,
+                          id: currentTrack.artists[0].id || currentTrack.artists[0].name,
                         })
                       }
                     >
