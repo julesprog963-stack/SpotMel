@@ -185,7 +185,7 @@ impl GoogleDriveClient {
         let cid = self.client_id();
         if cid.is_empty() {
             return Err(
-                "Falta configurar un Client ID de Google para escritorio. Agrégalo en Ajustes > Respaldo en Google Drive > Opciones Desktop."
+                "Falta configurar un Client ID de Google para escritorio. Define SPOTMEL_GOOGLE_CLIENT_ID (y opcionalmente SPOTMEL_GOOGLE_CLIENT_SECRET) antes de compilar o ejecutar (ver docs/GOOGLE_DRIVE_SETUP.md)."
                     .to_string(),
             );
         }

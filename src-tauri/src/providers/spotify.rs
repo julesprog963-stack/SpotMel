@@ -4,17 +4,8 @@ use crate::models::{
     BrowseSection, MetadataProviderId, PlaylistDetail, PlaylistSummary, SearchResult,
     SpotifyUserProfile, Track,
 };
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use std::collections::HashMap;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-use tokio::net::TcpListener;
-use url::Url;
 
 const SPOTIFY_API: &str = "https://api.spotify.com/v1";
 const SPOTIFY_GQL_URL: &str = "https://api-partner.spotify.com/pathfinder/v2/query";
@@ -43,7 +34,6 @@ const HASH_GET_ALBUM: &str =
     "46ae954ef2d2fe7732b4b2b4022157b2e18b7ea84f70591ceb164e4de1b5d5d3";
 const HASH_ARTIST_OVERVIEW: &str =
     "35648a112beb1794e39ab931365f6ae4a8d45e65396d641eeda94e4003d41497";
-const SPOTIFY_AUTH_URL: &str = "https://accounts.spotify.com/authorize";
 const SPOTIFY_TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 const SPOTIFY_WEB_SERVER_TIME_URL: &str = "https://open.spotify.com/api/server-time";
 const SPOTIFY_WEB_TOKEN_URL: &str = "https://open.spotify.com/api/token";
@@ -96,100 +86,6 @@ impl SpotifyClient {
             }
         }
         Err("Configura tu Spotify Client ID en Configuración -> Spotify OAuth.".to_string())
-    }
-
-    pub fn build_pkce_session(&self) -> Result<(String, String, String), String> {
-        let client_id = self.resolve_client_id()?;
-
-        let mut raw_verifier = [0u8; 48];
-        getrandom::getrandom(&mut raw_verifier).map_err(|e| e.to_string())?;
-        let verifier = URL_SAFE_NO_PAD.encode(raw_verifier);
-
-        let mut raw_state = [0u8; 16];
-        getrandom::getrandom(&mut raw_state).map_err(|e| e.to_string())?;
-        let state = URL_SAFE_NO_PAD.encode(raw_state);
-
-        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-
-        self.db.set_setting("spotify_pkce_verifier", &verifier)?;
-        self.db.set_setting("spotify_pkce_state", &state)?;
-
-        let mut url = Url::parse(SPOTIFY_AUTH_URL).map_err(|e| e.to_string())?;
-        url.query_pairs_mut()
-            .append_pair("client_id", &client_id)
-            .append_pair("response_type", "code")
-            .append_pair("redirect_uri", Self::redirect_uri())
-            .append_pair("code_challenge_method", "S256")
-            .append_pair("code_challenge", &challenge)
-            .append_pair("state", &state)
-            .append_pair(
-                "scope",
-                "user-read-private user-library-read user-library-modify playlist-read-private playlist-read-collaborative playlist-modify-public playlist-modify-private user-read-recently-played",
-            );
-
-        Ok((url.to_string(), verifier, state))
-    }
-
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub async fn wait_for_desktop_callback(&self, expected_state: &str) -> Result<String, String> {
-        let listener = TcpListener::bind("127.0.0.1:43891")
-            .await
-            .map_err(|e| format!("No se pudo abrir el puerto local 43891 para OAuth: {e}"))?;
-
-        let accept_fut = async {
-            loop {
-                let (mut socket, _) = listener.accept().await.map_err(|e| e.to_string())?;
-                let mut buf = [0u8; 4096];
-                let n = socket.read(&mut buf).await.map_err(|e| e.to_string())?;
-                let req = String::from_utf8_lossy(&buf[..n]);
-                let first_line = req.lines().next().unwrap_or("");
-                let path = first_line.split_whitespace().nth(1).unwrap_or("/");
-
-                if !path.starts_with("/callback") {
-                    let _ = socket
-                        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
-                        .await;
-                    continue;
-                }
-
-                let full_url = Url::parse(&format!("http://127.0.0.1:43891{path}"))
-                    .map_err(|e| e.to_string())?;
-                let params: HashMap<String, String> = full_url.query_pairs().into_owned().collect();
-
-                if let Some(err) = params.get("error") {
-                    let body = format!(
-                        "<html><body style='font-family:sans-serif;background:#0b0f12;color:#eef4f7;padding:40px'><h2>Error de Spotify: {err}</h2><p>Puedes cerrar esta pestaña.</p></body></html>"
-                    );
-                    let resp = format!(
-                        "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    );
-                    let _ = socket.write_all(resp.as_bytes()).await;
-                    return Err(format!("Spotify rechazó el login: {err}"));
-                }
-
-                let state = params.get("state").cloned().unwrap_or_default();
-                if state != expected_state {
-                    return Err("El parámetro state de OAuth no coincide.".to_string());
-                }
-                let code = params
-                    .get("code")
-                    .cloned()
-                    .ok_or_else(|| "Spotify no devolvió el código de autorización.".to_string())?;
-
-                let body = "<html><body style='font-family:sans-serif;background:#0b0f12;color:#1ed760;padding:40px'><h2>¡Conectado con SpotMel!</h2><p style='color:#eef4f7'>Ya puedes cerrar esta ventana y volver a la app.</p><script>setTimeout(()=>window.close(),1200)</script></body></html>";
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(resp.as_bytes()).await;
-                return Ok(code);
-            }
-        };
-
-        tokio::time::timeout(std::time::Duration::from_secs(180), accept_fut)
-            .await
-            .map_err(|_| "Tiempo agotado esperando confirmación de Spotify (3 min).".to_string())?
     }
 
     pub async fn exchange_code(&self, code: &str) -> Result<SpotifyUserProfile, String> {

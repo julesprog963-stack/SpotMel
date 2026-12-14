@@ -70,11 +70,11 @@ Una vez autenticado con Google (ya sea en la pantalla inicial al abrir SpotMel o
 
 - **Incluido en el respaldo (`spotmel-backup-v1.json`):**
   - Perfil local (`local_user_name`, `local_user_bio`, `local_user_avatar` compacto).
-  - Canciones con Me gusta (`liked_local` + caché unificada de Me gusta).
-  - Playlists locales (`local_playlists`) y colecciones marcadas para sincronizar.
+  - Canciones con Me gusta (`liked_local`) y caché de Spotify conservada localmente (`cached_spotify_likes`, `cached_spotify_playlist_summaries`, `cached_spotify_playlists`).
+  - Playlists locales (`local_playlists`) y colecciones marcadas para sincronizar (`synced_collections`).
   - Emparejamientos de audio fijados/alta confianza (`track_matches`).
   - Estadísticas e historial (`play_history`, `play_events`, `spotmel_usage_events`).
-  - Preferencias portables (proveedor de metadata, calidad de audio, ecualizador, tema visual, autoplay/gapless/crossfade/normalización).
+  - Preferencias portables (`metadata_provider`, `audio_quality`, `auto_download_liked`, `shuffle_preference`, `autoplay`, `gapless`, `crossfade_secs`, `normalize_volume`, `minimize_to_tray`, `eq_preset`, `eq_bands`, `theme_style`).
 - **Excluido por seguridad y portabilidad:**
   - Cookies y tokens de Spotify (`spotify_sp_dc`, `spotify_access_token`, `spotify_refresh_token`).
   - Tokens o secretos de Google Drive.

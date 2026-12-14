@@ -2,13 +2,12 @@
 
 **🌐 Español | [English](README.en.md)**
 
-**Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **conexión OAuth opcional** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
+**Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **sincronización opcional de biblioteca y respaldo en Google Drive** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
 [![Versión](https://img.shields.io/badge/version-v1.0.16--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.16)
 [![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
 [![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.16-android-arm64.apk)
 [![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.16-linux-amd64.deb)
-[![Descargar AppImage](https://img.shields.io/badge/Descargar%201--clic-Linux%20.AppImage-0ea5e9?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-x86_64.AppImage)
 [![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
 
 <table>
@@ -40,7 +39,7 @@
 
 ### Linux escritorio (`amd64` / `x86_64`)
 - **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.16-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.16-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.16-linux-amd64.deb`
-- **Arch / Fedora / cualquier distro (`.AppImage`):** [**`SpotMel-v1.0.14-linux-x86_64.AppImage`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-x86_64.AppImage) (~88 MB) → `chmod +x SpotMel-v1.0.14-linux-x86_64.AppImage && ./SpotMel-v1.0.14-linux-x86_64.AppImage`
+- **Otras distros (Arch / Fedora / `.AppImage`):** actualmente solo se publica `.deb` en `v1.0.16`; para generar un `.AppImage` local compila desde fuente con `NO_STRIP=1 pnpm tauri build --bundles appimage` (ver [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores)).
 - Si te falta `mpv` o `yt-dlp` en tu sistema, ejecuta `./scripts/setup-linux-deps.sh` (o instálalos desde tu gestor de paquetes). Para compilar desde fuente, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
 
 ---
@@ -96,14 +95,16 @@
 - **Barra de progreso fluida y Aleatorio en 3 modos:** adelanta o retrocede sin tirones y alterna entre **Normal** (continúa exactamente en la siguiente pista de tu lista), **Aleatorio** (mezcla estrictamente dentro de la lista actual) y **Aleatorio + Recomendaciones** (`Recs`).
 - **Reanudación exacta y gestos nativos:** recuerda el segundo exacto donde dejaste la canción incluso al cerrar la app, desliza horizontalmente a 120 FPS para añadir canciones a la cola y arrastra para abrir/minimizar el reproductor con fondo difuminado de tu app.
 
-### Conexión OAuth, descargas offline y biblioteca
-- **Inicio de sesión OAuth y sincronización de Me gusta:** conecta tu cuenta de Spotify mediante OAuth desde Ajustes para traer tus playlists y sincronizar tus *Me gusta* en ambos sentidos.
+### Conexión de biblioteca, respaldo en Google Drive y modo offline
+- **Inicio de sesión de Spotify sin app de desarrollador:** conecta tu cuenta de Spotify mediante WebView integrado (o cookie `sp_dc` manual) desde Ajustes para traer tus playlists y sincronizar tus *Me gusta* en ambos sentidos; al cerrar sesión se conserva la copia local en el dispositivo.
+- **Respaldo privado en Google Drive (OAuth `drive.appdata`):** sincroniza automáticamente tu perfil local, playlists locales, *Me gusta*, historial, estadísticas y preferencias en tu carpeta oculta privada de Google Drive sin servidores intermedios.
 - **Reproducción offline instantánea:** cualquier canción ya descargada o archivo local se reproduce al instante desde tu dispositivo sin esperar la red.
 - **Modo Offline automático:** detecta pérdida de conexión y filtra instantáneamente a tus descargas y archivos locales disponibles.
 - **Descargas en segundo plano:** escritura atómica (`.part` → pista final) con indicadores visuales claros en cada fila.
 
-### Atmósferas Pixel Art y experiencia extra
+### Atmósferas Pixel Art, Perfil y experiencia extra
 - **24 escenarios Pixel Art + Grupos con tus propios fondos:** 4 colecciones pixel art (*Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros*, 6 escenas cada una) más la pestaña **Mis fondos**, donde puedes crear grupos personalizados (por ejemplo, álbumes de fotos o GIFs animados), elegir una imagen fija, rotarlas por pantalla o activar **Transición automática** (`8s–30s`) con deslizador continuo de visibilidad (`0%–100%`).
+- **Muro de perfil y *SpotMel Resumen*:** perfil local editable con adornos interactivos con física, resumen de estadísticas de escucha, pantalla de bienvenida y tarjeta para compartir canciones junto con apertura directa de enlaces de Spotify y YouTube Music (`deep links`).
 - **Splash y pantallas de carga con logo dibujado:** firma vectorial animada de SpotMel al iniciar y en las pantallas de carga internas.
 - **Letras sincronizadas con auto-seguimiento, Ecualizador de 10 bandas y Jam:** letras en tiempo real que avanzan y resaltan automáticamente con la canción, ecualizador de 10 bandas y sesiones compartidas por HTTP local con token por invitado en red Wi-Fi.
 - **Interfaz bilingüe (Español / English):** detección automática según el idioma del dispositivo con cambio instantáneo desde **Ajustes** o el cajón rápido de perfil.
@@ -117,10 +118,10 @@ SpotMel separa claramente la interfaz, el motor de estado/datos en Rust y los ba
 
 | Capa | Tecnología | Responsabilidad |
 | :--- | :--- | :--- |
-| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Navegación móvil/escritorio, carcasas MP3 interactivas, vista moderna y atmósferas |
-| **Core & Estado** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Cola determinista, aleatorio, caché SQLite (`spotmel.db`), letras y sesiones Jam |
-| **Catálogo & Audio** | OAuth (Spotify) + YouTube Music | Catálogo unificado y emparejamiento inteligente de pistas |
-| **Backend Android** | Kotlin, Media3 / ExoPlayer, NewPipeExtractor, JNI | Reproducción nativa en segundo plano, controles multimedia y descargas |
+| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Navegación móvil/escritorio, carcasas MP3 interactivas, vista moderna, perfil y atmósferas |
+| **Core & Estado** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Cola determinista, aleatorio, caché SQLite (`spotmel.db`), respaldo Google Drive, letras y Jam |
+| **Catálogo & Audio** | Spotify (WebView / `sp_dc`) + YouTube Music | Catálogo unificado y emparejamiento inteligente de pistas |
+| **Backend Android** | Kotlin, Media3 / ExoPlayer, NewPipeExtractor, JNI | Reproducción nativa en segundo plano, controles multimedia, deep links y descargas |
 | **Backend Linux** | `mpv` (IPC socket), `yt-dlp`, MPRIS v2 D-Bus | Reproducción gapless, tray icon y teclas multimedia |
 
 ---
@@ -128,7 +129,7 @@ SpotMel separa claramente la interfaz, el motor de estado/datos en Rust y los ba
 ## Compilación para desarrolladores
 
 ### Requisitos previos
-- **Node.js 20+** y **pnpm**
+- **Node.js 22+** (`22.22.2+` para ejecutar `pnpm test`) y **pnpm**
 - **Rust (`rustup`)** con toolchain estable (y target `aarch64-linux-android` para Android)
 - **En Linux:** `./scripts/setup-linux-deps.sh` (`mpv`, `yt-dlp`, librerías GTK/WebKit de Tauri)
 - **En Android:** Android SDK + NDK + JDK 21

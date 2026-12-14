@@ -21,3 +21,16 @@ tasks.register("clean").configure {
     delete("build")
 }
 
+// Keep SpotMel Dev (.dev) debug suffix on :app even if Tauri regenerates app/build.gradle.kts.
+project(":app") {
+    plugins.withId("com.android.application") {
+        extensions.configure(com.android.build.api.dsl.ApplicationExtension::class.java) {
+            buildTypes.getByName("debug") {
+                if (applicationIdSuffix.isNullOrBlank()) {
+                    applicationIdSuffix = ".dev"
+                }
+            }
+        }
+    }
+}
+

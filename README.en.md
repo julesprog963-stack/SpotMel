@@ -2,13 +2,12 @@
 
 **🌐 [Español](README.md) | English**
 
-**Cross-platform music player (Android + Linux)** built with **Tauri v2, Rust, React/TypeScript, SQLite, and Media3**, crafted from the ground up to combine a clean, atmospheric interface with **instant offline playback**, **optional OAuth account sync**, and a collection of **photorealistic retro MP3 hardware players** switchable in real time.
+**Cross-platform music player (Android + Linux)** built with **Tauri v2, Rust, React/TypeScript, SQLite, and Media3**, crafted from the ground up to combine a clean, atmospheric interface with **instant offline playback**, **optional library & Google Drive sync**, and a collection of **photorealistic retro MP3 hardware players** switchable in real time.
 
 [![Version](https://img.shields.io/badge/version-v1.0.16--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.16)
 [![License](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
 [![Download APK](https://img.shields.io/badge/1--Click%20Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.16-android-arm64.apk)
 [![Download Linux .deb](https://img.shields.io/badge/1--Click%20Download-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.16-linux-amd64.deb)
-[![Download AppImage](https://img.shields.io/badge/1--Click%20Download-Linux%20.AppImage-0ea5e9?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-x86_64.AppImage)
 [![Landing Page](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/en/)
 
 <table>
@@ -40,7 +39,7 @@
 
 ### Linux Desktop (`amd64` / `x86_64`)
 - **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.16-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.16-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.16-linux-amd64.deb`
-- **Arch / Fedora / universal (`.AppImage`):** [**`SpotMel-v1.0.14-linux-x86_64.AppImage`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.14-linux-x86_64.AppImage) (~88 MB) → `chmod +x SpotMel-v1.0.14-linux-x86_64.AppImage && ./SpotMel-v1.0.14-linux-x86_64.AppImage`
+- **Other distros (Arch / Fedora / `.AppImage`):** only `.deb` binaries are published in `v1.0.16`; to build a local `.AppImage`, compile from source with `NO_STRIP=1 pnpm tauri build --bundles appimage` (see [Building from Source](#building-from-source)).
 - Make sure `mpv` and `yt-dlp` are installed (`./scripts/setup-linux-deps.sh` or via your distro package manager). For building from source, see [Building from Source](#building-from-source).
 
 ---
@@ -96,14 +95,16 @@
 - **Smooth Scrubber & 3-Mode Shuffle:** instant seeking without stutter and clear cycling between **Normal** (resumes linearly inside your active list), **Shuffle** (strictly within the active list), and **Shuffle + Recommendations** (`Recs`).
 - **Exact Position Resume & Native Gestures:** saves playback position per track across restarts, 120 FPS swipe-to-queue, and swipe-down/up player transitions over a live blurred app backdrop.
 
-### OAuth Account Sync, Offline Mode & Library
-- **Optional OAuth & Bidirectional Likes:** link your Spotify account via OAuth in Settings to load your playlists and keep *Liked Songs* synced in both directions.
+### Account Sync, Google Drive Backup & Offline Mode
+- **Spotify Connection Without Developer App:** sign in via the integrated WebView (or paste a manual `sp_dc` cookie) in Settings to load your playlists and sync *Liked Songs* in both directions; local library caches stay on device after signing out.
+- **Private Google Drive Backup (OAuth `drive.appdata`):** automatically backs up and restores your local profile, local playlists, *Liked Songs*, playback history, stats, and preferences inside your hidden Google Drive app data folder with zero intermediate servers.
 - **Instant Local Playback:** downloaded tracks and local audio files start immediately from device storage without waiting on the network.
 - **Automatic Offline Mode:** detects connection drops and switches your library filter seamlessly to locally cached/downloaded tracks.
 - **Resilient Background Downloads:** atomic file writes (`.part` → final track), bounded concurrent queue, and batch SQLite WAL transactions built to handle thousands of queued songs smoothly even on mid/low-spec phones.
 
-### Pixel Art Atmospheres & Extras
+### Pixel Art Atmospheres, Profile & Extras
 - **24 Pixel Art Scenes + Custom Photo Groups:** 4 pixel-art packs (*Rainy Night*, *Folklórico*, *Coastal*, *Nightlife / Clubs*, 6 scenes each) plus **My backgrounds**, where you can organize uploaded photos or animated GIFs into custom groups, pick a fixed wallpaper, rotate per view, or enable **Auto-transition slideshow** (`8s–30s`) with continuous opacity control (`0%–100%`).
+- **Profile Wall & *SpotMel Summary*:** editable local profile with physics-enabled ornaments, listening statistics summary, onboarding welcome screen, track share cards, and direct Spotify/YouTube Music deep-link opening.
 - **Animated signature Splash & Loaders:** stroke-drawn SpotMel vector signature on app launch and internal loading screens.
 - **Auto-Scrolling Synced Lyrics, 10-Band EQ & Jam:** live highlighted lyrics that follow playback automatically, 10-band equalizer, and local Wi-Fi Jam rooms with per-guest auth tokens.
 - **Bilingual UI (English / Español):** automatic OS locale detection with instant switching from **Settings** or the quick mobile profile drawer.
@@ -117,10 +118,10 @@ SpotMel separates the React/Zustand UI, Rust state/storage core, and native plat
 
 | Layer | Stack | Responsibility |
 | :--- | :--- | :--- |
-| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Responsive mobile/desktop UI, interactive MP3 skins, modern view, windowed 3k+ track lists |
-| **Core & State** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Deterministic queue, shuffle modes, encrypted SQLite cache (`spotmel.db`), lyrics, Jam rooms |
-| **Catalog & Matching** | OAuth (Spotify) + YouTube Music | Dual metadata resolution and automatic multi-source public audio matching |
-| **Android Backend** | Kotlin, Media3 / ExoPlayer, NewPipeExtractor, JNI | Background foreground service playback, MediaSession controls, resilient downloads |
+| **UI / Frontend** | React 19, TypeScript, Zustand, Vite | Responsive mobile/desktop UI, interactive MP3 skins, modern view, profile wall, windowed 3k+ track lists |
+| **Core & State** | Rust (Tauri v2), Tokio, Reqwest, `rusqlite` | Deterministic queue, shuffle modes, encrypted SQLite cache (`spotmel.db`), Google Drive sync, lyrics, Jam rooms |
+| **Catalog & Matching** | Spotify (WebView / `sp_dc`) + YouTube Music | Dual metadata resolution and automatic multi-source public audio matching |
+| **Android Backend** | Kotlin, Media3 / ExoPlayer, NewPipeExtractor, JNI | Background foreground service playback, MediaSession controls, deep links, resilient downloads |
 | **Linux Backend** | `mpv` (IPC socket), `yt-dlp`, MPRIS v2 D-Bus | Gapless playback, system tray icon, desktop media keys |
 
 ---
@@ -128,7 +129,7 @@ SpotMel separates the React/Zustand UI, Rust state/storage core, and native plat
 ## Building from Source
 
 ### Prerequisites
-- **Node.js 20+** and **pnpm**
+- **Node.js 22+** (`22.22.2+` to run `pnpm test`) and **pnpm**
 - **Rust (`rustup`)** stable toolchain (plus `aarch64-linux-android` target for Android)
 - **Linux:** `./scripts/setup-linux-deps.sh` (`mpv`, `yt-dlp`, GTK/WebKit libs for Tauri)
 - **Android:** Android SDK + NDK + JDK 21
