@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { usePlayerDismiss } from "./usePlayerDismiss";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { api } from "../../api";
 import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import type { Mp3SkinId, PlayerStateSnapshot, Track } from "../../types";
@@ -82,13 +83,10 @@ export function HardwareChassis({
   const volSyncTimerRef = useRef<number | null>(null);
   const volHudTimerRef = useRef<number | null>(null);
 
-  const [dragY, setDragY] = useState(0);
   const [entered, setEntered] = useState(false);
-  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [likePressing, setLikePressing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const dragStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
   useEffect(() => {
     setLikePressing(false);
@@ -135,8 +133,6 @@ export function HardwareChassis({
   const requestClose = (afterClose?: () => void) => {
     if (isClosing) return;
     setIsClosing(true);
-    setIsDraggingSheet(false);
-    setDragY(0);
     window.setTimeout(() => {
       onClose();
       afterClose?.();
@@ -173,67 +169,19 @@ export function HardwareChassis({
     });
   };
 
-  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    if (isClosing) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest(".hw-oled-scrub-touch, .hw-wheel-hitbox")) return;
-    const t = e.touches[0];
-    if (!t) return;
-    dragStartRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
-  };
-
-  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
-    const st = dragStartRef.current;
-    if (!st) return;
-    const t = e.touches[0];
-    if (!t) return;
-    const dx = t.clientX - st.x;
-    const dy = t.clientY - st.y;
-    if (!isDraggingSheet) {
-      if (dy > 10 && dy > Math.abs(dx) * 1.15) {
-        setIsDraggingSheet(true);
-      } else if (Math.abs(dx) > 16) {
-        dragStartRef.current = null;
-      }
-      return;
-    }
-    if (dy > 0) {
-      setDragY(dy);
-    }
-  };
-
-  const handleTouchEnd = () => {
-    const st = dragStartRef.current;
-    dragStartRef.current = null;
-    if (!isDraggingSheet) return;
-    setIsDraggingSheet(false);
-    const dt = Math.max(1, performance.now() - (st?.time ?? performance.now()));
-    const velocity = dragY / dt;
-    if (dragY > 110 || velocity > 0.52) {
-      requestClose();
-    } else {
-      setDragY(0);
-    }
-  };
+  const { handlers, dragY, dragging } = usePlayerDismiss("retro", isClosing || menuOpen, requestClose);
 
   const dismissProgress = isClosing ? 1 : !entered ? 1 : Math.min(1, dragY / 380);
-  const backdropBlurPx = Math.max(0, Math.round(14 * (1 - dismissProgress)));
-  const backdropAlpha = Math.max(0, 0.34 * (1 - dismissProgress));
 
   const stageStyle = {
     aspectRatio: `${layout.aspectRatio}`,
     "--dev-ratio": layout.aspectRatio,
     "--accent": pal.accent,
     "--on-accent": pal.onAccent,
-    transform:
-      !entered || isClosing
-        ? "translateY(105vh) scale(0.96)"
-        : dragY > 0
-          ? `translateY(${dragY}px) scale(${1 - Math.min(0.06, dragY / 4000)})`
-          : "translateY(0) scale(1)",
-    transition: isDraggingSheet
-      ? "none"
-      : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+    transform: !entered || isClosing
+      ? "translate3d(0, 105vh, 0)"
+      : `translate3d(0, ${dragY}px, 0)`,
+    transition: dragging ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
   } as CSSProperties;
 
   return (
@@ -242,19 +190,16 @@ export function HardwareChassis({
       role="dialog"
       aria-label={t("hw.aria")}
       data-closing={isClosing}
-      style={{
-        background: `rgba(6, 8, 12, ${backdropAlpha})`,
-        backdropFilter: `blur(${backdropBlurPx}px) saturate(1.16)`,
-        WebkitBackdropFilter: `blur(${backdropBlurPx}px) saturate(1.16)`,
-      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) requestClose();
       }}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
+      {...handlers}
     >
+      <div
+        aria-hidden="true"
+        className="player-dismiss-backdrop"
+        style={{ opacity: 1 - dismissProgress, transition: dragging ? "none" : undefined }}
+      />
       <div
         className="hw-device-stage"
         data-skin={mp3Skin}

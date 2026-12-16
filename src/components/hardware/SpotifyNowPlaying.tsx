@@ -1,5 +1,6 @@
+import { usePlayerDismiss } from "./usePlayerDismiss";
 import { CoverImage } from "../CoverImage";
-import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -102,11 +103,8 @@ export function SpotifyNowPlaying({
   const volSyncTimerRef = useRef<number | null>(null);
   const [localVol, setLocalVol] = useState<number>(player?.volume ?? 85);
 
-  const [dragY, setDragY] = useState(0);
   const [entered, setEntered] = useState(false);
-  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
-  const dragStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
@@ -184,56 +182,13 @@ export function SpotifyNowPlaying({
   const requestClose = (afterClose?: () => void) => {
     if (isClosing) return;
     setIsClosing(true);
-    setIsDraggingSheet(false);
-    setDragY(0);
     window.setTimeout(() => {
       onClose();
       afterClose?.();
     }, 260);
   };
 
-  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    if (isClosing) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest(".sp-scrub-touch, .sp-vol-touch, button, input")) return;
-    const t = e.touches[0];
-    if (!t) return;
-    dragStartRef.current = { x: t.clientX, y: t.clientY, time: performance.now() };
-  };
-
-  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
-    const st = dragStartRef.current;
-    if (!st) return;
-    const t = e.touches[0];
-    if (!t) return;
-    const dx = t.clientX - st.x;
-    const dy = t.clientY - st.y;
-    if (!isDraggingSheet) {
-      if (dy > 10 && dy > Math.abs(dx) * 1.15) {
-        setIsDraggingSheet(true);
-      } else if (Math.abs(dx) > 16) {
-        dragStartRef.current = null;
-      }
-      return;
-    }
-    if (dy > 0) {
-      setDragY(dy);
-    }
-  };
-
-  const handleTouchEnd = () => {
-    const st = dragStartRef.current;
-    dragStartRef.current = null;
-    if (!isDraggingSheet) return;
-    setIsDraggingSheet(false);
-    const dt = Math.max(1, performance.now() - (st?.time ?? performance.now()));
-    const velocity = dragY / dt;
-    if (dragY > 115 || velocity > 0.55) {
-      requestClose();
-    } else {
-      setDragY(0);
-    }
-  };
+  const { handlers, dragY, dragging } = usePlayerDismiss("normal", isClosing || menuOpen, requestClose);
 
   const safeDur = Math.max(durMs, 1);
   const clampedPos = Math.min(Math.max(0, scrubMs ?? holdPosMs ?? posMs), safeDur);
@@ -298,8 +253,7 @@ export function SpotifyNowPlaying({
   };
 
   const dismissProgress = isClosing ? 1 : !entered ? 1 : Math.min(1, dragY / 380);
-  const backdropBlurPx = Math.max(0, Math.round(14 * (1 - dismissProgress)));
-  const backdropAlpha = Math.max(0, 0.34 * (1 - dismissProgress));
+
   const contextLabelText = player?.contextLabel || track.album?.name || "SpotMel";
   const contextRoute = resolveContextRoute(
     player?.contextUri,
@@ -310,13 +264,10 @@ export function SpotifyNowPlaying({
 
   const sheetStyle = {
     background: `linear-gradient(180deg, rgba(${tintRgb[0]}, ${tintRgb[1]}, ${tintRgb[2]}, 0.94) 0%, rgba(16, 18, 24, 0.96) 62%, rgba(9, 11, 16, 0.98) 100%)`,
-    transform:
-      !entered || isClosing
-        ? "translateY(105%)"
-        : dragY > 0
-          ? `translateY(${dragY}px)`
-          : "translateY(0)",
-    transition: isDraggingSheet ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
+    transform: !entered || isClosing
+      ? "translate3d(0, 105%, 0)"
+      : `translate3d(0, ${dragY}px, 0)`,
+    transition: dragging ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)",
   } as CSSProperties;
 
   return (
@@ -325,16 +276,13 @@ export function SpotifyNowPlaying({
       role="dialog"
       aria-label={t("sp.aria")}
       data-closing={isClosing}
-      style={{
-        background: `rgba(6, 8, 12, ${backdropAlpha})`,
-        backdropFilter: `blur(${backdropBlurPx}px) saturate(1.15)`,
-        WebkitBackdropFilter: `blur(${backdropBlurPx}px) saturate(1.15)`,
-      }}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
+      {...handlers}
     >
+      <div
+        aria-hidden="true"
+        className="player-dismiss-backdrop"
+        style={{ opacity: 1 - dismissProgress, transition: dragging ? "none" : undefined }}
+      />
       <div className="sp-sheet" style={sheetStyle}>
         <div className="sp-grab-pill" onClick={() => requestClose()} aria-hidden="true" />
 

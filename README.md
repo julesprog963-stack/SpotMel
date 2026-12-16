@@ -4,10 +4,10 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **sincronización opcional de biblioteca y respaldo en Google Drive** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.17--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.17)
+[![Versión](https://img.shields.io/badge/version-v1.0.18--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.18)
 [![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
-[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-android-arm64.apk)
-[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-linux-amd64.deb)
+[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk)
+[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb)
 [![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
 
 <table>
@@ -45,15 +45,15 @@
 
 ## Descarga rápida (1 clic · Android & Linux)
 
-> **Beta funcional (`v1.0.17`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
+> **Beta funcional (`v1.0.18`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
 
 ### Android (`arm64-v8a`)
-1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.17-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.17`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
+1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.18-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.18`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
 2. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ### Linux escritorio (`amd64` / `x86_64`)
-- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.17-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.17-linux-amd64.deb`
-- **Otras distros (Arch / Fedora / `.AppImage`):** actualmente solo se publica `.deb` en `v1.0.17`; para generar un `.AppImage` local compila desde fuente con `NO_STRIP=1 pnpm tauri build --bundles appimage` (ver [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores)).
+- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.18-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.18-linux-amd64.deb`
+- **Otras distros (Arch / Fedora / `.AppImage`):** actualmente solo se publica `.deb` en `v1.0.18`; para generar un `.AppImage` local compila desde fuente con `NO_STRIP=1 pnpm tauri build --bundles appimage` (ver [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores)).
 - Si te falta `mpv` o `yt-dlp` en tu sistema, ejecuta `./scripts/setup-linux-deps.sh` (o instálalos desde tu gestor de paquetes). Para compilar desde fuente, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
 
 ---

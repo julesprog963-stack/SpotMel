@@ -4,10 +4,10 @@
 
 **Cross-platform music player (Android + Linux)** built with **Tauri v2, Rust, React/TypeScript, SQLite, and Media3**, crafted from the ground up to combine a clean, atmospheric interface with **instant offline playback**, **optional library & Google Drive sync**, and a collection of **photorealistic retro MP3 hardware players** switchable in real time.
 
-[![Version](https://img.shields.io/badge/version-v1.0.17--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.17)
+[![Version](https://img.shields.io/badge/version-v1.0.18--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.18)
 [![License](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
-[![Download APK](https://img.shields.io/badge/1--Click%20Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-android-arm64.apk)
-[![Download Linux .deb](https://img.shields.io/badge/1--Click%20Download-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-linux-amd64.deb)
+[![Download APK](https://img.shields.io/badge/1--Click%20Download-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk)
+[![Download Linux .deb](https://img.shields.io/badge/1--Click%20Download-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb)
 [![Landing Page](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/en/)
 
 <table>
@@ -45,15 +45,15 @@
 
 ## Quick Download (1-Click · Android & Linux)
 
-> **Functional Beta (`v1.0.17`)** — Signed, optimized release binaries with zero debug overhead.
+> **Functional Beta (`v1.0.18`)** — Signed, optimized release binaries with zero debug overhead.
 
 ### Android (`arm64-v8a`)
-1. **1-click direct APK:** [**`SpotMel-v1.0.17-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-android-arm64.apk) (~18 MB) · or open [**Releases (`v1.0.17`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
+1. **1-click direct APK:** [**`SpotMel-v1.0.18-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk) (~18 MB) · or open [**Releases (`v1.0.18`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (also works out of the box with **Obtainium** by pasting this repository URL).
 2. Install the APK on your device (allow *"Install unknown apps"* if prompted). SpotMel automatically checks for new GitHub releases on launch and resume.
 
 ### Linux Desktop (`amd64` / `x86_64`)
-- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.17-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.17-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.17-linux-amd64.deb`
-- **Other distros (Arch / Fedora / `.AppImage`):** only `.deb` binaries are published in `v1.0.17`; to build a local `.AppImage`, compile from source with `NO_STRIP=1 pnpm tauri build --bundles appimage` (see [Building from Source](#building-from-source)).
+- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.18-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.18-linux-amd64.deb`
+- **Other distros (Arch / Fedora / `.AppImage`):** only `.deb` binaries are published in `v1.0.18`; to build a local `.AppImage`, compile from source with `NO_STRIP=1 pnpm tauri build --bundles appimage` (see [Building from Source](#building-from-source)).
 - Make sure `mpv` and `yt-dlp` are installed (`./scripts/setup-linux-deps.sh` or via your distro package manager). For building from source, see [Building from Source](#building-from-source).
 
 ---
