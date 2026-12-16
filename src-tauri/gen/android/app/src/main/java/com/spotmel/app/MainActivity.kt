@@ -24,6 +24,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -57,6 +58,48 @@ class MainActivity : TauriActivity() {
     registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
       handleGoogleAuthResult(result.resultCode, result.data)
     }
+
+  private val localAudioPermissionLauncher =
+    registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      SpotMelAudioBridge.nativeOnLocalAudioPermission(granted)
+    }
+
+  private val localFolderPickerLauncher =
+    registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+      if (uri != null) {
+        runCatching {
+          contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+          )
+        }
+        SpotMelAudioBridge.nativeOnLocalDirPicked(uri.toString())
+      } else {
+        SpotMelAudioBridge.nativeOnLocalDirPicked("")
+      }
+    }
+
+  fun requestLocalAudioPermission() {
+    val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+      Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) {
+      SpotMelAudioBridge.nativeOnLocalAudioPermission(true)
+      return
+    }
+    localAudioPermissionLauncher.launch(perm)
+  }
+
+  fun launchLocalFolderPicker() {
+    runCatching {
+      localFolderPickerLauncher.launch(null)
+    }.onFailure { err ->
+      Log.w(TAG, "launchLocalFolderPicker failed", err)
+      SpotMelAudioBridge.nativeOnLocalDirPicked("")
+    }
+  }
 
   fun launchGoogleDriveAuth(silentOnly: Boolean) {
     val request = AuthorizationRequest.builder()
@@ -154,6 +197,23 @@ class MainActivity : TauriActivity() {
     SpotMelAudioBridge.setForeground(true)
     requestNotificationPermissionIfNeeded()
     handleSpotifyIntent(intent)
+
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val wv = activeWebView
+        if (wv == null) {
+          moveTaskToBack(true)
+          return
+        }
+        wv.evaluateJavascript(
+          "(function(){ return window.__spotmelHandleBack ? window.__spotmelHandleBack() : false; })()"
+        ) { result ->
+          if (result != "true") {
+            moveTaskToBack(true)
+          }
+        }
+      }
+    })
   }
 
   override fun onStart() {

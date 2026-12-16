@@ -14,25 +14,26 @@ vi.mock("../api", async (importOriginal) => {
   };
 });
 
+import { isTrackLiked, trackKey, trackSignature } from "../api";
 import { useSpotMelStore } from "./useSpotMelStore";
 
 const availableUpdate: UpdateInfo = {
-  currentVersion: "1.0.15",
-  latestVersion: "1.0.16",
+  currentVersion: "1.0.16",
+  latestVersion: "1.0.17",
   hasUpdate: true,
-  title: "SpotMel v1.0.16",
+  title: "SpotMel v1.0.17",
   notes: "Notes",
-  highlights: ["Fix splash unmount"],
-  publishedAt: "2026-12-14T19:04:23Z",
-  releaseUrl: "https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.16",
-  downloadUrl: "https://github.com/julesprog963-stack/SpotMel/releases/download/v1.0.16/SpotMel-v1.0.16-linux-amd64.deb",
-  assetName: "SpotMel-v1.0.16-linux-amd64.deb",
+  highlights: ["YouTube Music + Local Library + Quick Actions"],
+  publishedAt: "2026-12-15T19:04:23Z",
+  releaseUrl: "https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.17",
+  downloadUrl: "https://github.com/julesprog963-stack/SpotMel/releases/download/v1.0.17/SpotMel-v1.0.17-linux-amd64.deb",
+  assetName: "SpotMel-v1.0.17-linux-amd64.deb",
   assetSizeBytes: 11226634,
 };
 
 const upToDateInfo: UpdateInfo = {
   ...availableUpdate,
-  currentVersion: "1.0.16",
+  currentVersion: "1.0.17",
   hasUpdate: false,
 };
 
@@ -79,7 +80,7 @@ describe("useSpotMelStore update and welcome state", () => {
     useSpotMelStore.setState({ updateModalOpen: true });
     useSpotMelStore.getState().closeUpdateModal(true);
     expect(useSpotMelStore.getState().updateModalOpen).toBe(false);
-    expect(localStorage.getItem("spotmel-dismissed-update")).toBe("1.0.16");
+    expect(localStorage.getItem("spotmel-dismissed-update")).toBe("1.0.17");
 
     useSpotMelStore.getState().completeWelcome();
     expect(useSpotMelStore.getState().welcomeDone).toBe(true);
@@ -87,13 +88,13 @@ describe("useSpotMelStore update and welcome state", () => {
   });
 
   it("respects dismissed versions on automatic checks but opens on manual check", async () => {
-    localStorage.setItem("spotmel-dismissed-update", "1.0.16");
+    localStorage.setItem("spotmel-dismissed-update", "1.0.17");
     mockCheckAppUpdate.mockResolvedValue(availableUpdate);
 
     await useSpotMelStore.getState().checkForUpdates(false);
     expect(mockCheckAppUpdate).toHaveBeenCalledTimes(1);
     expect(mockCheckAppUpdate).toHaveBeenCalledWith();
-    expect(useSpotMelStore.getState().updateInfo?.latestVersion).toBe("1.0.16");
+    expect(useSpotMelStore.getState().updateInfo?.latestVersion).toBe("1.0.17");
     expect(useSpotMelStore.getState().updateModalOpen).toBe(false);
 
     await useSpotMelStore.getState().checkForUpdates(true);
@@ -114,7 +115,7 @@ describe("useSpotMelStore update and welcome state", () => {
     expect(useSpotMelStore.getState().toast).toBeNull();
 
     await useSpotMelStore.getState().checkForUpdates(true);
-    expect(useSpotMelStore.getState().toast).toBe("Ya tienes la última versión (v1.0.16)");
+    expect(useSpotMelStore.getState().toast).toBe("Ya tienes la última versión (v1.0.17)");
   });
 
   it("handles update check failures and prevents re-entrant checks while checkingUpdate is true", async () => {
@@ -171,5 +172,34 @@ describe("useSpotMelStore update and welcome state", () => {
     await vi.runAllTimersAsync();
     expect(mockCheckAppUpdate).toHaveBeenCalledTimes(1);
     expect(mockCheckAppUpdate).toHaveBeenCalledWith();
+  });
+
+  it("matches liked songs across Spotify and YouTube Music ignoring diacritics", () => {
+    const spTrack = {
+      id: "sp_aire",
+      provider: "spotify" as const,
+      title: "Aire soy",
+      artists: [{ id: "a1", name: "Miguel Bosé" }],
+      album: null,
+      durationMs: 210_000,
+      coverUrl: null,
+      isrc: null,
+      explicit: false,
+      externalUri: null,
+      localPath: null,
+      ytVideoId: null,
+    };
+    const ytTrack = {
+      ...spTrack,
+      id: "yt_aire",
+      provider: "ytmusic" as const,
+      title: "Aire soy (Official Audio)",
+      artists: [{ id: "", name: "Miguel Bose" }],
+      ytVideoId: "yt_aire",
+    };
+
+    const likedKeys = new Set([trackKey(spTrack)]);
+    const likedSigs = new Set([trackSignature(spTrack)]);
+    expect(isTrackLiked(ytTrack, likedKeys, likedSigs)).toBe(true);
   });
 });

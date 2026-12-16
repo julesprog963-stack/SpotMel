@@ -1,3 +1,4 @@
+import { CoverImage } from "./CoverImage";
 import { ProfileCloudBadge } from "./GoogleDriveSettingsSection";
 import galaxyImg from "../assets/profile/galaxy.webp";
 import sunImg from "../assets/profile/sun.webp";
@@ -469,7 +470,7 @@ export function ProfileView() {
             <div className="album-frame-3d" title={topAlbum?.name || "—"}>
               <div className="album-frame-inner">
                 {albumArtUrl ? (
-                  <img src={albumArtUrl} alt={topAlbum?.name || ""} />
+                  <CoverImage size={160} src={albumArtUrl} alt={topAlbum?.name || ""} />
                 ) : (
                   <div className="frame-fallback">
                     <Disc3 size={28} />
@@ -518,7 +519,7 @@ export function ProfileView() {
                 <img src={vinylDiscImg} alt="" className="vinyl-disc-spin" />
                 <div className="vinyl-center-label">
                   {songVinylUrl ? (
-                    <img src={songVinylUrl} alt={topSong?.track.title || ""} />
+                    <CoverImage size={160} src={songVinylUrl} alt={topSong?.track.title || ""} />
                   ) : (
                     <Music2 size={18} />
                   )}
@@ -713,7 +714,7 @@ export function ProfileView() {
               <div className="story-song-stage">
                 <img src={vinylDiscImg} alt="" className="story-vinyl-halo" />
                 {songVinylUrl ? (
-                  <img src={songVinylUrl} alt={topSong?.track.title || ""} className="story-cover-main" />
+                  <CoverImage size={160} src={songVinylUrl} alt={topSong?.track.title || ""} className="story-cover-main" />
                 ) : (
                   <div className="story-cover-main fallback">
                     <Music2 size={38} />
@@ -788,7 +789,7 @@ export function ProfileView() {
 
                 <div className="radial-artist-core">
                   {topArtist?.coverUrl ? (
-                    <img src={topArtist.coverUrl} alt={topArtist.name} />
+                    <CoverImage size={160} src={topArtist.coverUrl} alt={topArtist.name} />
                   ) : (
                     <span>{(topArtist?.name || "S").slice(0, 1).toUpperCase()}</span>
                   )}
@@ -808,7 +809,7 @@ export function ProfileView() {
               <img src={flagsImg} alt="" className="album-fiesta"/>
               <div className="story-album-3d">
                 {albumArtUrl ? (
-                  <img src={albumArtUrl} alt={topAlbum?.name || ""} />
+                  <CoverImage size={160} src={albumArtUrl} alt={topAlbum?.name || ""} />
                 ) : (
                   <div className="frame-fallback">
                     <Disc3 size={42} />
@@ -952,7 +953,7 @@ export function ProfileView() {
                       >
                         <span className="resumen-rank">{idx + 1}</span>
                         {item.track.coverUrl ? (
-                          <img src={item.track.coverUrl} alt="" className="collector-mini-art" />
+                          <CoverImage size={64} src={item.track.coverUrl} alt="" className="collector-mini-art" />
                         ) : (
                           <div className="collector-mini-art fallback">
                             <Disc3 size={14} />
@@ -978,7 +979,7 @@ export function ProfileView() {
                       <div key={`${ar.name}-${idx}`} className="collector-rank-row static">
                         <span className="resumen-rank">{idx + 1}</span>
                         {ar.coverUrl ? (
-                          <img src={ar.coverUrl} alt="" className="collector-mini-art round" />
+                          <CoverImage size={64} src={ar.coverUrl} alt="" className="collector-mini-art round" />
                         ) : (
                           <div className="collector-mini-art round fallback">
                             {ar.name.slice(0, 1).toUpperCase()}

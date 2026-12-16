@@ -1,10 +1,10 @@
+import { CoverImage } from "../CoverImage";
 import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
-import { createPortal } from "react-dom";
 import {
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   Disc3,
-  ExternalLink,
   Heart,
   Layers,
   ListMusic,
@@ -14,21 +14,20 @@ import {
   Play,
   Repeat,
   Repeat1,
-  Share2,
   Shuffle,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
-  User,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import { api, formatDuration, trackKey } from "../../api";
 import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import type { PlayerStateSnapshot, Track } from "../../types";
+import { resolveContextRoute } from "../../utils/contextRoute";
 import { triggerHaptic } from "./HardwareButton";
+import { TrackActionSheet } from "./TrackActionSheet";
 
 export interface SpotifyNowPlayingProps {
   track: Track;
@@ -77,12 +76,12 @@ export function SpotifyNowPlaying({
   const { t } = useT();
   const {
     downloads,
+    playlists,
+    settings,
     setPlayerState,
     setRightPanel,
     setSceneDrawerOpen,
     setPlayerMode,
-    setAddToPlaylistTrack,
-    setShareTrack,
     navigate,
     showToast,
   } = useSpotMelStore();
@@ -182,13 +181,14 @@ export function SpotifyNowPlaying({
     };
   }, []);
 
-  const requestClose = () => {
+  const requestClose = (afterClose?: () => void) => {
     if (isClosing) return;
     setIsClosing(true);
     setIsDraggingSheet(false);
     setDragY(0);
     window.setTimeout(() => {
       onClose();
+      afterClose?.();
     }, 260);
   };
 
@@ -300,6 +300,13 @@ export function SpotifyNowPlaying({
   const dismissProgress = isClosing ? 1 : !entered ? 1 : Math.min(1, dragY / 380);
   const backdropBlurPx = Math.max(0, Math.round(14 * (1 - dismissProgress)));
   const backdropAlpha = Math.max(0, 0.34 * (1 - dismissProgress));
+  const contextLabelText = player?.contextLabel || track.album?.name || "SpotMel";
+  const contextRoute = resolveContextRoute(
+    player?.contextUri,
+    track,
+    playlists,
+    settings?.metadataProvider ?? "ytmusic",
+  );
 
   const sheetStyle = {
     background: `linear-gradient(180deg, rgba(${tintRgb[0]}, ${tintRgb[1]}, ${tintRgb[2]}, 0.94) 0%, rgba(16, 18, 24, 0.96) 62%, rgba(9, 11, 16, 0.98) 100%)`,
@@ -329,7 +336,7 @@ export function SpotifyNowPlaying({
       onTouchCancel={handleTouchEnd}
     >
       <div className="sp-sheet" style={sheetStyle}>
-        <div className="sp-grab-pill" onClick={requestClose} aria-hidden="true" />
+        <div className="sp-grab-pill" onClick={() => requestClose()} aria-hidden="true" />
 
         <header className="sp-header">
           <button
@@ -344,10 +351,37 @@ export function SpotifyNowPlaying({
             <ChevronDown size={24} />
           </button>
 
-          <div className="sp-context">
-            <span>{t("sp.playingFrom")}</span>
-            <strong>{player?.contextLabel || track.album?.name || "SpotMel"}</strong>
-          </div>
+          {contextRoute ? (
+            <button
+              type="button"
+              className="sp-context"
+              aria-label={t("hw.openContextAria", { label: contextLabelText })}
+              style={{
+                background: "var(--accent-soft)",
+                border: "1px solid var(--accent)",
+                borderRadius: "999px",
+                padding: "4px 12px",
+                cursor: "pointer",
+                color: "inherit",
+                maxWidth: "100%",
+              }}
+              onClick={() => {
+                triggerHaptic(8);
+                requestClose(() => navigate(contextRoute));
+              }}
+            >
+              <span>{t("sp.playingFrom")}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}>
+                <strong style={{ color: "var(--accent)" }}>{contextLabelText}</strong>
+                <ChevronRight size={13} style={{ flexShrink: 0, color: "var(--accent)" }} />
+              </span>
+            </button>
+          ) : (
+            <div className="sp-context">
+              <span>{t("sp.playingFrom")}</span>
+              <strong>{contextLabelText}</strong>
+            </div>
+          )}
 
           <div className="sp-header-actions">
             <button
@@ -379,7 +413,7 @@ export function SpotifyNowPlaying({
 
         <div className="sp-cover-stage">
           {track.coverUrl ? (
-            <img src={track.coverUrl} alt={track.title} className="sp-cover-img" />
+            <CoverImage size={360} src={track.coverUrl} alt={track.title} className="sp-cover-img" />
           ) : (
             <div className="sp-cover-img fallback">
               <Disc3 size={68} />
@@ -631,123 +665,13 @@ export function SpotifyNowPlaying({
         </footer>
       </div>
 
-      {menuOpen &&
-        createPortal(
-          <div
-            className="track-sheet-backdrop"
-            role="presentation"
-            onClick={() => setMenuOpen(false)}
-          >
-            <div
-              className="track-action-sheet"
-              role="dialog"
-              aria-label={t("tracks.optionsFor", { title: track.title })}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="track-sheet-head">
-                {track.coverUrl ? (
-                  <img src={track.coverUrl} alt="" className="track-sheet-cover" />
-                ) : (
-                  <span className="track-sheet-cover fallback">
-                    <Disc3 size={20} />
-                  </span>
-                )}
-                <div className="track-sheet-meta">
-                  <strong>{track.title}</strong>
-                  <span>{track.artists.map((a) => a.name).join(", ") || t("hw.unknownArtist")}</span>
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn-sm"
-                  aria-label={t("tracks.closeMenu")}
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div className="track-sheet-actions" role="menu">
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setShareTrack(track);
-                  }}
-                >
-                  <Share2 size={18} /> {t("tracks.shareTrack")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    showToast(t("ext.openingSpotify"));
-                    void api.openTrackInSpotify(track).catch(() => {
-                      showToast(t("ext.spotifyErr"));
-                    });
-                  }}
-                >
-                  <ExternalLink size={18} /> {t("tracks.openInSpotify")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onSourcePicker();
-                  }}
-                >
-                  <SlidersHorizontal size={18} /> {t("tracks.changeSource")}
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setAddToPlaylistTrack(track);
-                  }}
-                >
-                  <Sparkles size={18} /> {t("tracks.addToPlaylist")}
-                </button>
-                {track.album?.id && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      requestClose();
-                      navigate({
-                        page: "album",
-                        provider: track.provider,
-                        id: track.album!.id,
-                      });
-                    }}
-                  >
-                    <Disc3 size={18} /> {t("tracks.goToAlbum")}
-                  </button>
-                )}
-                {(track.artists[0]?.id || track.artists[0]?.name) && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      requestClose();
-                      navigate({
-                        page: "artist",
-                        provider: track.provider,
-                        id: track.artists[0].id || track.artists[0].name,
-                      });
-                    }}
-                  >
-                    <User size={18} /> {t("tracks.goToArtist")}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
+      <TrackActionSheet
+        track={track}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onSourcePicker={onSourcePicker}
+        onDismissPlayer={requestClose}
+      />
     </div>
   );
 }

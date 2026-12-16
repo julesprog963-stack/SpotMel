@@ -1,0 +1,221 @@
+package com.spotmel.app
+
+import android.annotation.SuppressLint
+import android.graphics.Color
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+class YtMusicLoginActivity : AppCompatActivity() {
+    private lateinit var webView: WebView
+    private lateinit var progressBar: ProgressBar
+    private var completed = false
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#090D16"))
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#0D1322"))
+            val padH = dp(16)
+            val padV = dp(12)
+            setPadding(padH, padV, padH, padV)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+
+        val title = TextView(this).apply {
+            text = "Iniciar sesión en YouTube Music"
+            setTextColor(Color.parseColor("#F6F8FC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            paint.isFakeBoldText = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val closeBtn = ImageButton(this).apply {
+            contentDescription = "Cerrar"
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(Color.parseColor("#F6F8FC"))
+            setBackgroundColor(Color.TRANSPARENT)
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            setOnClickListener {
+                cancelAndFinish()
+            }
+        }
+
+        header.addView(title)
+        header.addView(closeBtn)
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 10
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(3)
+            )
+        }
+
+        webView = WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+            setBackgroundColor(Color.parseColor("#090D16"))
+        }
+
+        root.addView(header)
+        root.addView(progressBar)
+        root.addView(webView)
+        setContentView(root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = userAgentString
+                .replace("; wv", "")
+                .replace("Version/4.0 ", "")
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                progressBar.progress = newProgress
+                progressBar.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+            }
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val url = request?.url?.toString() ?: return false
+                if (tryCaptureYtMusicSession(url)) {
+                    return true
+                }
+                return false
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (!url.isNullOrBlank()) {
+                    tryCaptureYtMusicSession(url)
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (!url.isNullOrBlank()) {
+                    tryCaptureYtMusicSession(url)
+                }
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    cancelAndFinish()
+                }
+            }
+        })
+
+        webView.loadUrl("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F")
+    }
+
+    private fun tryCaptureYtMusicSession(url: String): Boolean {
+        if (completed) return true
+        val safeUrl = url.lowercase()
+        if (!safeUrl.startsWith("https://music.youtube.com")) {
+            return false
+        }
+        val cm = CookieManager.getInstance()
+        val cookieHeader = cm.getCookie("https://music.youtube.com") ?: return false
+        val hasSapisid = cookieHeader.contains("SAPISID=") ||
+            cookieHeader.contains("__Secure-3PAPISID=") ||
+            cookieHeader.contains("__Secure-1PAPISID=")
+        if (!hasSapisid) {
+            return false
+        }
+
+        completed = true
+        cm.flush()
+        runCatching { SpotMelAudioBridge.nativeOnYtMusicCookie(cookieHeader) }
+        finish()
+        return true
+    }
+
+    private fun cancelAndFinish() {
+        if (!completed) {
+            completed = true
+            runCatching {
+                SpotMelAudioBridge.nativeOnYtMusicAuthError("Inicio de sesión con YouTube Music cancelado.")
+            }
+        }
+        finish()
+    }
+
+    override fun onDestroy() {
+        if (!completed) {
+            runCatching {
+                SpotMelAudioBridge.nativeOnYtMusicAuthError("Inicio de sesión con YouTube Music cancelado.")
+            }
+        }
+        webView.destroy()
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+    }
+}

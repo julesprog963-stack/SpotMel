@@ -49,6 +49,7 @@ export interface Track {
   explicit: boolean;
   externalUri: string | null;
   localPath: string | null;
+  localFolder?: string | null;
   ytVideoId: string | null;
 }
 
@@ -183,6 +184,9 @@ export interface AppSettings {
   spotifyLoggedIn: boolean;
   spotifyUserName: string | null;
   spotifyUserImage: string | null;
+  ytmusicLoggedIn: boolean;
+  ytmusicUserName: string | null;
+  ytmusicUserImage: string | null;
   localUserName: string | null;
   localUserBio: string | null;
   localUserAvatar: string | null;

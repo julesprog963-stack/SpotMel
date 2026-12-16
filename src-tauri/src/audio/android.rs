@@ -23,6 +23,10 @@ static PENDING_GOOGLE_TOKEN: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_GOOGLE_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
 static SILENT_GOOGLE_WAITER: StdMutex<Option<tokio::sync::oneshot::Sender<Result<String, String>>>> =
     StdMutex::new(None);
+static LOCAL_PERM_WAITER: StdMutex<Option<tokio::sync::oneshot::Sender<bool>>> =
+    StdMutex::new(None);
+static LOCAL_DIR_WAITER: StdMutex<Option<tokio::sync::oneshot::Sender<Option<String>>>> =
+    StdMutex::new(None);
 static WEBVIEW_FOREGROUND: AtomicBool = AtomicBool::new(true);
 
 pub fn is_foreground() -> bool {
@@ -254,6 +258,40 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnSpotifyAu
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnYtMusicCookie(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    cookie: JString<'_>,
+) {
+    let cookie_str = get_jstring(&mut env, &cookie);
+    if cookie_str.is_empty() {
+        return;
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("ytmusic-cookie", cookie_str);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnYtMusicAuthError(
+    mut env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    error: JString<'_>,
+) {
+    let err_str = get_jstring(&mut env, &error);
+    if err_str.is_empty() {
+        return;
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("ytmusic-auth-error", err_str);
+        }
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnExternalUrl(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -362,6 +400,22 @@ pub fn clear_spotify_cookies() -> Result<(), String> {
     with_bridge(|env, cls| {
         env.call_static_method(cls, "clearSpotifyCookies", "()V", &[])
             .map_err(|e| format!("JNI clearSpotifyCookies: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn open_ytmusic_login() -> Result<(), String> {
+    with_bridge(|env, cls| {
+        env.call_static_method(cls, "openYtMusicLogin", "()V", &[])
+            .map_err(|e| format!("JNI openYtMusicLogin: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn clear_ytmusic_cookies() -> Result<(), String> {
+    with_bridge(|env, cls| {
+        env.call_static_method(cls, "clearYtMusicCookies", "()V", &[])
+            .map_err(|e| format!("JNI clearYtMusicCookies: {e}"))?;
         Ok(())
     })
 }
@@ -582,6 +636,128 @@ pub async fn refresh_google_token_silent() -> Result<String, String> {
                 *slot = None;
             }
             Err("No se pudo renovar el acceso silencioso a Google Drive. Toca Conectar con Google Drive.".to_string())
+        }
+    }
+}
+
+pub fn has_local_audio_permission() -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let res = env
+            .call_static_method(cls, "hasLocalAudioPermission", "()Z", &[])
+            .map_err(|e| format!("JNI hasLocalAudioPermission: {e}"))?
+            .z()
+            .map_err(|e| format!("JNI bool: {e}"))?;
+        Ok(res)
+    })
+}
+
+pub async fn request_local_audio_permission() -> Result<bool, String> {
+    if has_local_audio_permission().unwrap_or(false) {
+        return Ok(true);
+    }
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Ok(mut slot) = LOCAL_PERM_WAITER.lock() {
+        *slot = Some(tx);
+    }
+    let call_res = with_bridge(|env, cls| {
+        env.call_static_method(cls, "requestLocalAudioPermission", "()V", &[])
+            .map_err(|e| format!("JNI requestLocalAudioPermission: {e}"))?;
+        Ok(())
+    });
+    if let Err(e) = call_res {
+        if let Ok(mut slot) = LOCAL_PERM_WAITER.lock() {
+            *slot = None;
+        }
+        return Err(e);
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(60), rx).await {
+        Ok(Ok(granted)) => Ok(granted),
+        _ => {
+            if let Ok(mut slot) = LOCAL_PERM_WAITER.lock() {
+                *slot = None;
+            }
+            Ok(has_local_audio_permission().unwrap_or(false))
+        }
+    }
+}
+
+pub async fn pick_local_music_folder() -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    if let Ok(mut slot) = LOCAL_DIR_WAITER.lock() {
+        *slot = Some(tx);
+    }
+    let call_res = with_bridge(|env, cls| {
+        env.call_static_method(cls, "pickLocalMusicFolder", "()V", &[])
+            .map_err(|e| format!("JNI pickLocalMusicFolder: {e}"))?;
+        Ok(())
+    });
+    if let Err(e) = call_res {
+        if let Ok(mut slot) = LOCAL_DIR_WAITER.lock() {
+            *slot = None;
+        }
+        return Err(e);
+    }
+    match tokio::time::timeout(std::time::Duration::from_secs(120), rx).await {
+        Ok(Ok(uri)) => Ok(uri),
+        _ => {
+            if let Ok(mut slot) = LOCAL_DIR_WAITER.lock() {
+                *slot = None;
+            }
+            Ok(None)
+        }
+    }
+}
+
+pub fn scan_android_local_audio(dirs: &[String]) -> Result<Vec<crate::models::Track>, String> {
+    let dirs_json = serde_json::to_string(dirs).map_err(|e| e.to_string())?;
+    let raw_json = with_bridge(|env, cls| {
+        let j_dirs = env.new_string(&dirs_json).map_err(|e| e.to_string())?;
+        let ret = env
+            .call_static_method(
+                cls,
+                "scanAndroidLocalAudio",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&j_dirs)],
+            )
+            .map_err(|e| format!("JNI scanAndroidLocalAudio: {e}"))?
+            .l()
+            .map_err(|e| format!("JNI scanAndroidLocalAudio object: {e}"))?;
+        let jstr = JString::from(ret);
+        Ok(get_jstring(env, &jstr))
+    })?;
+    serde_json::from_str::<Vec<crate::models::Track>>(&raw_json)
+        .map_err(|e| format!("Error leyendo índice local Android: {e}"))
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnLocalAudioPermission(
+    _env: JNIEnv,
+    _class: JClass,
+    granted: jboolean,
+) {
+    let ok = granted != 0;
+    if let Ok(mut waiter) = LOCAL_PERM_WAITER.lock() {
+        if let Some(tx) = waiter.take() {
+            let _ = tx.send(ok);
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnLocalDirPicked(
+    mut env: JNIEnv,
+    _class: JClass,
+    juri: JString,
+) {
+    let raw = env
+        .get_string(&juri)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let trimmed = raw.trim().to_string();
+    let picked = (!trimmed.is_empty()).then_some(trimmed);
+    if let Ok(mut waiter) = LOCAL_DIR_WAITER.lock() {
+        if let Some(tx) = waiter.take() {
+            let _ = tx.send(picked);
         }
     }
 }

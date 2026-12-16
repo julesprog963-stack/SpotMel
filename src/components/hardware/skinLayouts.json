@@ -2,11 +2,11 @@
   "gameboy": {
     "aspectRatio": 0.60388,
     "screen": {
-      "left": 18.182,
-      "top": 15.823,
-      "width": 63.815,
+      "left": 18.5383,
+      "top": 15.8235,
+      "width": 63.1016,
       "height": 26.803,
-      "radius": 8
+      "radius": 1.0695
     },
     "estilo": {
       "left": 72.906,
@@ -69,11 +69,11 @@
   "cyber": {
     "aspectRatio": 0.55607,
     "screen": {
-      "left": 8.94,
-      "top": 10.289,
-      "width": 82.744,
-      "height": 29.133,
-      "radius": 10
+      "left": 9.3555,
+      "top": 10.4046,
+      "width": 81.9127,
+      "height": 30.7514,
+      "radius": 2.7027
     },
     "estilo": {
       "left": 70.686,
@@ -136,11 +136,11 @@
   "walkman": {
     "aspectRatio": 0.54783,
     "screen": {
-      "left": 7.937,
-      "top": 10.559,
-      "width": 84.127,
-      "height": 29.317,
-      "radius": 8
+      "left": 7.7098,
+      "top": 9.8137,
+      "width": 85.941,
+      "height": 32.1739,
+      "radius": 2.9478
     },
     "estilo": {
       "left": 71.655,
@@ -203,11 +203,11 @@
   "minimal": {
     "aspectRatio": 0.50451,
     "screen": {
-      "left": 9.396,
-      "top": 8.916,
-      "width": 83.669,
-      "height": 45.034,
-      "radius": 10
+      "left": 8.5011,
+      "top": 9.0293,
+      "width": 85.906,
+      "height": 45.7111,
+      "radius": 2.6846
     },
     "estilo": {
       "left": 74.049,
@@ -270,11 +270,11 @@
   "atomic": {
     "aspectRatio": 0.53966,
     "screen": {
-      "left": 6.459,
-      "top": 8.534,
-      "width": 85.969,
-      "height": 30.168,
-      "radius": 8
+      "left": 5.5679,
+      "top": 8.774,
+      "width": 87.9733,
+      "height": 32.4519,
+      "radius": 3.3408
     },
     "estilo": {
       "left": 70.824,
@@ -337,11 +337,11 @@
   "classic": {
     "aspectRatio": 0.53358,
     "screen": {
-      "left": 6.865,
-      "top": 9.646,
-      "width": 85.355,
-      "height": 29.792,
-      "radius": 8
+      "left": 5.492,
+      "top": 9.6459,
+      "width": 88.3295,
+      "height": 32.6007,
+      "radius": 3.6613
     },
     "estilo": {
       "left": 71.167,
@@ -404,11 +404,11 @@
   "cassette": {
     "aspectRatio": 0.53571,
     "screen": {
-      "left": 10.538,
-      "top": 9.677,
-      "width": 81.935,
-      "height": 38.134,
-      "radius": 10
+      "left": 10.1075,
+      "top": 9.9078,
+      "width": 82.1505,
+      "height": 37.6728,
+      "radius": 1.9355
     },
     "estilo": {
       "left": 72.258,
@@ -471,11 +471,11 @@
   "titanium": {
     "aspectRatio": 0.5447,
     "screen": {
-      "left": 10.503,
-      "top": 9.774,
-      "width": 82.276,
-      "height": 30.036,
-      "radius": 8
+      "left": 7.6586,
+      "top": 9.5352,
+      "width": 86.2144,
+      "height": 32.3004,
+      "radius": 2.6258
     },
     "estilo": {
       "left": 72.21,

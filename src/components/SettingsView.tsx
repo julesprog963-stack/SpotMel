@@ -5,7 +5,9 @@ import {
   ChevronLeft,
   Cpu,
   Disc3,
+  FolderPlus,
   Globe,
+  HardDrive,
   Layers,
   Link2,
   LogIn,
@@ -13,12 +15,14 @@ import {
   Palette,
   RefreshCw,
   Sliders,
+  Trash2,
   Volume2,
 } from "lucide-react";
 import { api, EQ_PRESETS } from "../api";
 import { getMp3SkinCopy, getThemePalettes, translate } from "../i18n";
 import { APP_VERSION, useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { AppSettings, ShuffleMode, ThemeStyle } from "../types";
+import { formatLocalDirLabel } from "../utils/localFolders";
 import { MP3_SKINS } from "./hardware/SkinDrawer";
 import { SKIN_ARTWORK } from "./hardware/skinAssets";
 
@@ -31,6 +35,8 @@ export function SettingsView() {
   const {
     settings,
     diagnostics,
+    localTracks,
+    navigate,
     refreshHome,
     refreshLibrary,
     goBack,
@@ -50,7 +56,10 @@ export function SettingsView() {
   } = useSpotMelStore();
   const [manualCookie, setManualCookie] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
+  const [ytmManualCookie, setYtmManualCookie] = useState("");
+  const [ytmLoginBusy, setYtmLoginBusy] = useState(false);
   const [updatingYtDlp, setUpdatingYtDlp] = useState(false);
+  const [scanningLocal, setScanningLocal] = useState(false);
   const [linksEnabled, setLinksEnabled] = useState<boolean>(false);
 
   useEffect(() => {
@@ -124,6 +133,91 @@ export function SettingsView() {
     useSpotMelStore.setState({ settings: updated });
     await Promise.all([refreshHome(), refreshLibrary()]);
     showToast(t("set.loggedOutToast"));
+  };
+
+  const handleYtmLogin = async () => {
+    setYtmLoginBusy(true);
+    try {
+      const profile = await api.startYtMusicLogin();
+      if (profile) {
+        const updated = await api.getSettings();
+        useSpotMelStore.setState({ settings: updated });
+        await refreshLibrary();
+        showToast(t("set.ytmConnectedToast", { name: profile.displayName }));
+      } else {
+        showToast(t("set.ytmPromptToast"));
+      }
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setYtmLoginBusy(false);
+    }
+  };
+
+  const handleYtmManualCookie = async () => {
+    const raw = ytmManualCookie.trim();
+    if (!raw) return;
+    setYtmLoginBusy(true);
+    try {
+      const profile = await api.completeYtMusicCookie(raw);
+      setYtmManualCookie("");
+      const updated = await api.getSettings();
+      useSpotMelStore.setState({ settings: updated });
+      await refreshLibrary();
+      showToast(t("set.ytmConnectedToast", { name: profile.displayName }));
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setYtmLoginBusy(false);
+    }
+  };
+
+  const handleYtmLogout = async () => {
+    await api.logoutYtMusic();
+    const updated = await api.getSettings();
+    useSpotMelStore.setState({ settings: updated });
+    await refreshLibrary();
+    showToast(t("set.ytmLoggedOutToast"));
+  };
+
+  const runLocalScan = async () => {
+    setScanningLocal(true);
+    try {
+      const tracks = await api.scanLocalFiles();
+      useSpotMelStore.setState({ localTracks: tracks });
+      showToast(t("local.scanDone", { count: tracks.length }));
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      setScanningLocal(false);
+    }
+  };
+
+  const handleAddLocalFolder = async () => {
+    try {
+      if (diagnostics?.platform === "android") {
+        await api.requestLocalAudioPermission().catch(() => false);
+      }
+      const picked = await api.pickLocalMusicDir();
+      if (!picked) return;
+      const currentDirs = settings.localMusicDirs ?? [];
+      if (currentDirs.includes(picked)) {
+        await runLocalScan();
+        return;
+      }
+      const nextDirs = [...currentDirs, picked];
+      const updated = await api.updateSettings({ localMusicDirs: nextDirs });
+      useSpotMelStore.setState({ settings: updated });
+      await runLocalScan();
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const handleRemoveLocalFolder = async (dir: string) => {
+    const nextDirs = (settings.localMusicDirs ?? []).filter((d) => d !== dir);
+    await patchSetting({ localMusicDirs: nextDirs });
+    await runLocalScan();
   };
 
   return (
@@ -290,6 +384,75 @@ export function SettingsView() {
         </div>
       </section>
 
+      {/* Independent YouTube Music Account (Coexistence) */}
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge accent">
+            <Disc3 size={18} />
+          </span>
+          <div>
+            <h2>{t("set.ytmAccountTitle")}</h2>
+            <p>{t("set.ytmAccountDesc")}</p>
+          </div>
+        </div>
+
+        <div className="spotify-account-card">
+          {settings.ytmusicLoggedIn ? (
+            <div className="spotify-connected-row">
+              <div className="spotify-connected-info">
+                <span className="connected-badge">
+                  <CheckCircle2 size={16} /> {t("set.connectedAs")}{" "}
+                  <strong>{settings.ytmusicUserName ?? "YouTube Music"}</strong>
+                </span>
+                <span className="muted-text">{t("set.ytmSessionActive")}</span>
+              </div>
+              <button type="button" className="danger-btn" onClick={() => void handleYtmLogout()}>
+                <LogOut size={15} /> {t("set.logout")}
+              </button>
+            </div>
+          ) : (
+            <div className="spotify-login-cta">
+              <button
+                type="button"
+                className="secondary-btn spotify-login-btn"
+                disabled={ytmLoginBusy}
+                onClick={() => void handleYtmLogin()}
+              >
+                <LogIn size={17} />
+                {ytmLoginBusy ? t("set.ytmOpening") : t("set.ytmLoginBtn")}
+              </button>
+              <span className="muted-text">{t("set.ytmLoginHint")}</span>
+            </div>
+          )}
+
+          <p className="muted-text" style={{ margin: "10px 0 0", fontSize: 12 }}>
+            {t("set.ytmLikesDisclaimer")}
+          </p>
+
+          {!settings.ytmusicLoggedIn && (
+            <details className="advanced-cookie-disclosure" style={{ marginTop: 10 }}>
+              <summary>{t("set.ytmAdvancedCookie")}</summary>
+              <div className="field-inline">
+                <input
+                  type="password"
+                  value={ytmManualCookie}
+                  onChange={(e) => setYtmManualCookie(e.target.value)}
+                  placeholder="SAPISID=...; __Secure-3PAPISID=..."
+                />
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  disabled={ytmLoginBusy || !ytmManualCookie.trim()}
+                  onClick={() => void handleYtmManualCookie()}
+                >
+                  {t("set.connect")}
+                </button>
+              </div>
+            </details>
+          )}
+        </div>
+      </section>
+
       {/* Open with SpotMel (Spotify & YouTube Music deep-link settings) */}
       <section className="settings-group">
         <div className="settings-group-head">
@@ -327,6 +490,93 @@ export function SettingsView() {
       </section>
 
       <GoogleDriveSettingsSection />
+
+      {/* Local Music (FLAC / MP3 / Opus) */}
+      <section className="settings-group">
+        <div className="settings-group-head">
+          <span className="settings-icon-badge">
+            <HardDrive size={18} />
+          </span>
+          <div>
+            <h2>{t("set.localTitle")}</h2>
+            <p>{t("set.localDesc")}</p>
+          </div>
+        </div>
+
+        <div className="profile-settings-shortcut" style={{ marginBottom: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <strong>{t("set.localCount", { count: localTracks.length })}</strong>
+            <span className="muted-text">
+              {(settings.localMusicDirs ?? []).length > 0
+                ? t("set.localFoldersCount", { count: settings.localMusicDirs.length })
+                : t("set.localAllDevice")}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => navigate({ page: "localFiles" })}
+          >
+            {t("set.localOpen")}
+          </button>
+        </div>
+
+        {(settings.localMusicDirs ?? []).length > 0 && (
+          <div className="toggle-list" style={{ marginBottom: 12 }}>
+            {settings.localMusicDirs.map((dir) => (
+              <div key={dir} className="toggle-row" style={{ gap: 8 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong
+                    title={dir}
+                    style={{
+                      display: "block",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {formatLocalDirLabel(dir)}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  aria-label={t("set.localRemoveFolder")}
+                  title={t("set.localRemoveFolder")}
+                  disabled={scanningLocal}
+                  onClick={() => void handleRemoveLocalFolder(dir)}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="auth-actions" style={{ flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="secondary-btn"
+            disabled={scanningLocal}
+            onClick={() => void handleAddLocalFolder()}
+          >
+            <FolderPlus size={15} /> {t("set.localAddFolder")}
+          </button>
+          <button
+            type="button"
+            className="primary-btn"
+            disabled={scanningLocal}
+            onClick={() => void runLocalScan()}
+          >
+            <RefreshCw size={15} className={scanningLocal ? "spin" : ""} />
+            {scanningLocal
+              ? t("set.localScanning")
+              : diagnostics?.platform === "android" && (settings.localMusicDirs ?? []).length === 0
+                ? t("set.localScanDevice")
+                : t("set.localScanNow")}
+          </button>
+        </div>
+      </section>
 
       {/* Color Palettes */}
       <section className="settings-group">

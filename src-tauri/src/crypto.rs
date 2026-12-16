@@ -13,6 +13,8 @@ pub const SENSITIVE_SETTING_KEYS: &[&str] = &[
     "spotify_refresh_token",
     "spotify_pkce_verifier",
     "spotify_pkce_state",
+    "ytmusic_cookie",
+    "ytmusic_sapisid",
     "google_access_token",
     "google_refresh_token",
     "google_client_secret",

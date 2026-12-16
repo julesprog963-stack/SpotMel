@@ -13,7 +13,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { api, friendlyError, trackKey } from "./api";
+import { api, friendlyError, trackKey, trackSignature } from "./api";
 import { PixelArtBackdrop } from "./components/hardware/PixelArtBackdrop";
 import { SceneDrawer } from "./components/hardware/SceneDrawer";
 import { SkinDrawer } from "./components/hardware/SkinDrawer";
@@ -36,6 +36,12 @@ import type {
   PlaylistSummary,
   Track,
 } from "./types";
+
+declare global {
+  interface Window {
+    __spotmelHandleBack?: () => boolean;
+  }
+}
 
 export default function App() {
   const { t, language } = useT();
@@ -111,6 +117,75 @@ export default function App() {
   const currentView = history[historyIndex];
   const [splashDone, setSplashDone] = useState(false);
   const handleSplashFinish = useCallback(() => setSplashDone(true), []);
+
+  useEffect(() => {
+    window.__spotmelHandleBack = () => {
+      const st = useSpotMelStore.getState();
+      if (st.sourcePickerTrack) {
+        st.closeSourcePicker();
+        return true;
+      }
+      if (st.addToPlaylistTrack) {
+        st.setAddToPlaylistTrack(null);
+        return true;
+      }
+      if (st.createPlaylistModal.open) {
+        st.closeCreatePlaylist();
+        return true;
+      }
+      if (st.updateModalOpen) {
+        st.closeUpdateModal();
+        return true;
+      }
+      if (st.shareTrack) {
+        st.setShareTrack(null);
+        return true;
+      }
+      const openDialogs = Array.from(document.querySelectorAll("dialog[open]")) as HTMLDialogElement[];
+      if (openDialogs.length > 0) {
+        const topDlg = openDialogs[openDialogs.length - 1];
+        topDlg.dispatchEvent(new Event("cancel", { cancelable: true }));
+        if (topDlg.open) topDlg.close();
+        return true;
+      }
+      if (st.skinDrawerOpen) {
+        st.setSkinDrawerOpen(false);
+        return true;
+      }
+      if (st.sceneDrawerOpen) {
+        st.setSceneDrawerOpen(false);
+        return true;
+      }
+      if (st.mobileDrawerOpen) {
+        st.setMobileDrawerOpen(false);
+        return true;
+      }
+      if (st.mobileCreateOpen) {
+        st.setMobileCreateOpen(false);
+        return true;
+      }
+      if (st.rightPanel !== null) {
+        st.setRightPanel(null);
+        return true;
+      }
+      if (st.mobileNowPlayingOpen) {
+        st.setMobileNowPlayingOpen(false);
+        return true;
+      }
+      if (st.historyIndex > 0) {
+        st.goBack();
+        return true;
+      }
+      if (st.history[st.historyIndex]?.page !== "home") {
+        st.navigate({ page: "home" });
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete window.__spotmelHandleBack;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof document !== "undefined" && typeof navigator !== "undefined") {
@@ -196,6 +271,7 @@ export default function App() {
           useSpotMelStore.setState({
             likedTracks: e.payload,
             likedKeys: new Set(e.payload.map(trackKey)),
+            likedSigs: new Set(e.payload.map(trackSignature).filter(Boolean)),
           });
         }
       }),
@@ -203,6 +279,11 @@ export default function App() {
         const cur = useSpotMelStore.getState().activePlaylist;
         if (cur && e.payload && cur.summary.id === e.payload.summary.id) {
           useSpotMelStore.setState({ activePlaylist: e.payload });
+        }
+      }),
+      listen<Track[]>("local-tracks-updated", (e) => {
+        if (Array.isArray(e.payload)) {
+          useSpotMelStore.setState({ localTracks: e.payload });
         }
       }),
       listen<string>("spotify-sp-dc", (e) => {
@@ -256,6 +337,28 @@ export default function App() {
         }
       }),
       listen<string>("spotify-oauth-error", (e) => {
+        if (e.payload) {
+          showToast(e.payload);
+        }
+      }),
+      listen<string>("ytmusic-cookie", (e) => {
+        if (e.payload) {
+          showToast(translate(useSpotMelStore.getState().language, "set.ytmConnecting"));
+          void api
+            .completeYtMusicCookie(e.payload)
+            .then(async (profile) => {
+              useSpotMelStore.setState({ settings: await api.getSettings() });
+              await refreshLibrary();
+              showToast(
+                translate(useSpotMelStore.getState().language, "set.ytmConnectedToast", {
+                  name: profile.displayName,
+                }),
+              );
+            })
+            .catch((err) => showToast(`YouTube Music: ${String(err)}`));
+        }
+      }),
+      listen<string>("ytmusic-auth-error", (e) => {
         if (e.payload) {
           showToast(e.payload);
         }

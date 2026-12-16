@@ -3,8 +3,8 @@ use crate::db::{unix_now_ms, Database};
 use crate::downloads::DownloadManager;
 use crate::jam::{JamActionRequest, JamCoordinator, JamSyncPayload};
 use crate::models::{
-    AudioMatchCandidate, PlaybackStatus, PlayerStateSnapshot, QueueItem, RepeatMode,
-    ShuffleMode, Track,
+    AudioMatchCandidate, MetadataProviderId, PlaybackStatus, PlayerStateSnapshot, QueueItem,
+    RepeatMode, ShuffleMode, Track,
 };
 use crate::providers::ytmusic::YtMusicClient;
 use crate::resolver::AudioResolver;
@@ -1368,9 +1368,18 @@ impl PlayerCoordinator {
         track: &Track,
     ) -> Result<(String, Option<AudioMatchCandidate>), String> {
         if let Some(ref local) = track.local_path {
-            if Path::new(local).exists() {
+            if local.starts_with("content://")
+                || local.starts_with("file://")
+                || Path::new(local).exists()
+            {
                 return Ok((local.clone(), None));
             }
+        }
+        if track.provider == MetadataProviderId::Local {
+            return Err(format!(
+                "El archivo local '{}' no existe o no es accesible.",
+                track.title
+            ));
         }
         if let Some((offline_path, match_cand)) = self.db.find_completed_download_for_track(track) {
             return Ok((offline_path, match_cand));
@@ -1677,6 +1686,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: None,
         }
     }

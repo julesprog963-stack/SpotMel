@@ -1,3 +1,4 @@
+import { CoverImage } from "../CoverImage";
 import { useEffect, useRef, useState } from "react";
 import {
   Disc3,
@@ -31,6 +32,7 @@ interface OledDisplayProps {
   volOverlayPct: number | null;
   onToggleShuffle: () => void;
   onSeek: (ms: number) => void;
+  onOpenContext?: () => void;
 }
 
 export function OledDisplay({
@@ -50,6 +52,7 @@ export function OledDisplay({
   volOverlayPct,
   onToggleShuffle,
   onSeek,
+  onOpenContext,
 }: OledDisplayProps) {
   const { t } = useT();
   const safeDur = Math.max(durMs, 1);
@@ -157,7 +160,7 @@ export function OledDisplay({
         <div className="hw-oled-cover-col" data-playing={isPlaying}>
           <div className="hw-oled-cover-frame">
             {track.coverUrl ? (
-              <img src={track.coverUrl} alt={track.title} className="hw-oled-cover" />
+              <CoverImage size={160} src={track.coverUrl} alt={track.title} className="hw-oled-cover" />
             ) : (
               <div className="hw-oled-cover fallback">
                 <Disc3 size={28} />
@@ -166,7 +169,7 @@ export function OledDisplay({
             <div className="hw-oled-cover-glint" aria-hidden="true" />
           </div>
           {track.coverUrl && skin !== "minimal" && (
-            <img
+            <CoverImage size={160}
               src={track.coverUrl}
               alt=""
               aria-hidden="true"
@@ -180,7 +183,44 @@ export function OledDisplay({
           <p className="hw-oled-artist">
             {track.artists.map((a) => a.name).join(", ") || t("hw.unknownArtist")}
           </p>
-          <p className="hw-oled-album">{track.album?.name || contextLabel || "SpotMel"}</p>
+          {(() => {
+            const subLabel = contextLabel
+              ? t("hw.playingFrom", { label: contextLabel })
+              : track.album?.name || "SpotMel";
+            if (!onOpenContext) {
+              return <p className="hw-oled-album">{subLabel}</p>;
+            }
+            return (
+              <button
+                type="button"
+                className="hw-oled-album"
+                aria-label={t("hw.openContextAria", { label: contextLabel || subLabel })}
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  padding: 0,
+                  textAlign: "left",
+                  cursor: "pointer",
+                  display: "block",
+                  width: "100%",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  color: "var(--accent)",
+                  textDecoration: "underline",
+                  textDecorationColor: "var(--accent-soft)",
+                  textUnderlineOffset: "2px",
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerHaptic(8);
+                  onOpenContext();
+                }}
+              >
+                {subLabel} ›
+              </button>
+            );
+          })()}
 
           <div className="hw-oled-tech">
             <span className="hw-oled-counter tabular-num">{trackCounter}</span>

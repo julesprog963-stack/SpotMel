@@ -55,6 +55,8 @@ pub struct Track {
     pub explicit: bool,
     pub external_uri: Option<String>,
     pub local_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_folder: Option<String>,
     pub yt_video_id: Option<String>,
 }
 
@@ -258,6 +260,9 @@ pub struct AppSettings {
     pub spotify_logged_in: bool,
     pub spotify_user_name: Option<String>,
     pub spotify_user_image: Option<String>,
+    pub ytmusic_logged_in: bool,
+    pub ytmusic_user_name: Option<String>,
+    pub ytmusic_user_image: Option<String>,
     pub local_user_name: Option<String>,
     pub local_user_bio: Option<String>,
     pub local_user_avatar: Option<String>,
@@ -523,4 +528,8 @@ pub struct SpotMelBackupPayload {
     pub cached_spotify_playlists: Vec<PlaylistDetail>,
     #[serde(default)]
     pub cached_spotify_likes: Vec<Track>,
+    #[serde(default)]
+    pub cached_ytmusic_playlist_summaries: Vec<PlaylistSummary>,
+    #[serde(default)]
+    pub cached_ytmusic_playlists: Vec<PlaylistDetail>,
 }

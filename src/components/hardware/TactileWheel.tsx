@@ -192,6 +192,7 @@ export function TactileWheel({
     width: `${wheelLayout.width}%`,
     height: `${wheelLayout.height}%`,
     "--wheel-accent": pal.wheelAccent,
+    "--light-angle": `${(pointerAngle ?? 0) + Math.PI / 3}rad`,
     "--center-size": `${wheelLayout.centerPct}%`,
   } as CSSProperties;
 

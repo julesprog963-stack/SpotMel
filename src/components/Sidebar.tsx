@@ -1,5 +1,8 @@
 import { useState, type DragEvent } from "react";
 import {
+  ArrowDown,
+  FolderOpen,
+  HardDrive,
   Heart,
   Library,
   ListMusic,
@@ -11,6 +14,7 @@ import {
 import { api } from "../api";
 import { useSpotMelStore, useT, type LibraryFilter } from "../store/useSpotMelStore";
 import type { PlaylistSummary, Track } from "../types";
+import { groupLocalTracksByFolder } from "../utils/localFolders";
 
 export function Sidebar() {
   const { t } = useT();
@@ -27,6 +31,8 @@ export function Sidebar() {
     playlists,
     likedTracks,
     downloads,
+    syncedCollections,
+    localTracks,
     openCreatePlaylist,
     dragPayload,
     setDragPayload,
@@ -84,9 +90,19 @@ export function Sidebar() {
   };
 
   const completedDownloads = downloads.filter((d) => d.status === "completed").length;
+  const searchLower = librarySearch.trim().toLowerCase();
+  const localFolderGroups = groupLocalTracksByFolder(localTracks, t("local.otherFolder")).filter(
+    (g) => !searchLower || g.name.toLowerCase().includes(searchLower),
+  );
   const filteredPlaylists = playlists.filter((pl) => {
-    if (librarySearch.trim()) {
-      return pl.name.toLowerCase().includes(librarySearch.trim().toLowerCase());
+    if (
+      libraryFilter === "offline" &&
+      !syncedCollections.includes(`playlist:${pl.provider}:${pl.id}`)
+    ) {
+      return false;
+    }
+    if (searchLower) {
+      return pl.name.toLowerCase().includes(searchLower);
     }
     return true;
   });
@@ -94,6 +110,7 @@ export function Sidebar() {
   const filters: { id: LibraryFilter; label: string }[] = [
     { id: "all", label: t("side.all") },
     { id: "playlists", label: t("side.playlists") },
+    { id: "offline", label: t("side.downloads") },
   ];
 
   return (
@@ -168,33 +185,108 @@ export function Sidebar() {
       )}
 
       <nav className="library-list" aria-label={t("side.collections")}>
-        <button
-          type="button"
-          className="library-row drop-target"
-          aria-current={current?.page === "liked" ? "page" : undefined}
-          data-drop-active={dropTargetId === "liked"}
-          onClick={() => navigate({ page: "liked" })}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDropTargetId("liked");
-          }}
-          onDragLeave={() => setDropTargetId(null)}
-          onDrop={(e) => void handleDropOnLiked(e)}
-          title={t("side.likedTitle")}
-        >
-          <span className="cover-badge liked-badge">
-            <Heart size={16} fill="currentColor" />
-          </span>
-          {!sidebarCompact && (
-            <span className="library-row-meta">
-              <strong>{t("side.likedSongs")}</strong>
-              <span>
-                {t("side.playlistTracks", { count: likedTracks.length })}
-                {completedDownloads > 0 ? t("side.offlineCount", { count: completedDownloads }) : ""}
-              </span>
+        {libraryFilter !== "offline" && (
+          <button
+            type="button"
+            className="library-row drop-target"
+            aria-current={current?.page === "liked" ? "page" : undefined}
+            data-drop-active={dropTargetId === "liked"}
+            onClick={() => navigate({ page: "liked" })}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDropTargetId("liked");
+            }}
+            onDragLeave={() => setDropTargetId(null)}
+            onDrop={(e) => void handleDropOnLiked(e)}
+            title={t("side.likedTitle")}
+          >
+            <span className="cover-badge liked-badge">
+              <Heart size={16} fill="currentColor" />
             </span>
-          )}
-        </button>
+            {!sidebarCompact && (
+              <span className="library-row-meta">
+                <strong>{t("side.likedSongs")}</strong>
+                <span>
+                  {t("side.playlistTracks", { count: likedTracks.length })}
+                  {completedDownloads > 0 ? t("side.offlineCount", { count: completedDownloads }) : ""}
+                </span>
+              </span>
+            )}
+          </button>
+        )}
+
+        {libraryFilter === "offline" && completedDownloads + localTracks.length > 0 && (
+          <button
+            type="button"
+            className="library-row"
+            aria-current={current?.page === "downloads" ? "page" : undefined}
+            onClick={() => navigate({ page: "downloads" })}
+            title={t("lib.downloadedTracksTitle")}
+          >
+            <span className="cover-badge">
+              <ArrowDown size={16} />
+            </span>
+            {!sidebarCompact && (
+              <span className="library-row-meta">
+                <strong>{t("lib.downloadedTracksTitle")}</strong>
+                <span>{t("lib.downloadedTracksSub", { count: completedDownloads + localTracks.length })}</span>
+              </span>
+            )}
+          </button>
+        )}
+
+        {(libraryFilter === "all" ||
+          (libraryFilter === "offline" && localTracks.length > 0)) && (
+          <>
+            <button
+              type="button"
+              className="library-row"
+              aria-current={current?.page === "localFiles" && !current.folder ? "page" : undefined}
+              onClick={() => navigate({ page: "localFiles" })}
+              title={t("side.localFiles")}
+            >
+              <span className="cover-badge">
+                <HardDrive size={16} />
+              </span>
+              {!sidebarCompact && (
+                <span className="library-row-meta">
+                  <strong>{t("side.localFiles")}</strong>
+                  <span>{t("side.localFilesSub", { count: localTracks.length })}</span>
+                </span>
+              )}
+            </button>
+
+            {localFolderGroups.map((group) => {
+              const isFolderActive =
+                current?.page === "localFiles" &&
+                current.folder?.toLowerCase() === group.name.toLowerCase();
+              return (
+                <button
+                  key={`local-folder:${group.name}`}
+                  type="button"
+                  className="library-row"
+                  aria-current={isFolderActive ? "page" : undefined}
+                  onClick={() => navigate({ page: "localFiles", folder: group.name })}
+                  title={group.name}
+                >
+                  {group.coverUrl ? (
+                    <img src={group.coverUrl} alt="" className="library-thumb" />
+                  ) : (
+                    <span className="cover-badge">
+                      <FolderOpen size={16} />
+                    </span>
+                  )}
+                  {!sidebarCompact && (
+                    <span className="library-row-meta">
+                      <strong>{group.name}</strong>
+                      <span>{t("local.folderPlaylistSub", { count: group.tracks.length })}</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </>
+        )}
 
         {filteredPlaylists.map((pl) => {
           const isActive =

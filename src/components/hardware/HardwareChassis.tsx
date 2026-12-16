@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties, type TouchEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type TouchEvent } from "react";
 import { api } from "../../api";
 import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import type { Mp3SkinId, PlayerStateSnapshot, Track } from "../../types";
+import { resolveContextRoute } from "../../utils/contextRoute";
 import { triggerHaptic } from "./HardwareButton";
+import { SkinImage } from "./SkinImage";
 import { OledDisplay } from "./OledDisplay";
 import { SKIN_ARTWORK, SKIN_ARTWORK_LIKED, SKIN_LAYOUTS, SKIN_PALETTES, type PctRect } from "./skinAssets";
 import { TactileWheel } from "./TactileWheel";
+import { TrackActionSheet } from "./TrackActionSheet";
 
 interface HardwareChassisProps {
   track: Track;
@@ -28,6 +31,24 @@ const pctStyle = (r: PctRect): CSSProperties => ({
   height: `${r.height}%`,
 });
 
+// The chassis artwork includes a placeholder display. Cut out its glass
+// in normalized coordinates so the same opening fits both artwork states.
+function chassisCutout(screen: typeof SKIN_LAYOUTS.atomic.screen, aspectRatio: number) {
+  const left = screen.left / 100;
+  const top = screen.top / 100;
+  const right = left + screen.width / 100;
+  const bottom = top + screen.height / 100;
+  const rx = screen.radius / 100;
+  const ry = rx * aspectRatio;
+  return [
+    "M0 0 H1 V1 H0 Z",
+    `M${left + rx} ${top} H${right - rx} Q${right} ${top} ${right} ${top + ry}`,
+    `V${bottom - ry} Q${right} ${bottom} ${right - rx} ${bottom}`,
+    `H${left + rx} Q${left} ${bottom} ${left} ${bottom - ry}`,
+    `V${top + ry} Q${left} ${top} ${left + rx} ${top} Z`,
+  ].join(" ");
+}
+
 export function HardwareChassis({
   track,
   player,
@@ -46,6 +67,8 @@ export function HardwareChassis({
     mp3Skin,
     history,
     historyIndex,
+    playlists,
+    settings,
     setPlayerState,
     setRightPanel,
     setSceneDrawerOpen,
@@ -64,6 +87,7 @@ export function HardwareChassis({
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
   const [likePressing, setLikePressing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
   useEffect(() => {
@@ -92,9 +116,16 @@ export function HardwareChassis({
 
   const layout = SKIN_LAYOUTS[mp3Skin as Mp3SkinId] ?? SKIN_LAYOUTS.walkman;
   const pal = SKIN_PALETTES[mp3Skin as Mp3SkinId] ?? SKIN_PALETTES.walkman;
+  const cutoutId = useId();
   const artworkUrl = SKIN_ARTWORK[mp3Skin as Mp3SkinId] ?? SKIN_ARTWORK.walkman;
   const artworkLikedUrl = SKIN_ARTWORK_LIKED[mp3Skin as Mp3SkinId] ?? SKIN_ARTWORK_LIKED.walkman;
   const showLikedArtwork = likePressing ? !liked : liked;
+  const contextRoute = resolveContextRoute(
+    player?.contextUri,
+    track,
+    playlists,
+    settings?.metadataProvider ?? "ytmusic",
+  );
 
   const historyLen = player?.history.length ?? 0;
   const upcomingLen = (player?.nextInQueue.length ?? 0) + (player?.contextQueue.length ?? 0);
@@ -229,21 +260,32 @@ export function HardwareChassis({
         data-skin={mp3Skin}
         style={stageStyle}
       >
-        <img
-          src={artworkUrl}
-          alt={t("hw.shellAlt", { skin: mp3Skin })}
-          className="hw-device-artwork"
-          draggable={false}
-        />
+        <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
+          <defs>
+            <clipPath id={cutoutId} clipPathUnits="objectBoundingBox">
+              <path clipRule="evenodd" d={chassisCutout(layout.screen, layout.aspectRatio)} />
+            </clipPath>
+          </defs>
+        </svg>
+        <div className="hw-faceplate" style={{ clipPath: `url(#${cutoutId})` }}>
+          <SkinImage
+            src={artworkUrl}
+            alt={t("hw.shellAlt", { skin: mp3Skin })}
+            className="hw-device-artwork"
+            draggable={false}
+          />
 
-        <img
-          src={artworkLikedUrl}
-          alt=""
-          aria-hidden="true"
-          className="hw-device-artwork hw-device-artwork-liked"
-          data-visible={showLikedArtwork}
-          draggable={false}
-        />
+          <SkinImage
+            src={artworkLikedUrl}
+            alt=""
+            aria-hidden="true"
+            className="hw-device-artwork hw-device-artwork-liked"
+            data-visible={showLikedArtwork}
+            draggable={false}
+          />
+        </div>
+
+        <div className="hw-dial-light" style={pctStyle(layout.wheel)} aria-hidden="true" />
 
         {/* ESTILO hitbox over rendered top-right pill */}
         <button
@@ -257,12 +299,12 @@ export function HardwareChassis({
           }}
         />
 
-        {/* Live OLED / LCD Screen slotted pixel-exact over artwork glass */}
+        {/* Display extends slightly under the shell to avoid fractional-pixel seams */}
         <div
           className="hw-screen-slot"
           style={{
             ...pctStyle(layout.screen),
-            borderRadius: `${layout.screen.radius}px`,
+            transform: "scale(1.008, 1.012)",
           }}
         >
           <OledDisplay
@@ -282,6 +324,9 @@ export function HardwareChassis({
             volOverlayPct={volOverlayPct}
             onToggleShuffle={handleToggleShuffle}
             onSeek={onSeek}
+            onOpenContext={
+              contextRoute ? () => requestClose(() => navigate(contextRoute)) : undefined
+            }
           />
         </div>
 
@@ -302,10 +347,10 @@ export function HardwareChassis({
           type="button"
           className="hw-sprite-btn circle"
           style={pctStyle(layout.option)}
-          aria-label={t("hw.openQueueAria")}
+          aria-label={t("hw.optionsAria")}
           onClick={() => {
             triggerHaptic(8);
-            requestClose(() => setRightPanel("queue"));
+            setMenuOpen(true);
           }}
         />
 
@@ -386,6 +431,15 @@ export function HardwareChassis({
           }}
         />
       </div>
+
+      <TrackActionSheet
+        track={track}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onOpenQueue={() => requestClose(() => setRightPanel("queue"))}
+        onSourcePicker={onSourcePicker}
+        onDismissPlayer={requestClose}
+      />
     </div>
   );
 }

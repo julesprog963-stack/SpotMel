@@ -1,23 +1,112 @@
+use crate::db::Database;
 use crate::models::{
     AlbumDetail, AlbumRef, AlbumSummary, ArtistDetail, ArtistRef, ArtistSummary, BrowseCard,
     BrowseSection, MetadataProviderId, PlaylistDetail, PlaylistSummary, SearchResult, Track,
 };
 use reqwest::Client;
 use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const YTM_INNERTUBE: &str = "https://music.youtube.com/youtubei/v1";
 const YTM_CLIENT_NAME: &str = "WEB_REMIX";
 const YTM_CLIENT_VERSION: &str = "1.20250101.01.00";
 const SONGS_PARAMS: &str = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV";
 
+fn sha1_hex(data: &[u8]) -> String {
+    let mut msg = data.to_vec();
+    let bit_len = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+
+    let mut h0: u32 = 0x6745_2301;
+    let mut h1: u32 = 0xEFCD_AB89;
+    let mut h2: u32 = 0x98BA_DCFE;
+    let mut h3: u32 = 0x1032_5476;
+    let mut h4: u32 = 0xC3D2_E1F0;
+
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 80];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([
+                chunk[i * 4],
+                chunk[i * 4 + 1],
+                chunk[i * 4 + 2],
+                chunk[i * 4 + 3],
+            ]);
+        }
+        for i in 16..80 {
+            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
+        }
+
+        let (mut a, mut b, mut c, mut d, mut e) = (h0, h1, h2, h3, h4);
+        for (i, &wi) in w.iter().enumerate() {
+            let (f, k) = match i {
+                0..=19 => ((b & c) | ((!b) & d), 0x5A82_7999),
+                20..=39 => (b ^ c ^ d, 0x6ED9_EBA1),
+                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
+                _ => (b ^ c ^ d, 0xCA62_C1D6),
+            };
+            let temp = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(wi);
+            e = d;
+            d = c;
+            c = b.rotate_left(30);
+            b = a;
+            a = temp;
+        }
+        h0 = h0.wrapping_add(a);
+        h1 = h1.wrapping_add(b);
+        h2 = h2.wrapping_add(c);
+        h3 = h3.wrapping_add(d);
+        h4 = h4.wrapping_add(e);
+    }
+
+    format!("{h0:08x}{h1:08x}{h2:08x}{h3:08x}{h4:08x}")
+}
+
+pub fn extract_sapisid(raw_cookie: &str) -> Option<String> {
+    let mut fallback: Option<String> = None;
+    for part in raw_cookie.split(';') {
+        let Some((name, val)) = part.trim().split_once('=') else {
+            continue;
+        };
+        let k = name.trim();
+        let v = val.trim().trim_matches('"');
+        if v.is_empty() {
+            continue;
+        }
+        if k == "SAPISID" || k == "__Secure-3PAPISID" {
+            return Some(v.to_string());
+        }
+        if k == "__Secure-1PAPISID" && fallback.is_none() {
+            fallback = Some(v.to_string());
+        }
+    }
+    fallback
+}
+
+pub fn build_sapisidhash(sapisid: &str, ts_secs: u64) -> String {
+    let input = format!("{ts_secs} {sapisid} https://music.youtube.com");
+    format!("SAPISIDHASH {ts_secs}_{}", sha1_hex(input.as_bytes()))
+}
+
 #[derive(Clone)]
 pub struct YtMusicClient {
+    db: Database,
     http: Client,
 }
 
 impl YtMusicClient {
-    pub fn new(http: Client) -> Self {
-        Self { http }
+    pub fn new(db: Database, http: Client) -> Self {
+        Self { db, http }
     }
 
     async fn post(&self, endpoint: &str, payload: Value) -> Result<Value, String> {
@@ -37,12 +126,36 @@ impl YtMusicClient {
             }),
         );
 
-        let resp = self
+        let mut req = self
             .http
             .post(format!("{YTM_INNERTUBE}/{endpoint}?prettyPrint=false"))
-            .header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            )
             .header("Origin", "https://music.youtube.com")
-            .header("Referer", "https://music.youtube.com/")
+            .header("Referer", "https://music.youtube.com/");
+
+        if let (Some(cookie), Some(sapisid)) = (
+            self.db
+                .get_setting("ytmusic_cookie")
+                .filter(|s| !s.trim().is_empty()),
+            self.db
+                .get_setting("ytmusic_sapisid")
+                .filter(|s| !s.trim().is_empty()),
+        ) {
+            let ts = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            req = req
+                .header("Cookie", cookie)
+                .header("Authorization", build_sapisidhash(&sapisid, ts))
+                .header("X-Origin", "https://music.youtube.com")
+                .header("X-Goog-AuthUser", "0");
+        }
+
+        let resp = req
             .json(&Value::Object(body))
             .send()
             .await
@@ -54,6 +167,98 @@ impl YtMusicClient {
             return Err(format!("YouTube Music ({status}): {txt}"));
         }
         resp.json::<Value>().await.map_err(|e| e.to_string())
+    }
+
+    pub async fn verify_session(&self) -> Result<(String, Option<String>), String> {
+        if let Ok(menu) = self.post("account/account_menu", json!({})).await {
+            let mut headers = Vec::new();
+            collect_objects_by_key(&menu, "activeAccountHeaderRenderer", &mut headers);
+            if let Some(hdr) = headers.first() {
+                let name = extract_runs_text(&hdr["accountName"])
+                    .unwrap_or_else(|| "YouTube Music".to_string());
+                let avatar = extract_last_thumb(&hdr["accountPhoto"]["thumbnails"]);
+                return Ok((name, avatar));
+            }
+        }
+
+        let lib = self
+            .post("browse", json!({ "browseId": "FEmusic_library_playlists" }))
+            .await
+            .map_err(|_| "Cookies de YouTube Music inválidas o expiradas.".to_string())?;
+        let mut grid_items = Vec::new();
+        collect_objects_by_key(&lib, "musicTwoRowItemRenderer", &mut grid_items);
+        let mut shelves = Vec::new();
+        collect_objects_by_key(&lib, "gridRenderer", &mut shelves);
+        if !grid_items.is_empty() || !shelves.is_empty() {
+            return Ok(("YouTube Music".to_string(), None));
+        }
+        Err("Cookies de YouTube Music inválidas o expiradas.".to_string())
+    }
+
+    pub async fn get_user_playlists(&self) -> Result<Vec<PlaylistSummary>, String> {
+        let data = self
+            .post("browse", json!({ "browseId": "FEmusic_library_playlists" }))
+            .await?;
+
+        let mut two_row = Vec::new();
+        collect_objects_by_key(&data, "musicTwoRowItemRenderer", &mut two_row);
+
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for item in two_row {
+            let browse_id = item["navigationEndpoint"]["browseEndpoint"]["browseId"]
+                .as_str()
+                .unwrap_or_default();
+            if browse_id.is_empty() {
+                continue;
+            }
+            if !browse_id.starts_with("VL") && browse_id != "FEmusic_liked_videos" && browse_id != "LM" {
+                continue;
+            }
+            let Some(title) = extract_runs_text(&item["title"]) else {
+                continue;
+            };
+            let clean_id = if browse_id == "FEmusic_liked_videos" || browse_id == "VLLM" {
+                "LM".to_string()
+            } else {
+                browse_id.strip_prefix("VL").unwrap_or(browse_id).to_string()
+            };
+            if !seen.insert(clean_id.clone()) {
+                continue;
+            }
+            let cover = extract_last_thumb(
+                &item["thumbnailRenderer"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"],
+            );
+            let subtitle = extract_runs_text(&item["subtitle"]);
+            out.push(PlaylistSummary {
+                id: clean_id,
+                provider: MetadataProviderId::Ytmusic,
+                name: title,
+                description: subtitle,
+                owner: Some("YouTube Music".to_string()),
+                cover_url: cover,
+                track_count: None,
+                is_local: false,
+            });
+        }
+
+        if !seen.contains("LM") {
+            out.insert(
+                0,
+                PlaylistSummary {
+                    id: "LM".to_string(),
+                    provider: MetadataProviderId::Ytmusic,
+                    name: "Me gusta de YouTube Music".to_string(),
+                    description: Some("Playlist independiente sincronizada desde YouTube Music".to_string()),
+                    owner: Some("YouTube Music".to_string()),
+                    cover_url: None,
+                    track_count: None,
+                    is_local: false,
+                },
+            );
+        }
+
+        Ok(out)
     }
 
     pub async fn browse_home(&self) -> Result<Vec<BrowseSection>, String> {
@@ -162,28 +367,53 @@ impl YtMusicClient {
     }
 
     pub async fn get_playlist(&self, raw_id: &str) -> Result<PlaylistDetail, String> {
-        let browse_id = if raw_id.starts_with("VL") {
-            raw_id.to_string()
+        let clean_raw = raw_id.trim();
+        let browse_id = if clean_raw == "LM" || clean_raw == "VLLM" || clean_raw == "FEmusic_liked_videos" {
+            "VLLM".to_string()
+        } else if clean_raw.starts_with("VL") {
+            clean_raw.to_string()
         } else {
-            format!("VL{raw_id}")
+            format!("VL{clean_raw}")
         };
-        let data = self
+        let mut data = self
             .post("browse", json!({ "browseId": browse_id }))
             .await?;
 
-        let title = extract_header_title(&data).unwrap_or_else(|| "Playlist YouTube Music".to_string());
+        let fallback_title = if clean_raw == "LM" || clean_raw == "VLLM" {
+            "Me gusta de YouTube Music"
+        } else {
+            "Playlist YouTube Music"
+        };
+        let title = extract_header_title(&data).unwrap_or_else(|| fallback_title.to_string());
         let cover = extract_header_thumb(&data);
 
-        let mut list_items = Vec::new();
-        collect_objects_by_key(&data, "musicResponsiveListItemRenderer", &mut list_items);
-        let tracks: Vec<Track> = list_items
-            .iter()
-            .filter_map(|r| parse_responsive_track(r, None))
-            .collect();
+        let mut tracks = Vec::new();
+        let mut seen_ids = HashSet::new();
+        for _page in 0..10 {
+            let mut list_items = Vec::new();
+            collect_objects_by_key(&data, "musicResponsiveListItemRenderer", &mut list_items);
+            for item in list_items {
+                if let Some(track) = parse_responsive_track(item, None) {
+                    if seen_ids.insert(track.id.clone()) {
+                        tracks.push(track);
+                    }
+                }
+            }
+            let Some(next_token) = extract_next_continuation(&data) else {
+                break;
+            };
+            let Ok(next_data) = self
+                .post("browse", json!({ "continuation": next_token }))
+                .await
+            else {
+                break;
+            };
+            data = next_data;
+        }
 
         Ok(PlaylistDetail {
             summary: PlaylistSummary {
-                id: raw_id.to_string(),
+                id: clean_raw.to_string(),
                 provider: MetadataProviderId::Ytmusic,
                 name: title,
                 description: None,
@@ -387,6 +617,7 @@ impl YtMusicClient {
                 explicit: false,
                 external_uri: Some(format!("https://music.youtube.com/watch?v={vid}")),
                 local_path: None,
+                local_folder: None,
                 yt_video_id: Some(vid.to_string()),
             });
         }
@@ -623,6 +854,7 @@ fn parse_responsive_track(item: &Value, default_album: Option<&AlbumRef>) -> Opt
             .any(|b| b["musicInlineBadgeRenderer"]["icon"]["iconType"].as_str() == Some("MUSIC_EXPLICIT_BADGE")),
         external_uri: Some(format!("https://music.youtube.com/watch?v={video_id}")),
         local_path: None,
+        local_folder: None,
         yt_video_id: Some(video_id),
     })
 }
@@ -715,6 +947,7 @@ fn parse_two_row_card(item: &Value) -> Option<BrowseCard> {
             explicit: false,
             external_uri: Some(format!("https://music.youtube.com/watch?v={vid}")),
             local_path: None,
+            local_folder: None,
             yt_video_id: Some(vid.to_string()),
         }));
     }
@@ -760,5 +993,54 @@ fn parse_two_row_card(item: &Value) -> Option<BrowseCard> {
             track_count: None,
             is_local: false,
         }))
+    }
+}
+
+fn extract_next_continuation(data: &Value) -> Option<String> {
+    let mut conts = Vec::new();
+    collect_objects_by_key(data, "nextContinuationData", &mut conts);
+    for c in conts {
+        if let Some(tok) = c["continuation"].as_str().filter(|s| !s.is_empty()) {
+            return Some(tok.to_string());
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha1_matches_rfc3174_test_vector() {
+        assert_eq!(
+            sha1_hex(b"abc"),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+    }
+
+    #[test]
+    fn extract_sapisid_finds_secure_or_plain_cookie() {
+        let header = "PREF=f4=4000000; __Secure-1PAPISID=fallback123; SAPISID=abc_123/xyz; SID=999";
+        assert_eq!(extract_sapisid(header).as_deref(), Some("abc_123/xyz"));
+        assert_eq!(
+            extract_sapisid("__Secure-3PAPISID=sec3p; OTHER=1").as_deref(),
+            Some("sec3p")
+        );
+        assert_eq!(
+            extract_sapisid("__Secure-1PAPISID=sec1p; OTHER=1").as_deref(),
+            Some("sec1p")
+        );
+        assert!(extract_sapisid("SID=only_sid").is_none());
+    }
+
+    #[test]
+    fn build_sapisidhash_formats_expected_header() {
+        let hdr = build_sapisidhash("test_sid", 1_700_000_000);
+        let expected = format!(
+            "SAPISIDHASH 1700000000_{}",
+            sha1_hex(b"1700000000 test_sid https://music.youtube.com")
+        );
+        assert_eq!(hdr, expected);
     }
 }

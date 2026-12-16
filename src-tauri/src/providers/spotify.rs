@@ -1785,6 +1785,7 @@ impl SpotifyClient {
                     explicit: t["explicit"].as_bool().unwrap_or(false),
                     external_uri: t["external_urls"]["spotify"].as_str().map(|s| s.to_string()),
                     local_path: None,
+                    local_folder: None,
                     yt_video_id: None,
                 })
             })
@@ -1854,6 +1855,7 @@ impl SpotifyClient {
                         explicit: false,
                         external_uri: Some(format!("https://open.spotify.com/track/{clean_id}")),
                         local_path: None,
+                        local_folder: None,
                         yt_video_id: None,
                     });
                 }
@@ -2276,6 +2278,7 @@ fn parse_gql_track_data(d: &Value) -> Option<Track> {
         explicit,
         external_uri: Some(format!("https://open.spotify.com/track/{id}")),
         local_path: None,
+        local_folder: None,
         yt_video_id: None,
     })
 }
@@ -2478,6 +2481,7 @@ fn parse_track(val: &Value) -> Option<Track> {
         explicit: val["explicit"].as_bool().unwrap_or(false),
         external_uri: val["external_urls"]["spotify"].as_str().map(|s| s.to_string()),
         local_path: None,
+        local_folder: None,
         yt_video_id: None,
     })
 }
@@ -2599,6 +2603,7 @@ fn parse_spotify_embed_track_html(clean_id: &str, html: &str) -> Option<Track> {
         explicit: entity["isExplicit"].as_bool().unwrap_or(false),
         external_uri: Some(format!("https://open.spotify.com/track/{clean_id}")),
         local_path: None,
+        local_folder: None,
         yt_video_id: None,
     })
 }

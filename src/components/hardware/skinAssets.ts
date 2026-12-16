@@ -26,6 +26,7 @@ export interface PctRect {
 
 export interface SkinLayout {
   aspectRatio: number;
+  // Radius is a percentage of the full artwork width.
   screen: PctRect & { radius: number };
   estilo: PctRect;
   back: PctRect;

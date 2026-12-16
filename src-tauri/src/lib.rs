@@ -7,6 +7,7 @@ mod desktop;
 mod diagnostics;
 mod downloads;
 mod jam;
+mod local_enrich;
 mod lyrics;
 mod models;
 mod providers;
@@ -52,7 +53,7 @@ pub fn run() {
                 .build()
                 .map_err(|e| e.to_string())?;
             let spotify = SpotifyClient::new(db.clone(), http.clone());
-            let ytmusic = YtMusicClient::new(http.clone());
+            let ytmusic = YtMusicClient::new(db.clone(), http.clone());
             let google_drive = crate::providers::google_drive::GoogleDriveClient::new(db.clone(), http.clone());
             let resolver = AudioResolver::new(db.clone(), ytmusic.clone());
             let downloads = DownloadManager::new(db.clone(), resolver.clone(), http.clone());
@@ -85,9 +86,18 @@ pub fn run() {
 
             let downloads_resume = downloads.clone();
             let app_handle_resume = app.handle().clone();
+            let db_enrich = db.clone();
+            let http_enrich = http.clone();
+            let ytmusic_enrich = ytmusic.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                downloads_resume.resume_interrupted(app_handle_resume).await;
+                downloads_resume.resume_interrupted(app_handle_resume.clone()).await;
+                local_enrich::spawn_local_enrichment(
+                    app_handle_resume,
+                    db_enrich,
+                    http_enrich,
+                    ytmusic_enrich,
+                );
             });
 
             app.manage(AppServices {
@@ -114,6 +124,9 @@ pub fn run() {
             commands::complete_spotify_cookie,
             commands::complete_spotify_callback,
             commands::logout_spotify,
+            commands::start_ytmusic_login,
+            commands::complete_ytmusic_cookie,
+            commands::logout_ytmusic,
             commands::get_home_feed,
             commands::search_music,
             commands::list_recent_searches,
@@ -125,6 +138,7 @@ pub fn run() {
             commands::delete_local_playlist,
             commands::get_liked_songs,
             commands::toggle_like_track,
+            commands::add_tracks_to_liked,
             commands::check_local_likes,
             commands::get_album_detail,
             commands::get_artist_detail,
@@ -160,6 +174,8 @@ pub fn run() {
             commands::list_synced_collections,
             commands::scan_local_files,
             commands::list_local_files,
+            commands::request_local_audio_permission,
+            commands::pick_local_music_dir,
             commands::update_yt_dlp,
             commands::start_jam_host,
             commands::join_jam_room,

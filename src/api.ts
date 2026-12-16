@@ -53,6 +53,11 @@ export const api = {
     invoke<SpotifyUserProfile>("complete_spotify_callback", { code }),
   logoutSpotify: () => invoke<void>("logout_spotify"),
 
+  startYtMusicLogin: () => invoke<SpotifyUserProfile | null>("start_ytmusic_login"),
+  completeYtMusicCookie: (rawCookie: string) =>
+    invoke<SpotifyUserProfile>("complete_ytmusic_cookie", { rawCookie }),
+  logoutYtMusic: () => invoke<void>("logout_ytmusic"),
+
   getHomeFeed: (provider: MetadataProviderId) =>
     invoke<BrowseSection[]>("get_home_feed", { provider }),
   searchMusic: (provider: MetadataProviderId, query: string) =>
@@ -79,6 +84,8 @@ export const api = {
     invoke<Track[]>("get_liked_songs", { provider }),
   toggleLikeTrack: (track: Track) =>
     invoke<boolean>("toggle_like_track", { track }),
+  addTracksToLiked: (tracks: Track[]) =>
+    invoke<number>("add_tracks_to_liked", { tracks }),
   checkLocalLikes: (trackKeys: string[]) =>
     invoke<boolean[]>("check_local_likes", { trackKeys }),
 
@@ -172,6 +179,8 @@ export const api = {
   listSyncedCollections: () => invoke<string[]>("list_synced_collections"),
   scanLocalFiles: () => invoke<Track[]>("scan_local_files"),
   listLocalFiles: () => invoke<Track[]>("list_local_files"),
+  requestLocalAudioPermission: () => invoke<boolean>("request_local_audio_permission"),
+  pickLocalMusicDir: () => invoke<string | null>("pick_local_music_dir"),
   updateYtDlp: () => invoke<string>("update_yt_dlp"),
 
   startJamHost: (displayName?: string) =>
@@ -215,6 +224,40 @@ export function isExternalMusicUrl(raw: string): boolean {
 
 export function trackKey(t: Track): string {
   return `${t.provider}:${t.id}`;
+}
+
+export function normalizeMusicText(raw: string): string {
+  return raw
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function trackSignature(track: {
+  title?: string | null;
+  artists?: { name: string }[];
+  artist?: string | null;
+}): string {
+  const title = normalizeMusicText(track.title ?? "");
+  if (!title) return "";
+  const rawArtist = track.artists?.[0]?.name ?? track.artist ?? "";
+  const artist = normalizeMusicText(rawArtist);
+  return `${title}::${artist}`;
+}
+
+export function isTrackLiked(
+  track: Track | null | undefined,
+  likedKeys: Set<string>,
+  likedSigs: Set<string>,
+): boolean {
+  if (!track) return false;
+  if (likedKeys.has(trackKey(track))) return true;
+  const sig = trackSignature(track);
+  return Boolean(sig && likedSigs.has(sig));
 }
 
 export function formatDuration(ms: number): string {

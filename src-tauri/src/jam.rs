@@ -762,6 +762,7 @@ mod tests {
             explicit: false,
             external_uri: Some("javascript:alert(1)".to_string()),
             local_path: Some("/etc/passwd".to_string()),
+            local_folder: None,
             yt_video_id: Some("dQw4w9WgXcQ".to_string()),
         }
     }

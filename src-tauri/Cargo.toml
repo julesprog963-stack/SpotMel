@@ -1,6 +1,6 @@
 [package]
 name = "spotmel"
-version = "1.0.16"
+version = "1.0.17"
 license = "MIT"
 description = "Open-source cross-platform music player with dual metadata, offline playback and retro hardware MP3 skins"
 authors = ["itadmin"]
@@ -25,6 +25,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["json", "stream", "rustls-tls-webpki-roots"] }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 sha2 = "0.10.9"
+lofty = "0.22"
 base64 = "0.22.1"
 url = "2.5.9"
 futures-util = "0.3.34"

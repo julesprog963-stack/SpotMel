@@ -1,3 +1,4 @@
+import { CoverImage } from "./CoverImage";
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   ArrowDown,
@@ -5,6 +6,8 @@ import {
   ChevronLeft,
   CloudOff,
   Disc3,
+  FolderOpen,
+  HardDrive,
   Heart,
   LayoutGrid,
   List,
@@ -24,8 +27,10 @@ import { api, trackKey } from "../api";
 import { getBrowseCategories, getTimeGreeting } from "../i18n";
 import { useSpotMelStore, useT, type LibraryFilter } from "../store/useSpotMelStore";
 import type { AlbumSummary, PlaylistSummary, Track } from "../types";
+import { groupLocalTracksByFolder } from "../utils/localFolders";
 import { SpotMelSignature } from "./SplashScreen";
 import { PIXEL_SCENE_ASSETS } from "./hardware/PixelArtBackdrop";
+import { LocalFoldersModal } from "./LocalFoldersModal";
 import { TrackList } from "./TrackList";
 import { ProfileView } from "./ProfileView";
 import { SettingsView } from "./SettingsView";
@@ -134,6 +139,7 @@ export function MainView() {
     likedTracks,
     downloads,
     syncedCollections,
+    localTracks,
     activePlaylist,
     activeAlbum,
     activeArtist,
@@ -161,9 +167,9 @@ export function MainView() {
   const [homeChip, setHomeChip] = useState<"all" | "music" | "playlists">("all");
   const [searchTab, setSearchTab] = useState<"all" | "tracks" | "albums" | "artists" | "playlists">("all");
   const [searchInput, setSearchInput] = useState(searchQuery);
-  const [likedScope, setLikedScope] = useState<"all" | "downloaded">("all");
   const [filterText, setFilterText] = useState("");
   const [libSearchOpen, setLibSearchOpen] = useState(false);
+  const [localFoldersOpen, setLocalFoldersOpen] = useState(false);
   const [lyrics, setLyrics] = useState<{ synced: boolean; lines: { timeMs: number | null; text: string }[]; plain: string | null } | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
@@ -175,7 +181,7 @@ export function MainView() {
 
   useEffect(() => {
     setFilterText("");
-  }, [view.page, "id" in view ? view.id : ""]);
+  }, [view.page, "id" in view ? view.id : "", "folder" in view ? view.folder ?? "" : ""]);
 
   useEffect(() => {
     setSearchInput(searchQuery);
@@ -241,7 +247,12 @@ export function MainView() {
     try {
       const detail = await api.getAlbumDetail(album.provider, album.id);
       if (detail.tracks.length > 0) {
-        const snap = await api.playContext(detail.tracks, 0, album.title, `album:${album.id}`);
+        const snap = await api.playContext(
+          detail.tracks,
+          0,
+          album.title,
+          `album:${album.provider}:${album.id}`,
+        );
         setPlayerState(snap);
       }
     } catch (e) {
@@ -253,7 +264,12 @@ export function MainView() {
     try {
       const detail = await api.getPlaylistDetail(pl.provider, pl.id);
       if (detail.tracks.length > 0) {
-        const snap = await api.playContext(detail.tracks, 0, pl.name, `playlist:${pl.id}`);
+        const snap = await api.playContext(
+          detail.tracks,
+          0,
+          pl.name,
+          `playlist:${pl.provider}:${pl.id}`,
+        );
         setPlayerState(snap);
       }
     } catch (e) {
@@ -376,7 +392,7 @@ export function MainView() {
               onClick={() => navigate({ page: "playlist", provider: pl.provider, id: pl.id })}
             >
               {pl.coverUrl ? (
-                <img src={pl.coverUrl} alt="" className="quick-art" />
+                <CoverImage size={64} src={pl.coverUrl} alt="" className="quick-art" />
               ) : (
                 <span className="quick-art fallback">
                   <ListMusic size={19} />
@@ -451,7 +467,7 @@ export function MainView() {
                     >
                       <div className="card-art-wrap">
                         {t.coverUrl ? (
-                          <img src={t.coverUrl} alt="" className="card-art" loading="lazy" />
+                          <CoverImage size={160} src={t.coverUrl} alt="" className="card-art" loading="lazy" />
                         ) : (
                           <div className="card-art fallback">
                             <Disc3 size={34} />
@@ -477,7 +493,7 @@ export function MainView() {
                     >
                       <div className="card-art-wrap">
                         {al.coverUrl ? (
-                          <img src={al.coverUrl} alt="" className="card-art" loading="lazy" />
+                          <CoverImage size={160} src={al.coverUrl} alt="" className="card-art" loading="lazy" />
                         ) : (
                           <div className="card-art fallback">
                             <Disc3 size={34} />
@@ -511,7 +527,7 @@ export function MainView() {
                     >
                       <div className="card-art-wrap">
                         {pl.coverUrl ? (
-                          <img src={pl.coverUrl} alt="" className="card-art" loading="lazy" />
+                          <CoverImage size={160} src={pl.coverUrl} alt="" className="card-art" loading="lazy" />
                         ) : (
                           <div className="card-art fallback">
                             <ListMusic size={34} />
@@ -544,7 +560,7 @@ export function MainView() {
                   >
                     <div className="card-art-wrap">
                       {ar.coverUrl ? (
-                        <img src={ar.coverUrl} alt="" className="card-art round" loading="lazy" />
+                        <CoverImage size={160} src={ar.coverUrl} alt="" className="card-art round" loading="lazy" />
                       ) : (
                         <div className="card-art round fallback">
                           <Disc3 size={34} />
@@ -730,7 +746,7 @@ export function MainView() {
                           onClick={() => navigate({ page: "artist", provider: ar.provider, id: ar.id })}
                         >
                           {ar.coverUrl ? (
-                            <img src={ar.coverUrl} alt="" className="card-art round" loading="lazy" />
+                            <CoverImage size={160} src={ar.coverUrl} alt="" className="card-art round" loading="lazy" />
                           ) : (
                             <div className="card-art round fallback">
                               <Disc3 size={30} />
@@ -756,7 +772,7 @@ export function MainView() {
                         >
                           <div className="card-art-wrap">
                             {al.coverUrl ? (
-                              <img src={al.coverUrl} alt="" className="card-art" loading="lazy" />
+                              <CoverImage size={160} src={al.coverUrl} alt="" className="card-art" loading="lazy" />
                             ) : (
                               <div className="card-art fallback">
                                 <Disc3 size={30} />
@@ -794,7 +810,7 @@ export function MainView() {
                         >
                           <div className="card-art-wrap">
                             {pl.coverUrl ? (
-                              <img src={pl.coverUrl} alt="" className="card-art" loading="lazy" />
+                              <CoverImage size={160} src={pl.coverUrl} alt="" className="card-art" loading="lazy" />
                             ) : (
                               <div className="card-art fallback">
                                 <ListMusic size={30} />
@@ -832,15 +848,26 @@ export function MainView() {
      =========================================================== */
   if (view.page === "library") {
     const completedCount = downloads.filter((d) => d.status === "completed").length;
+    const searchLower = librarySearch.trim().toLowerCase();
+    const localFolderGroups = groupLocalTracksByFolder(localTracks, t("local.otherFolder")).filter(
+      (g) => !searchLower || g.name.toLowerCase().includes(searchLower),
+    );
     const filteredPlaylists = playlists.filter((pl) => {
-      if (librarySearch.trim()) {
-        return pl.name.toLowerCase().includes(librarySearch.trim().toLowerCase());
+      if (
+        libraryFilter === "offline" &&
+        !syncedCollections.includes(`playlist:${pl.provider}:${pl.id}`)
+      ) {
+        return false;
+      }
+      if (searchLower) {
+        return pl.name.toLowerCase().includes(searchLower);
       }
       return true;
     });
     const filters: { id: LibraryFilter; label: string }[] = [
       { id: "all", label: t("side.all") },
       { id: "playlists", label: t("side.playlists") },
+      { id: "offline", label: t("side.downloads") },
     ];
 
     return (
@@ -909,28 +936,95 @@ export function MainView() {
         </div>
 
         <div className={libraryViewMode === "grid" ? "library-grid-view" : "library-flat-list"}>
-          <button
-            type="button"
-            className="spotify-lib-item"
-            onClick={() => navigate({ page: "liked" })}
-          >
-            <span className="spotify-lib-art liked-badge">
-              <Heart size={24} fill="currentColor" />
-            </span>
-            <span className="spotify-lib-meta">
-              <strong>{t("lib.likedTitle")}</strong>
-              <span>
-                <Pin size={12} className="pin-accent" />
-                {completedCount > 0 && (
-                  <span className="downloaded-badge-circle xs" aria-hidden="true">
-                    <ArrowDown size={9} strokeWidth={3} />
-                  </span>
-                )}
-                {t("lib.likedSubtitle", { count: likedTracks.length })}
-                {completedCount > 0 ? t("lib.downloadedSuffix", { count: completedCount }) : ""}
+          {libraryFilter !== "offline" && (
+            <button
+              type="button"
+              className="spotify-lib-item"
+              onClick={() => navigate({ page: "liked" })}
+            >
+              <span className="spotify-lib-art liked-badge">
+                <Heart size={24} fill="currentColor" />
               </span>
-            </span>
-          </button>
+              <span className="spotify-lib-meta">
+                <strong>{t("lib.likedTitle")}</strong>
+                <span>
+                  <Pin size={12} className="pin-accent" />
+                  {completedCount > 0 && (
+                    <span className="downloaded-badge-circle xs" aria-hidden="true">
+                      <ArrowDown size={9} strokeWidth={3} />
+                    </span>
+                  )}
+                  {t("lib.likedSubtitle", { count: likedTracks.length })}
+                  {completedCount > 0 ? t("lib.downloadedSuffix", { count: completedCount }) : ""}
+                </span>
+              </span>
+            </button>
+          )}
+
+          {libraryFilter === "offline" && completedCount + localTracks.length > 0 && (
+            <button
+              type="button"
+              className="spotify-lib-item"
+              onClick={() => navigate({ page: "downloads" })}
+            >
+              <span className="spotify-lib-art fallback">
+                <ArrowDown size={22} />
+              </span>
+              <span className="spotify-lib-meta">
+                <strong>{t("lib.downloadedTracksTitle")}</strong>
+                <span>{t("lib.downloadedTracksSub", { count: completedCount + localTracks.length })}</span>
+              </span>
+            </button>
+          )}
+
+          {libraryFilter === "offline" &&
+            completedCount === 0 &&
+            localTracks.length === 0 &&
+            filteredPlaylists.length === 0 && (
+              <p className="muted-text" style={{ padding: "12px 4px" }}>
+                {t("lib.noDownloadsYet")}
+              </p>
+            )}
+
+          {(libraryFilter === "all" ||
+            (libraryFilter === "offline" && localTracks.length > 0)) && (
+            <>
+              <button
+                type="button"
+                className="spotify-lib-item"
+                onClick={() => navigate({ page: "localFiles" })}
+              >
+                <span className="spotify-lib-art fallback">
+                  <HardDrive size={22} />
+                </span>
+                <span className="spotify-lib-meta">
+                  <strong>{t("side.localFiles")}</strong>
+                  <span>{t("side.localFilesSub", { count: localTracks.length })}</span>
+                </span>
+              </button>
+
+              {localFolderGroups.map((group) => (
+                <button
+                  key={`local-folder:${group.name}`}
+                  type="button"
+                  className="spotify-lib-item"
+                  onClick={() => navigate({ page: "localFiles", folder: group.name })}
+                >
+                  {group.coverUrl ? (
+                    <CoverImage size={160} src={group.coverUrl} alt="" className="spotify-lib-art" />
+                  ) : (
+                    <span className="spotify-lib-art fallback">
+                      <FolderOpen size={22} />
+                    </span>
+                  )}
+                  <span className="spotify-lib-meta">
+                    <strong>{group.name}</strong>
+                    <span>{t("local.folderPlaylistSub", { count: group.tracks.length })}</span>
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
 
           {filteredPlaylists.map((pl) => (
             <button
@@ -940,7 +1034,7 @@ export function MainView() {
               onClick={() => navigate({ page: "playlist", provider: pl.provider, id: pl.id })}
             >
               {pl.coverUrl ? (
-                <img src={pl.coverUrl} alt="" className="spotify-lib-art" />
+                <CoverImage size={160} src={pl.coverUrl} alt="" className="spotify-lib-art" />
               ) : (
                 <span className="spotify-lib-art fallback">
                   <ListMusic size={22} />
@@ -949,7 +1043,12 @@ export function MainView() {
               <span className="spotify-lib-meta">
                 <strong>{pl.name}</strong>
                 <span>
-                  Playlist{pl.isLocal ? " · Local" : ""}
+                  Playlist
+                  {pl.isLocal
+                    ? " · Local"
+                    : pl.provider === "ytmusic"
+                      ? " · YouTube Music"
+                      : " · Spotify"}
                   {pl.trackCount != null ? t("lib.playlistCountSuffix", { count: pl.trackCount }) : ""}
                 </span>
               </span>
@@ -961,40 +1060,156 @@ export function MainView() {
   }
 
   /* ===========================================================
-     4. TUS ME GUSTA (Descargas consultables aquí con indicador)
+     4a. DESCARGAS / TODO EL AUDIO OFFLINE (Descargas + Música local)
      =========================================================== */
-  if (view.page === "liked" || view.page === "downloads") {
+  if (view.page === "downloads") {
+    const completedDownloads = downloads.filter((d) => d.status === "completed");
+    const offlineSeen = new Set<string>();
+    const offlineTracks: Track[] = [];
+    for (const d of completedDownloads) {
+      if (offlineSeen.has(d.trackKey)) continue;
+      offlineSeen.add(d.trackKey);
+      const existing = likedTracks.find((tr) => trackKey(tr) === d.trackKey);
+      if (existing) {
+        offlineTracks.push(existing);
+      } else {
+        offlineTracks.push({
+          id: d.trackId,
+          provider: d.provider,
+          title: d.title,
+          artists: [{ id: "", name: d.artist }],
+          album: d.album ? { id: "", name: d.album, coverUrl: d.coverUrl } : null,
+          durationMs: d.durationMs,
+          coverUrl: d.coverUrl,
+          isrc: null,
+          explicit: false,
+          externalUri: null,
+          localPath: d.filePath,
+          ytVideoId: null,
+        });
+      }
+    }
+    for (const lt of localTracks) {
+      const k = trackKey(lt);
+      if (offlineSeen.has(k)) continue;
+      offlineSeen.add(k);
+      offlineTracks.push(lt);
+    }
+
+    const q = filterText.trim().toLowerCase();
+    const filtered = q
+      ? offlineTracks.filter((tr) =>
+          `${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""}`
+            .toLowerCase()
+            .includes(q),
+        )
+      : offlineTracks;
+
+    return (
+      <div className="view-stack">
+        <div className="mobile-subpage-bar">
+          <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
+            <ChevronLeft size={22} />
+          </button>
+        </div>
+
+        <header className="collection-hero">
+          <div className="collection-art fallback hide-mobile">
+            <ArrowDown size={48} />
+          </div>
+          <div className="collection-meta">
+            <h1>{t("lib.downloadedTracksTitle")}</h1>
+            <p>{t("lib.downloadedTracksSub", { count: offlineTracks.length })}</p>
+          </div>
+        </header>
+
+        <div className="collection-action-bar">
+          <div className="collection-action-left">
+            <button
+              type="button"
+              className="icon-btn"
+              title={t("local.shuffle")}
+              aria-label={t("local.shuffle")}
+              disabled={filtered.length === 0}
+              onClick={() => {
+                const startIdx = Math.floor(Math.random() * filtered.length);
+                void api
+                  .playContext(
+                    filtered,
+                    startIdx,
+                    t("lib.downloadedTracksTitle"),
+                    "downloads",
+                    "classic",
+                  )
+                  .then((snap) => {
+                    setPlayerState(snap);
+                    showToast(t("player.shuffleListToast"));
+                  });
+              }}
+            >
+              <Shuffle
+                size={20}
+                className={
+                  player?.contextUri === "downloads" && player?.shuffleMode !== "off"
+                    ? "accent-text"
+                    : ""
+                }
+              />
+            </button>
+
+            <input
+              type="search"
+              className="inline-filter"
+              placeholder={t("liked.searchPlaceholder")}
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+          </div>
+
+          <button
+            type="button"
+            className="spotify-play-circle"
+            aria-label={t("local.playAll")}
+            disabled={filtered.length === 0}
+            onClick={() =>
+              void api
+                .playContext(filtered, 0, t("lib.downloadedTracksTitle"), "downloads")
+                .then(setPlayerState)
+            }
+          >
+            <Play size={24} fill="currentColor" />
+          </button>
+        </div>
+
+        {offlineTracks.length === 0 ? (
+          <p className="muted-text" style={{ padding: "12px 4px" }}>
+            {t("lib.noDownloadsYet")}
+          </p>
+        ) : (
+          <TrackList
+            tracks={filtered}
+            contextLabel={t("lib.downloadedTracksTitle")}
+            contextUri="downloads"
+          />
+        )}
+      </div>
+    );
+  }
+
+  /* ===========================================================
+     4b. TUS ME GUSTA
+     =========================================================== */
+  if (view.page === "liked") {
     const isSynced = syncedCollections.includes("liked");
     const completedDownloads = downloads.filter((d) => d.status === "completed");
     const downloadedKeys = new Set(completedDownloads.map((d) => d.trackKey));
 
-    // Construir lista de canciones descargadas combinando likedTracks + descargas de playlists/álbumes
-    const downloadedTracks: Track[] = [...completedDownloads].map((d) => {
-      const existing = likedTracks.find((t) => trackKey(t) === d.trackKey);
-      if (existing) return existing;
-      return {
-        id: d.trackId,
-        provider: d.provider,
-        title: d.title,
-        artists: [{ id: "", name: d.artist }],
-        album: d.album ? { id: "", name: d.album, coverUrl: d.coverUrl } : null,
-        durationMs: d.durationMs,
-        coverUrl: d.coverUrl,
-        isrc: null,
-        explicit: false,
-        externalUri: null,
-        localPath: d.filePath,
-        ytVideoId: null,
-      };
-    });
-
-    const sourceList = likedScope === "downloaded" ? downloadedTracks : likedTracks;
-    const filtered = sourceList.filter((t) =>
-      `${t.title} ${t.artists.map((a) => a.name).join(" ")}`
+    const filtered = likedTracks.filter((tr) =>
+      `${tr.title} ${tr.artists.map((a) => a.name).join(" ")}`
         .toLowerCase()
         .includes(filterText.toLowerCase()),
     );
-    const likedDownloadedCount = likedTracks.filter((t) => downloadedKeys.has(trackKey(t))).length;
+    const likedDownloadedCount = likedTracks.filter((tr) => downloadedKeys.has(trackKey(tr))).length;
     const likedActiveCount = downloads.filter(
       (d) => d.status === "downloading" || d.status === "waiting",
     ).length;
@@ -1020,8 +1235,8 @@ export function MainView() {
             <h1>{t("lib.likedTitle")}</h1>
             <p>
               {t("pl.tracksCount", { count: likedTracks.length })}
-              {completedDownloads.length > 0
-                ? t("lib.downloadedSuffix", { count: completedDownloads.length })
+              {likedDownloadedCount > 0
+                ? t("lib.downloadedSuffix", { count: likedDownloadedCount })
                 : settings?.autoDownloadLiked
                   ? t("liked.autoDlActive")
                   : ""}
@@ -1116,32 +1331,6 @@ export function MainView() {
           </button>
         </div>
 
-        <div className="chip-scroll-row liked-filter-row" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            className="chip"
-            aria-selected={likedScope === "all"}
-            onClick={() => setLikedScope("all")}
-          >
-            {t("liked.tabAll", { count: likedTracks.length })}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className="chip"
-            aria-selected={likedScope === "downloaded"}
-            onClick={() => setLikedScope("downloaded")}
-          >
-            <span className="downloaded-badge-circle xs" aria-hidden="true">
-              <ArrowDown size={9} strokeWidth={3} />
-            </span>
-            {t("liked.tabDownloaded", {
-              count: Math.max(completedDownloads.length, likedDownloadedCount),
-            })}
-          </button>
-        </div>
-
         <TrackList tracks={filtered} contextLabel={t("side.likedSongs")} contextUri="liked" />
       </div>
     );
@@ -1179,7 +1368,7 @@ export function MainView() {
 
         <header className="collection-hero">
           {summary.coverUrl ? (
-            <img src={summary.coverUrl} alt={summary.name} className="collection-art" />
+            <CoverImage size={360} src={summary.coverUrl} alt={summary.name} className="collection-art" />
           ) : (
             <div className="collection-art fallback">
               <ListMusic size={48} />
@@ -1275,6 +1464,45 @@ export function MainView() {
               </button>
             )}
 
+            <button
+              type="button"
+              className="secondary-btn"
+              disabled={tracks.length === 0}
+              onClick={() =>
+                void api
+                  .addTracksToLiked(tracks)
+                  .then((added) =>
+                    showToast(
+                      added > 0
+                        ? t("pl.addedToLiked", { count: added })
+                        : t("pl.allAlreadyLiked"),
+                    ),
+                  )
+                  .catch((err) => showToast(String(err)))
+              }
+            >
+              <Heart size={15} /> {t("pl.addToLiked")}
+            </button>
+
+            {summary.provider === "ytmusic" && !summary.isLocal && (
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={tracks.length === 0}
+                onClick={() =>
+                  void api
+                    .createPlaylist(summary.name, tracks, false)
+                    .then(async () => {
+                      await refreshLibrary();
+                      showToast(t("pl.importedLocal", { name: summary.name }));
+                    })
+                    .catch((err) => showToast(String(err)))
+                }
+              >
+                <Plus size={15} /> {t("pl.importToSpotMel")}
+              </button>
+            )}
+
             <input
               type="search"
               className="inline-filter"
@@ -1320,7 +1548,7 @@ export function MainView() {
 
         <header className="collection-hero">
           {summary.coverUrl ? (
-            <img src={summary.coverUrl} alt={summary.title} className="collection-art" />
+            <CoverImage size={360} src={summary.coverUrl} alt={summary.title} className="collection-art" />
           ) : (
             <div className="collection-art fallback">
               <Disc3 size={48} />
@@ -1388,7 +1616,7 @@ export function MainView() {
 
         <header className="collection-hero">
           {summary.coverUrl ? (
-            <img src={summary.coverUrl} alt={summary.name} className="collection-art round" />
+            <CoverImage size={360} src={summary.coverUrl} alt={summary.name} className="collection-art round" />
           ) : (
             <div className="collection-art round fallback">
               <Disc3 size={48} />
@@ -1422,7 +1650,7 @@ export function MainView() {
                   onClick={() => navigate({ page: "album", provider: al.provider, id: al.id })}
                 >
                   {al.coverUrl ? (
-                    <img src={al.coverUrl} alt="" className="card-art" loading="lazy" />
+                    <CoverImage size={160} src={al.coverUrl} alt="" className="card-art" loading="lazy" />
                   ) : (
                     <div className="card-art fallback">
                       <Disc3 size={30} />
@@ -1435,6 +1663,173 @@ export function MainView() {
             </div>
           </section>
         )}
+      </div>
+    );
+  }
+
+  /* ===========================================================
+     6b. ARCHIVOS LOCALES (FLAC / MP3 / Opus)
+     =========================================================== */
+  if (view.page === "localFiles") {
+    const folderGroups = groupLocalTracksByFolder(localTracks, t("local.otherFolder"));
+    const activeFolder = view.folder?.trim() || null;
+    const activeGroup = activeFolder
+      ? folderGroups.find((g) => g.name.toLowerCase() === activeFolder.toLowerCase()) ?? null
+      : null;
+    const baseTracks = activeFolder ? (activeGroup?.tracks ?? []) : localTracks;
+    const contextLabel = activeFolder ? (activeGroup?.name ?? activeFolder) : t("local.title");
+    const contextUri = activeFolder
+      ? `localFolder:${activeGroup?.name ?? activeFolder}`
+      : "localFiles";
+
+    const q = filterText.trim().toLowerCase();
+    const filtered = q
+      ? baseTracks.filter((tr) =>
+          `${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""} ${tr.localFolder ?? ""} ${tr.localPath ?? ""}`
+            .toLowerCase()
+            .includes(q),
+        )
+      : baseTracks;
+
+    return (
+      <div className="view-stack">
+        <div className="mobile-subpage-bar">
+          <button type="button" className="icon-btn" aria-label={t("set.back")} onClick={goBack}>
+            <ChevronLeft size={22} />
+          </button>
+          <h1>{contextLabel}</h1>
+        </div>
+
+        <header className="collection-hero">
+          {activeGroup?.coverUrl ? (
+            <CoverImage size={360} src={activeGroup.coverUrl} alt="" className="collection-art hide-mobile" />
+          ) : (
+            <div className="collection-art fallback hide-mobile">
+              {activeFolder ? <FolderOpen size={48} /> : <HardDrive size={48} />}
+            </div>
+          )}
+          <div className="collection-meta">
+            <h1>{contextLabel}</h1>
+            <p>
+              {activeFolder
+                ? t("local.folderSubtitle", { count: baseTracks.length })
+                : t("local.subtitle", { count: localTracks.length })}
+            </p>
+          </div>
+        </header>
+
+        <div className="collection-action-bar">
+          <div className="collection-action-left">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() =>
+                void api
+                  .scanLocalFiles()
+                  .then((tracks) => {
+                    useSpotMelStore.setState({ localTracks: tracks });
+                    showToast(t("local.scanDone", { count: tracks.length }));
+                  })
+                  .catch((err) => showToast(String(err)))
+              }
+            >
+              <RefreshCw size={15} /> {t("local.rescan")}
+            </button>
+
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setLocalFoldersOpen(true)}
+            >
+              <FolderOpen size={15} /> {t("local.folders")}
+            </button>
+
+            <button
+              type="button"
+              className="icon-btn"
+              title={t("local.shuffle")}
+              aria-label={t("local.shuffle")}
+              disabled={filtered.length === 0}
+              onClick={() => {
+                const startIdx = Math.floor(Math.random() * filtered.length);
+                void api
+                  .playContext(filtered, startIdx, contextLabel, contextUri, "classic")
+                  .then(setPlayerState);
+              }}
+            >
+              <Shuffle size={20} />
+            </button>
+
+            <input
+              type="search"
+              className="inline-filter"
+              placeholder={t("local.searchPlaceholder")}
+              value={filterText}
+              onChange={(e) => setFilterText(e.target.value)}
+            />
+          </div>
+
+          <button
+            type="button"
+            className="spotify-play-circle"
+            aria-label={t("local.playAll")}
+            disabled={filtered.length === 0}
+            onClick={() =>
+              void api.playContext(filtered, 0, contextLabel, contextUri).then(setPlayerState)
+            }
+          >
+            <Play size={24} fill="currentColor" />
+          </button>
+        </div>
+
+        {folderGroups.length > 0 && (
+          <div className="chip-scroll-row" role="tablist" aria-label={t("local.folders")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!activeFolder}
+              className="chip"
+              onClick={() => navigate({ page: "localFiles" })}
+            >
+              {t("local.allFoldersChip", { count: localTracks.length })}
+            </button>
+            {folderGroups.map((group) => {
+              const selected = activeFolder?.toLowerCase() === group.name.toLowerCase();
+              return (
+                <button
+                  key={group.name}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className="chip"
+                  onClick={() => navigate({ page: "localFiles", folder: group.name })}
+                >
+                  <FolderOpen size={13} /> {group.name} ({group.tracks.length})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {localTracks.length === 0 ? (
+          <div className="empty-state">
+            <p>
+              <strong>{t("local.emptyTitle")}</strong>
+            </p>
+            <p className="muted-text">{t("local.emptyDesc")}</p>
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => setLocalFoldersOpen(true)}
+            >
+              <FolderOpen size={16} /> {t("local.goToSettings")}
+            </button>
+          </div>
+        ) : (
+          <TrackList tracks={filtered} contextLabel={contextLabel} contextUri={contextUri} />
+        )}
+
+        <LocalFoldersModal open={localFoldersOpen} onClose={() => setLocalFoldersOpen(false)} />
       </div>
     );
   }

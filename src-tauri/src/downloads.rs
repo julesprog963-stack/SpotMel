@@ -1,9 +1,13 @@
 use crate::db::{unix_now, unix_now_ms, Database};
 use crate::models::{ArtistRef, DownloadEntry, MetadataProviderId, Track};
 use crate::resolver::AudioResolver;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::StreamExt;
+use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::probe::Probe;
+use lofty::tag::Accessor;
 use reqwest::{Client, StatusCode};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
@@ -229,6 +233,7 @@ impl DownloadManager {
                 explicit: false,
                 external_uri: None,
                 local_path: None,
+                local_folder: None,
                 yt_video_id: None,
             })
             .collect();
@@ -479,6 +484,14 @@ impl DownloadManager {
                         entry.status = "completed".to_string();
                         self.db.upsert_download(entry)?;
                         self.emit_item(app, entry, true);
+                        let db_lyrics = self.db.clone();
+                        let http_lyrics = self.dl_http.clone();
+                        let track_lyrics = track.clone();
+                        tokio::spawn(async move {
+                            if db_lyrics.get_cached_lyrics(&track_lyrics.key()).is_none() {
+                                let _ = crate::lyrics::fetch_lyrics(&db_lyrics, &http_lyrics, &track_lyrics).await;
+                            }
+                        });
                         return Ok(());
                     }
                     Ok(_) => {
@@ -713,20 +726,217 @@ impl DownloadManager {
 
 pub fn scan_local_audio_dirs(db: &Database, dirs: &[String]) -> Result<Vec<Track>, String> {
     let mut found = Vec::new();
-    let exts = ["mp3", "flac", "ogg", "opus", "m4a", "wav", "aac", "webm"];
+    let mut seen_paths = HashSet::new();
+    let mut folder_cover_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
+    let exts = [
+        "mp3", "flac", "ogg", "opus", "m4a", "m4b", "mp4", "wav", "aac", "webm", "mpeg", "mpga",
+        "3gp", "amr", "mka", "aif", "aiff", "wma",
+    ];
     for dir in dirs {
         let root = Path::new(dir);
         if !root.exists() {
             continue;
         }
-        visit_audio_dir(root, &exts, &mut found, 0);
+        visit_audio_dir(
+            root,
+            &exts,
+            &mut found,
+            &mut seen_paths,
+            &mut folder_cover_cache,
+            0,
+        );
     }
+    found.sort_by(|a, b| {
+        let al = a.album.as_ref().map(|x| x.name.as_str()).unwrap_or("");
+        let bl = b.album.as_ref().map(|x| x.name.as_str()).unwrap_or("");
+        al.cmp(bl)
+            .then_with(|| a.local_path.cmp(&b.local_path))
+    });
     db.replace_local_tracks(&found)?;
     Ok(found)
 }
 
-fn visit_audio_dir(dir: &Path, exts: &[&str], out: &mut Vec<Track>, depth: usize) {
-    if depth > 5 {
+fn encode_cover_data_url(bytes: &[u8], mime: Option<&str>) -> Option<String> {
+    if bytes.is_empty() {
+        return None;
+    }
+    const MAX_DIRECT_BYTES: usize = 96 * 1024;
+    const MAX_FALLBACK_BYTES: usize = 256 * 1024;
+
+    if bytes.len() <= MAX_DIRECT_BYTES {
+        let safe_mime = mime
+            .map(|m| m.trim())
+            .filter(|m| m.starts_with("image/"))
+            .unwrap_or("image/jpeg");
+        return Some(format!("data:{safe_mime};base64,{}", STANDARD.encode(bytes)));
+    }
+
+    #[cfg(not(target_os = "android"))]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        if let Ok(mut child) = Command::new("ffmpeg")
+            .args([
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                "pipe:0",
+                "-vf",
+                "scale=192:192:force_original_aspect_ratio=decrease",
+                "-frames:v",
+                "1",
+                "-f",
+                "image2",
+                "-c:v",
+                "mjpeg",
+                "-q:v",
+                "6",
+                "pipe:1",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let payload = bytes.to_vec();
+                std::thread::spawn(move || {
+                    let _ = stdin.write_all(&payload);
+                });
+            }
+            if let Ok(out) = child.wait_with_output() {
+                if out.status.success() && !out.stdout.is_empty() && out.stdout.len() <= MAX_FALLBACK_BYTES {
+                    return Some(format!("data:image/jpeg;base64,{}", STANDARD.encode(&out.stdout)));
+                }
+            }
+        }
+    }
+
+    if bytes.len() <= MAX_FALLBACK_BYTES {
+        let safe_mime = mime
+            .map(|m| m.trim())
+            .filter(|m| m.starts_with("image/"))
+            .unwrap_or("image/jpeg");
+        return Some(format!("data:{safe_mime};base64,{}", STANDARD.encode(bytes)));
+    }
+    None
+}
+
+fn find_folder_cover(dir: &Path, cache: &mut HashMap<PathBuf, Option<String>>) -> Option<String> {
+    if let Some(cached) = cache.get(dir) {
+        return cached.clone();
+    }
+    let candidates = [
+        ("cover.jpg", "image/jpeg"),
+        ("cover.jpeg", "image/jpeg"),
+        ("cover.png", "image/png"),
+        ("folder.jpg", "image/jpeg"),
+        ("folder.png", "image/png"),
+        ("front.jpg", "image/jpeg"),
+    ];
+    let mut found = None;
+    for (name, mime) in candidates {
+        let p = dir.join(name);
+        if p.is_file() {
+            if let Ok(bytes) = std::fs::read(&p) {
+                if let Some(url) = encode_cover_data_url(&bytes, Some(mime)) {
+                    found = Some(url);
+                    break;
+                }
+            }
+        }
+    }
+    cache.insert(dir.to_path_buf(), found.clone());
+    found
+}
+
+fn build_local_track_from_path(
+    path: &Path,
+    folder_cover_cache: &mut HashMap<PathBuf, Option<String>>,
+) -> Track {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Pista local")
+        .to_string();
+    let (fallback_artist, fallback_title) = if let Some((a, t)) = stem.split_once(" - ") {
+        (a.trim().to_string(), t.trim().to_string())
+    } else {
+        ("Archivo local".to_string(), stem.clone())
+    };
+    let folder_name = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_string());
+
+    let mut title = fallback_title;
+    let mut artist = fallback_artist;
+    let mut album_name = folder_name.clone();
+    let mut duration_ms = 0u64;
+    let mut cover_url: Option<String> = None;
+
+    if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
+        duration_ms = tagged.properties().duration().as_millis() as u64;
+        if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            if let Some(t) = tag.title().as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                title = t.to_string();
+            }
+            if let Some(a) = tag.artist().as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                artist = a.to_string();
+            }
+            if let Some(al) = tag.album().as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                album_name = Some(al.to_string());
+            }
+            if let Some(pic) = tag.pictures().first() {
+                let mime = pic.mime_type().map(|m| m.as_str());
+                cover_url = encode_cover_data_url(pic.data(), mime);
+            }
+        }
+    }
+
+    if cover_url.is_none() {
+        if let Some(parent) = path.parent() {
+            cover_url = find_folder_cover(parent, folder_cover_cache);
+        }
+    }
+
+    let path_str = path.to_string_lossy().to_string();
+    Track {
+        id: path_str.clone(),
+        provider: MetadataProviderId::Local,
+        title,
+        artists: vec![ArtistRef {
+            id: String::new(),
+            name: artist,
+        }],
+        album: album_name.map(|name| crate::models::AlbumRef {
+            id: name.clone(),
+            name,
+            cover_url: cover_url.clone(),
+        }),
+        duration_ms,
+        cover_url,
+        isrc: None,
+        explicit: false,
+        external_uri: None,
+        local_path: Some(path_str),
+        local_folder: folder_name,
+        yt_video_id: None,
+    }
+}
+
+fn visit_audio_dir(
+    dir: &Path,
+    exts: &[&str],
+    out: &mut Vec<Track>,
+    seen_paths: &mut HashSet<String>,
+    folder_cover_cache: &mut HashMap<PathBuf, Option<String>>,
+    depth: usize,
+) {
+    if depth > 6 {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -735,7 +945,7 @@ fn visit_audio_dir(dir: &Path, exts: &[&str], out: &mut Vec<Track>, depth: usize
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            visit_audio_dir(&path, exts, out, depth + 1);
+            visit_audio_dir(&path, exts, out, seen_paths, folder_cover_cache, depth + 1);
             continue;
         }
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
@@ -744,42 +954,11 @@ fn visit_audio_dir(dir: &Path, exts: &[&str], out: &mut Vec<Track>, depth: usize
         if !exts.contains(&ext.to_ascii_lowercase().as_str()) {
             continue;
         }
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Pista local")
-            .to_string();
-        let (artist, title) = if let Some((a, t)) = stem.split_once(" - ") {
-            (a.trim().to_string(), t.trim().to_string())
-        } else {
-            ("Archivo local".to_string(), stem.clone())
-        };
         let path_str = path.to_string_lossy().to_string();
-        out.push(Track {
-            id: path_str.clone(),
-            provider: MetadataProviderId::Local,
-            title,
-            artists: vec![ArtistRef {
-                id: String::new(),
-                name: artist,
-            }],
-            album: path
-                .parent()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .map(|folder| crate::models::AlbumRef {
-                    id: folder.to_string(),
-                    name: folder.to_string(),
-                    cover_url: None,
-                }),
-            duration_ms: 0,
-            cover_url: None,
-            isrc: None,
-            explicit: false,
-            external_uri: None,
-            local_path: Some(path_str),
-            yt_video_id: None,
-        });
+        if !seen_paths.insert(path_str) {
+            continue;
+        }
+        out.push(build_local_track_from_path(&path, folder_cover_cache));
     }
 }
 
@@ -809,7 +988,47 @@ mod tests {
         assert!(!clean.contains('|'));
         assert!(!clean.contains('\\'));
         let long = "a".repeat(200);
+        let _ = sanitize_filename(&long);
         assert_eq!(sanitize_filename(&long).chars().count(), 120);
+    }
+
+    #[test]
+    fn scan_local_audio_dirs_deduplicates_and_reads_supported_extensions() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_local_scan_test_{}_{}",
+            std::process::id(),
+            unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let music_dir = base.join("AlbumX");
+        std::fs::create_dir_all(&music_dir).unwrap();
+        std::fs::write(music_dir.join("Soda - Persiana.flac"), b"not a real flac").unwrap();
+        std::fs::write(music_dir.join("Track02.opus"), b"not a real opus").unwrap();
+        std::fs::write(music_dir.join("Porter - Xoloitzcuintle Chicloso.mp4"), b"not a real mp4").unwrap();
+        std::fs::write(music_dir.join("notes.txt"), b"ignore me").unwrap();
+
+        let db = Database::open(&base.join("db"), base.join("dl")).expect("open db");
+        let dir_str = music_dir.to_string_lossy().to_string();
+        let tracks = scan_local_audio_dirs(&db, &[dir_str.clone(), dir_str]).expect("scan");
+        assert_eq!(tracks.len(), 3);
+        assert!(tracks
+            .iter()
+            .any(|t| t.title == "Persiana"
+                && t.artists[0].name == "Soda"
+                && t.local_folder.as_deref() == Some("AlbumX")));
+        assert!(tracks
+            .iter()
+            .any(|t| t.title == "Track02"
+                && t.provider == MetadataProviderId::Local
+                && t.local_folder.as_deref() == Some("AlbumX")));
+        assert!(tracks
+            .iter()
+            .any(|t| t.title == "Xoloitzcuintle Chicloso"
+                && t.artists[0].name == "Porter"
+                && t.local_folder.as_deref() == Some("AlbumX")));
+        assert_eq!(db.list_local_tracks().len(), 3);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[tokio::test]

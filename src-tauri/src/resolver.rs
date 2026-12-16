@@ -291,6 +291,7 @@ fn search_yt_dlp_desktop(track: &Track) -> Result<Vec<AudioMatchCandidate>, Stri
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: Some(vid),
         };
         out_list.push(score_candidate(track, &dummy));

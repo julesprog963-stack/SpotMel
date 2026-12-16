@@ -2078,7 +2078,39 @@ h3,
   flex-shrink: 0;
   user-select: none;
   -webkit-user-select: none;
-  will-change: transform;
+  isolation: isolate;
+}
+
+.hw-device-stage::before {
+  content: "";
+  position: absolute;
+  inset: 2% 4%;
+  border-radius: 8%;
+  box-shadow: 0 18px 35px 10px rgb(0 0 0 / 72%);
+  pointer-events: none;
+}
+
+.hw-faceplate {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Orthographic Blender pass. The printed controls stay on the original shell. */
+.hw-dial-light {
+  position: absolute;
+  z-index: 2;
+  border-radius: 50%;
+  pointer-events: none;
+  background: center / 100% 100% no-repeat url("./assets/skins/dial-light.webp");
+  mix-blend-mode: soft-light;
+  opacity: .72;
+}
+
+.hw-device-stage[data-skin="gameboy"] .hw-dial-light,
+.hw-device-stage[data-skin="classic"] .hw-dial-light {
+  opacity: .4;
 }
 
 .hw-device-artwork {
@@ -2087,7 +2119,6 @@ h3,
   display: block;
   object-fit: fill;
   pointer-events: none;
-  filter: drop-shadow(0 22px 42px rgba(0, 0, 0, 0.84));
 }
 
 .hw-device-artwork-liked {
@@ -2147,18 +2178,48 @@ h3,
 /* Live OLED / LCD slotted inside the render's screen opening */
 .hw-screen-slot {
   position: absolute;
-  z-index: 2;
+  z-index: 1;
+  background: linear-gradient(165deg, #11131a, #07080c 70%);
+  border-radius: 4% / 6%;
   overflow: hidden;
   container-type: size;
   display: flex;
   flex-direction: column;
 }
 
+.hw-device-stage[data-skin="gameboy"] .hw-screen-slot {
+  background: linear-gradient(#97ae71, #bfce8e);
+  border-radius: 2%;
+}
+
+.hw-device-stage[data-skin="cassette"] .hw-screen-slot {
+  background: linear-gradient(#140f0b, #422c1b);
+  border-radius: 2%;
+}
+
+.hw-device-stage[data-skin="minimal"] .hw-screen-slot {
+  background: linear-gradient(#1e1e1c, #060708);
+  border-radius: 3%;
+}
+
+.hw-screen-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 2px 5px 1px rgb(0 0 0 / 68%),
+              inset 0 0 1px 1px rgb(0 0 0 / 85%),
+              inset 0 -2px 1px rgb(255 255 255 / 12%);
+  background: linear-gradient(124deg, rgb(255 255 255 / 5%), transparent 32%);
+}
+
 .hw-oled-live {
   position: relative;
   width: 100%;
   height: 100%;
-  padding: 3.4cqw 4.5cqw 2.8cqw;
+  padding: 5.4cqh 5cqw 5cqh;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -2324,7 +2385,7 @@ h3,
   max-width: 46cqh;
   border-radius: 5px;
   overflow: hidden;
-  transform: rotateY(10deg) rotateX(2deg);
+  transform: rotateY(4deg) rotateX(1deg);
   transition: transform 240ms var(--ease-hw);
   box-shadow: -4px 8px 16px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
@@ -2669,6 +2730,24 @@ h3,
   -webkit-user-select: none;
   display: grid;
   place-items: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hw-wheel-hitbox::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: conic-gradient(from var(--light-angle, 0rad), transparent 0deg, #fff3 34deg, transparent 68deg);
+    mask-image: radial-gradient(circle, transparent 24%, #000 30%, transparent 74%);
+    opacity: 0;
+    transition: opacity 180ms ease;
+  }
+
+  .hw-wheel-hitbox[data-rotating="true"]::before {
+    opacity: 1;
+  }
 }
 
 .hw-wheel-vol-svg {

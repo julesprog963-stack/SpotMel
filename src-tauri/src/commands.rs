@@ -1,5 +1,7 @@
 use crate::db::Database;
-use crate::downloads::{scan_local_audio_dirs, DownloadManager};
+#[cfg(not(target_os = "android"))]
+use crate::downloads::scan_local_audio_dirs;
+use crate::downloads::DownloadManager;
 use crate::jam::JamCoordinator;
 use crate::lyrics::fetch_lyrics;
 use crate::models::{
@@ -32,6 +34,7 @@ pub struct AppServices {
 }
 
 static SPOTIFY_BOOT_HYDRATED: AtomicBool = AtomicBool::new(false);
+static YTMUSIC_BOOT_HYDRATED: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 pub fn get_settings(svc: State<'_, AppServices>) -> AppSettings {
@@ -122,7 +125,10 @@ pub async fn update_settings(
     if let Some(dirs) = local_music_dirs {
         let json = serde_json::to_string(&dirs).map_err(|e| e.to_string())?;
         svc.db.set_setting("local_music_dirs", &json)?;
-        let _ = scan_local_audio_dirs(&svc.db, &dirs);
+        let db_bg = svc.db.clone();
+        let dirs_bg = dirs.clone();
+        let _ = tokio::task::spawn_blocking(move || scan_local_tracks_platform(&db_bg, &dirs_bg))
+            .await;
     }
     if let Some(v) = offline_mode {
         svc.db
@@ -314,6 +320,194 @@ pub fn logout_spotify(app: AppHandle, svc: State<'_, AppServices>) -> Result<(),
     Ok(())
 }
 
+async fn apply_ytmusic_cookie(
+    app: &AppHandle,
+    svc: &AppServices,
+    raw_cookie: &str,
+) -> Result<SpotifyUserProfile, String> {
+    let trimmed = raw_cookie.trim();
+    let sapisid = crate::providers::ytmusic::extract_sapisid(trimmed).ok_or_else(|| {
+        "No se encontró SAPISID ni __Secure-3PAPISID en las cookies de YouTube Music.".to_string()
+    })?;
+    svc.db.set_setting("ytmusic_cookie", trimmed)?;
+    svc.db.set_setting("ytmusic_sapisid", &sapisid)?;
+
+    let (name, avatar) = match svc.ytmusic.verify_session().await {
+        Ok(res) => res,
+        Err(e) => {
+            let _ = svc.db.delete_setting("ytmusic_cookie");
+            let _ = svc.db.delete_setting("ytmusic_sapisid");
+            return Err(e);
+        }
+    };
+
+    svc.db.set_setting("ytmusic_user_name", &name)?;
+    if let Some(ref img) = avatar {
+        let _ = svc.db.set_setting("ytmusic_user_image", img);
+    } else {
+        let _ = svc.db.delete_setting("ytmusic_user_image");
+    }
+
+    let mut initial_pls: Option<Vec<PlaylistSummary>> = None;
+    if let Ok(yt_pls) = svc.ytmusic.get_user_playlists().await {
+        if !yt_pls.is_empty() {
+            if let Ok(raw) = serde_json::to_string(&yt_pls) {
+                let _ = svc.db.set_setting("ytmusic_playlists_cache", &raw);
+            }
+            initial_pls = Some(yt_pls);
+        }
+    }
+
+    YTMUSIC_BOOT_HYDRATED.store(true, Ordering::SeqCst);
+    let _ = app.emit("settings-updated", svc.db.load_app_settings());
+    let _ = app.emit("playlists-updated", collect_all_library_playlists(&svc.db));
+    spawn_ytmusic_hydration(app.clone(), svc.db.clone(), svc.ytmusic.clone(), initial_pls);
+    Ok(SpotifyUserProfile {
+        id: "ytmusic".to_string(),
+        display_name: name,
+        image_url: avatar,
+    })
+}
+
+#[tauri::command]
+pub async fn start_ytmusic_login(
+    app: AppHandle,
+    svc: State<'_, AppServices>,
+) -> Result<Option<SpotifyUserProfile>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (app, svc);
+        crate::audio::android::open_ytmusic_login()
+            .map_err(|e| format!("No se pudo abrir el inicio de sesión de YouTube Music: {e}"))?;
+        Ok(None)
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        if let Some(existing) = app.get_webview_window("ytmusic-login") {
+            let _ = existing.close();
+            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        }
+
+        let login_url: url::Url =
+            "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F"
+                .parse()
+                .map_err(|e| format!("URL inválida: {e}"))?;
+
+        let win = WebviewWindowBuilder::new(&app, "ytmusic-login", WebviewUrl::External(login_url))
+            .title("Iniciar sesión en YouTube Music · SpotMel")
+            .inner_size(500.0, 740.0)
+            .center()
+            .build()
+            .map_err(|e| format!("No se pudo abrir la ventana de YouTube Music: {e}"))?;
+
+        let ytm_url: url::Url = "https://music.youtube.com/"
+            .parse()
+            .map_err(|e| format!("URL inválida: {e}"))?;
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(240);
+        let mut captured_cookie: Option<String> = None;
+
+        while tokio::time::Instant::now() < deadline {
+            if app.get_webview_window("ytmusic-login").is_none() {
+                return Err("Inicio de sesión con YouTube Music cancelado.".to_string());
+            }
+
+            let current_url = win.url().map(|u| u.to_string()).unwrap_or_default();
+            if current_url.starts_with("https://music.youtube.com") {
+                if let Ok(cookies) = win.cookies_for_url(ytm_url.clone()) {
+                    let header = cookies
+                        .iter()
+                        .map(|c| format!("{}={}", c.name(), c.value()))
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    if crate::providers::ytmusic::extract_sapisid(&header).is_some() {
+                        captured_cookie = Some(header);
+                        break;
+                    }
+                }
+            }
+
+            tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+        }
+
+        let _ = win.close();
+        let raw_cookie = captured_cookie.ok_or_else(|| {
+            "Tiempo agotado esperando el inicio de sesión de YouTube Music.".to_string()
+        })?;
+        let profile = apply_ytmusic_cookie(&app, &svc, &raw_cookie).await?;
+        Ok(Some(profile))
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (app, svc);
+        Err("Inicio de sesión WebView aún no disponible en iOS.".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn complete_ytmusic_cookie(
+    app: AppHandle,
+    svc: State<'_, AppServices>,
+    raw_cookie: String,
+) -> Result<SpotifyUserProfile, String> {
+    apply_ytmusic_cookie(&app, &svc, &raw_cookie).await
+}
+
+#[tauri::command]
+pub fn logout_ytmusic(app: AppHandle, svc: State<'_, AppServices>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = crate::audio::android::clear_ytmusic_cookies();
+    }
+    let _ = svc.db.delete_setting("ytmusic_cookie");
+    let _ = svc.db.delete_setting("ytmusic_sapisid");
+    let _ = svc.db.delete_setting("ytmusic_user_name");
+    let _ = svc.db.delete_setting("ytmusic_user_image");
+    // Intentionally preserve ytmusic_playlists_cache and playlist_detail_cache:ytmusic:* locally
+    // after sign-out so synced playlists remain browsable and backed up, matching Spotify.
+    YTMUSIC_BOOT_HYDRATED.store(false, Ordering::SeqCst);
+    let _ = app.emit("settings-updated", svc.db.load_app_settings());
+    let _ = app.emit("playlists-updated", collect_all_library_playlists(&svc.db));
+    Ok(())
+}
+
+fn seed_local_profile_from_provider(
+    db: &Database,
+    name_key: &str,
+    default_name: &str,
+    avatar_key: &str,
+) -> bool {
+    let mut updated = false;
+    if let Some(name) = db
+        .get_setting(name_key)
+        .filter(|s| !s.trim().is_empty() && s != default_name)
+    {
+        if db
+            .get_setting("local_user_name")
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+        {
+            let _ = db.set_setting("local_user_name", &name);
+            let _ = db.set_setting("local_profile_updated_at", &crate::db::unix_now().to_string());
+            updated = true;
+        }
+    }
+    if let Some(avatar) = db.get_setting(avatar_key).filter(|s| !s.trim().is_empty()) {
+        if db
+            .get_setting("local_user_avatar")
+            .map(|s| s.trim().is_empty())
+            .unwrap_or(true)
+        {
+            let _ = db.set_setting("local_user_avatar", &avatar);
+            let _ = db.set_setting("local_profile_updated_at", &crate::db::unix_now().to_string());
+            updated = true;
+        }
+    }
+    updated
+}
+
 fn spawn_spotify_hydration(app: AppHandle, db: Database, spotify: SpotifyClient) {
     tokio::spawn(async move {
         let mut hydrated_any = false;
@@ -324,33 +518,13 @@ fn spawn_spotify_hydration(app: AppHandle, db: Database, spotify: SpotifyClient)
         }
 
         // Ensure profile name & avatar remain permanently saved locally even after sign-out
-        if let Some(name) = db
-            .get_setting("spotify_user_name")
-            .filter(|s| !s.trim().is_empty() && s != "Usuario Spotify")
-        {
-            if db
-                .get_setting("local_user_name")
-                .map(|s| s.trim().is_empty())
-                .unwrap_or(true)
-            {
-                let _ = db.set_setting("local_user_name", &name);
-                let _ = db.set_setting("local_profile_updated_at", &crate::db::unix_now().to_string());
-                hydrated_any = true;
-            }
-        }
-        if let Some(avatar) = db
-            .get_setting("spotify_user_image")
-            .filter(|s| !s.trim().is_empty())
-        {
-            if db
-                .get_setting("local_user_avatar")
-                .map(|s| s.trim().is_empty())
-                .unwrap_or(true)
-            {
-                let _ = db.set_setting("local_user_avatar", &avatar);
-                let _ = db.set_setting("local_profile_updated_at", &crate::db::unix_now().to_string());
-                hydrated_any = true;
-            }
+        if seed_local_profile_from_provider(
+            &db,
+            "spotify_user_name",
+            "Usuario Spotify",
+            "spotify_user_image",
+        ) {
+            hydrated_any = true;
         }
 
         if let Ok(sp_likes) = spotify.get_all_liked_tracks().await {
@@ -424,6 +598,63 @@ fn spawn_spotify_hydration(app: AppHandle, db: Database, spotify: SpotifyClient)
     });
 }
 
+fn spawn_ytmusic_hydration(
+    app: AppHandle,
+    db: Database,
+    ytmusic: YtMusicClient,
+    initial_playlists: Option<Vec<PlaylistSummary>>,
+) {
+    tokio::spawn(async move {
+        let mut hydrated_any = seed_local_profile_from_provider(
+            &db,
+            "ytmusic_user_name",
+            "YouTube Music",
+            "ytmusic_user_image",
+        );
+
+        let yt_playlists = match initial_playlists {
+            Some(list) if !list.is_empty() => list,
+            _ => match ytmusic.get_user_playlists().await {
+                Ok(list) if !list.is_empty() => {
+                    if let Ok(raw) = serde_json::to_string(&list) {
+                        let _ = db.set_setting("ytmusic_playlists_cache", &raw);
+                    }
+                    let _ = app.emit("playlists-updated", collect_all_library_playlists(&db));
+                    hydrated_any = true;
+                    list
+                }
+                _ => Vec::new(),
+            },
+        };
+
+        // Pre-cache up to 50 YT Music playlist tracklists locally; keep LM independent of Liked Songs.
+        for pl in yt_playlists.iter().take(50) {
+            let cache_key = format!("playlist_detail_cache:ytmusic:{}", pl.id);
+            let cached_len = db
+                .get_setting(&cache_key)
+                .and_then(|raw| serde_json::from_str::<PlaylistDetail>(&raw).ok())
+                .map(|d| d.tracks.len() as u32)
+                .unwrap_or(0);
+            let expected = pl.track_count.unwrap_or(0);
+            if cached_len == 0 || (expected > 0 && cached_len != expected) || pl.id == "LM" {
+                if let Ok(detail) = ytmusic.get_playlist(&pl.id).await {
+                    if !detail.tracks.is_empty() {
+                        if let Ok(raw) = serde_json::to_string(&detail) {
+                            let _ = db.set_setting(&cache_key, &raw);
+                            hydrated_any = true;
+                        }
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            }
+        }
+
+        if hydrated_any {
+            let _ = app.emit("settings-updated", db.load_app_settings());
+        }
+    });
+}
+
 fn upsert_cached_spotify_playlist(db: &Database, detail: &PlaylistDetail) {
     let mut list: Vec<PlaylistSummary> = db
         .get_setting("spotify_playlists_cache")
@@ -463,24 +694,59 @@ fn append_cached_spotify_playlist(
     Some(detail)
 }
 
+fn normalize_sig_text(raw: &str) -> String {
+    let mut cleaned = String::with_capacity(raw.len());
+    let mut paren_depth = 0usize;
+    for ch in raw.chars() {
+        match ch {
+            '(' | '[' => {
+                paren_depth += 1;
+                cleaned.push(' ');
+            }
+            ')' | ']' => {
+                paren_depth = paren_depth.saturating_sub(1);
+                cleaned.push(' ');
+            }
+            _ if paren_depth > 0 => {}
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'Á' | 'À' | 'Ä' | 'Â' | 'Ã' => cleaned.push('a'),
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => cleaned.push('e'),
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => cleaned.push('i'),
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'Ó' | 'Ò' | 'Ö' | 'Ô' | 'Õ' => cleaned.push('o'),
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => cleaned.push('u'),
+            'ñ' | 'Ñ' => cleaned.push('n'),
+            'ç' | 'Ç' => cleaned.push('c'),
+            c if c.is_alphanumeric() => {
+                for lc in c.to_lowercase() {
+                    cleaned.push(lc);
+                }
+            }
+            _ => cleaned.push(' '),
+        }
+    }
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn track_canonical_signature(t: &Track) -> String {
-    format!(
-        "{}::{}",
-        t.title.trim().to_lowercase(),
-        t.primary_artist().trim().to_lowercase()
-    )
+    let title = normalize_sig_text(&t.title);
+    let artist = normalize_sig_text(t.primary_artist());
+    format!("{title}::{artist}")
 }
 
 fn collect_all_library_playlists(db: &Database) -> Vec<PlaylistSummary> {
     let mut all = db.list_local_playlists();
-    let cached: Vec<PlaylistSummary> = db
-        .get_setting("spotify_playlists_cache")
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    let mut seen_ids: HashSet<String> = all.iter().map(|p| p.id.clone()).collect();
-    for p in cached {
-        if seen_ids.insert(p.id.clone()) {
-            all.push(p);
+    let mut seen_ids: HashSet<(String, String)> = all
+        .iter()
+        .map(|p| (p.provider.as_str().to_string(), p.id.clone()))
+        .collect();
+    for cache_key in ["spotify_playlists_cache", "ytmusic_playlists_cache"] {
+        let cached: Vec<PlaylistSummary> = db
+            .get_setting(cache_key)
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        for p in cached {
+            if seen_ids.insert((p.provider.as_str().to_string(), p.id.clone())) {
+                all.push(p);
+            }
         }
     }
     all
@@ -689,6 +955,9 @@ pub async fn get_home_feed(
     if settings.spotify_logged_in && !SPOTIFY_BOOT_HYDRATED.swap(true, Ordering::SeqCst) {
         spawn_spotify_hydration(app.clone(), svc.db.clone(), svc.spotify.clone());
     }
+    if settings.ytmusic_logged_in && !YTMUSIC_BOOT_HYDRATED.swap(true, Ordering::SeqCst) {
+        spawn_ytmusic_hydration(app.clone(), svc.db.clone(), svc.ytmusic.clone(), None);
+    }
 
     // Local-first: if cached sections exist, return instantly and revalidate in background
     if !cached.is_empty() {
@@ -772,45 +1041,73 @@ pub async fn get_library_playlists(
     svc: State<'_, AppServices>,
     provider: MetadataProviderId,
 ) -> Result<Vec<PlaylistSummary>, String> {
-    let all = collect_all_library_playlists(&svc.db);
+    let _ = provider;
     let settings = svc.db.load_app_settings();
-    if provider == MetadataProviderId::Spotify && settings.spotify_logged_in {
+    if settings.offline_mode {
+        return Ok(collect_all_library_playlists(&svc.db));
+    }
+
+    if settings.spotify_logged_in {
         let cached: Vec<PlaylistSummary> = svc
             .db
             .get_setting("spotify_playlists_cache")
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
 
-        if settings.offline_mode {
-            return Ok(all);
-        }
-
         if !cached.is_empty() {
             let db = svc.db.clone();
             let spotify = svc.spotify.clone();
+            let app_bg = app.clone();
             tokio::spawn(async move {
                 if let Ok(sp) = spotify.get_user_playlists().await {
                     if !sp.is_empty() {
                         if let Ok(raw) = serde_json::to_string(&sp) {
                             let _ = db.set_setting("spotify_playlists_cache", &raw);
                         }
-                        let _ = app.emit("playlists-updated", collect_all_library_playlists(&db));
+                        let _ = app_bg.emit("playlists-updated", collect_all_library_playlists(&db));
                     }
                 }
             });
-            return Ok(all);
-        }
-
-        if let Ok(sp) = svc.spotify.get_user_playlists().await {
+        } else if let Ok(sp) = svc.spotify.get_user_playlists().await {
             if !sp.is_empty() {
                 if let Ok(raw) = serde_json::to_string(&sp) {
                     let _ = svc.db.set_setting("spotify_playlists_cache", &raw);
                 }
-                return Ok(collect_all_library_playlists(&svc.db));
             }
         }
     }
-    Ok(all)
+
+    if settings.ytmusic_logged_in {
+        let cached_yt: Vec<PlaylistSummary> = svc
+            .db
+            .get_setting("ytmusic_playlists_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+
+        if !cached_yt.is_empty() {
+            let db = svc.db.clone();
+            let ytm = svc.ytmusic.clone();
+            let app_bg = app.clone();
+            tokio::spawn(async move {
+                if let Ok(yt_pls) = ytm.get_user_playlists().await {
+                    if !yt_pls.is_empty() {
+                        if let Ok(raw) = serde_json::to_string(&yt_pls) {
+                            let _ = db.set_setting("ytmusic_playlists_cache", &raw);
+                        }
+                        let _ = app_bg.emit("playlists-updated", collect_all_library_playlists(&db));
+                    }
+                }
+            });
+        } else if let Ok(yt_pls) = svc.ytmusic.get_user_playlists().await {
+            if !yt_pls.is_empty() {
+                if let Ok(raw) = serde_json::to_string(&yt_pls) {
+                    let _ = svc.db.set_setting("ytmusic_playlists_cache", &raw);
+                }
+            }
+        }
+    }
+
+    Ok(collect_all_library_playlists(&svc.db))
 }
 
 #[tauri::command]
@@ -838,6 +1135,12 @@ pub async fn get_playlist_detail(
     if provider == MetadataProviderId::Spotify && !settings.spotify_logged_in {
         return cached.ok_or_else(|| {
             "Esta playlist aún no se ha guardado en caché local; inicia sesión en Spotify para sincronizarla."
+                .to_string()
+        });
+    }
+    if provider == MetadataProviderId::Ytmusic && !settings.ytmusic_logged_in && id == "LM" {
+        return cached.ok_or_else(|| {
+            "Esta playlist aún no se ha guardado en caché local; inicia sesión en YouTube Music para sincronizarla."
                 .to_string()
         });
     }
@@ -1039,21 +1342,33 @@ pub async fn toggle_like_track(
 ) -> Result<bool, String> {
     let settings = svc.db.load_app_settings();
     let key = track.key();
-    let in_local = svc.db.is_local_liked(&key);
+    let sig = track_canonical_signature(&track);
+    let local_likes = svc.db.list_local_likes();
+    let matching_local: Vec<Track> = local_likes
+        .into_iter()
+        .filter(|t| t.key() == key || (!sig.starts_with("::") && track_canonical_signature(t) == sig))
+        .collect();
+    let in_local = !matching_local.is_empty();
     let mut cached: Vec<Track> = svc
         .db
         .get_setting("spotify_liked_cache")
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
-    let in_spotify_cache = cached.iter().any(|t| t.key() == key);
+    let matched_sp_track = cached
+        .iter()
+        .find(|t| t.key() == key || (!sig.starts_with("::") && track_canonical_signature(t) == sig))
+        .cloned();
+    let in_spotify_cache = matched_sp_track.is_some();
     let was_liked = in_local || in_spotify_cache;
     let liked_now = !was_liked;
 
     if liked_now && !in_local {
         let _ = svc.db.toggle_local_like(&track)?;
     } else if !liked_now {
-        if in_local {
-            let _ = svc.db.toggle_local_like(&track)?;
+        for lt in &matching_local {
+            if svc.db.is_local_liked(&lt.key()) {
+                let _ = svc.db.toggle_local_like(lt)?;
+            }
         }
         let _ = svc
             .db
@@ -1062,7 +1377,7 @@ pub async fn toggle_like_track(
 
     // Always keep spotify_liked_cache consistent on unlike even when signed out or offline
     if !liked_now && in_spotify_cache {
-        cached.retain(|t| t.key() != key);
+        cached.retain(|t| t.key() != key && track_canonical_signature(t) != sig);
         if let Ok(raw) = serde_json::to_string(&cached) {
             let _ = svc.db.set_setting("spotify_liked_cache", &raw);
         }
@@ -1071,6 +1386,8 @@ pub async fn toggle_like_track(
     if settings.spotify_logged_in && !settings.offline_mode {
         let remote_track = if track.provider == MetadataProviderId::Spotify {
             Some(track.clone())
+        } else if let Some(sp) = matched_sp_track {
+            Some(sp)
         } else {
             svc.spotify.resolve_track_for_library(&track).await
         };
@@ -1108,6 +1425,38 @@ pub async fn toggle_like_track(
     }
     let _ = app.emit("likes-updated", ());
     Ok(liked_now)
+}
+
+#[tauri::command]
+pub async fn add_tracks_to_liked(
+    app: AppHandle,
+    svc: State<'_, AppServices>,
+    tracks: Vec<Track>,
+) -> Result<u32, String> {
+    let existing = collect_all_liked_tracks(&svc.db);
+    let mut existing_keys: HashSet<String> = existing.iter().map(|t| t.key()).collect();
+    let mut existing_sigs: HashSet<String> = existing.iter().map(track_canonical_signature).collect();
+    let mut added = 0u32;
+
+    for track in tracks {
+        let key = track.key();
+        let sig = track_canonical_signature(&track);
+        if existing_keys.contains(&key) || existing_sigs.contains(&sig) {
+            continue;
+        }
+        if !svc.db.is_local_liked(&key) {
+            let _ = svc.db.toggle_local_like(&track)?;
+        }
+        existing_keys.insert(key);
+        existing_sigs.insert(sig);
+        added += 1;
+    }
+
+    if added > 0 {
+        let merged = collect_all_liked_tracks(&svc.db);
+        let _ = app.emit("liked-tracks-updated", merged);
+    }
+    Ok(added)
 }
 
 #[tauri::command]
@@ -1429,10 +1778,88 @@ pub fn list_synced_collections(svc: State<'_, AppServices>) -> Vec<String> {
     svc.db.list_synced_collections()
 }
 
+fn scan_local_tracks_platform(db: &Database, dirs: &[String]) -> Result<Vec<Track>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let has_perm = crate::audio::android::has_local_audio_permission().unwrap_or(false);
+        let has_saf = dirs.iter().any(|d| d.starts_with("content://"));
+        if !has_perm && !has_saf {
+            return Err(
+                "Permiso de audio requerido en Android para escanear tu música local.".to_string(),
+            );
+        }
+        let tracks = crate::audio::android::scan_android_local_audio(dirs)?;
+        db.replace_local_tracks(&tracks)?;
+        Ok(db.list_local_tracks())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        scan_local_audio_dirs(db, dirs)?;
+        Ok(db.list_local_tracks())
+    }
+}
+
 #[tauri::command]
-pub fn scan_local_files(svc: State<'_, AppServices>) -> Result<Vec<Track>, String> {
+pub async fn request_local_audio_permission() -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::audio::android::request_local_audio_permission().await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub async fn pick_local_music_dir(app: AppHandle) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        crate::audio::android::pick_local_music_folder().await
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.dialog().file().pick_folder(move |folder| {
+            let path = folder.and_then(|fp| fp.into_path().ok()).map(|p| p.to_string_lossy().to_string());
+            let _ = tx.send(path);
+        });
+        rx.await.map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn scan_local_files(
+    app: AppHandle,
+    svc: State<'_, AppServices>,
+) -> Result<Vec<Track>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let settings = svc.db.load_app_settings();
+        let has_saf = settings.local_music_dirs.iter().any(|d| d.starts_with("content://"));
+        if !has_saf && !crate::audio::android::has_local_audio_permission().unwrap_or(false) {
+            let granted = crate::audio::android::request_local_audio_permission().await?;
+            if !granted {
+                return Err("Permiso de audio denegado. Concédelo para escanear tus archivos FLAC/MP3/Opus.".to_string());
+            }
+        }
+    }
     let settings = svc.db.load_app_settings();
-    scan_local_audio_dirs(&svc.db, &settings.local_music_dirs)
+    let db = svc.db.clone();
+    let dirs = settings.local_music_dirs;
+    let tracks = tokio::task::spawn_blocking(move || scan_local_tracks_platform(&db, &dirs))
+        .await
+        .map_err(|e| e.to_string())??;
+    let _ = app.emit("local-tracks-updated", &tracks);
+    crate::local_enrich::spawn_local_enrichment(
+        app,
+        svc.db.clone(),
+        svc.http.clone(),
+        svc.ytmusic.clone(),
+    );
+    Ok(tracks)
 }
 
 #[tauri::command]
@@ -1518,6 +1945,51 @@ mod tests {
     use crate::models::{ArtistRef, DownloadEntry};
 
     #[test]
+    fn canonical_signature_matches_across_providers_and_diacritics() {
+        let sp = Track {
+            id: "sp_aire".to_string(),
+            provider: MetadataProviderId::Spotify,
+            title: "Aire soy".to_string(),
+            artists: vec![ArtistRef {
+                id: "a1".to_string(),
+                name: "Miguel Bosé".to_string(),
+            }],
+            album: None,
+            duration_ms: 210_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        };
+        let yt = Track {
+            id: "yt_aire".to_string(),
+            provider: MetadataProviderId::Ytmusic,
+            title: "Aire soy (Official Audio)".to_string(),
+            artists: vec![ArtistRef {
+                id: String::new(),
+                name: "Miguel Bose".to_string(),
+            }],
+            album: None,
+            duration_ms: 210_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: Some("yt_aire".to_string()),
+        };
+        assert_eq!(track_canonical_signature(&sp), "aire soy::miguel bose");
+        assert_eq!(
+            track_canonical_signature(&sp),
+            track_canonical_signature(&yt)
+        );
+    }
+
+    #[test]
     fn sign_out_preserves_liked_songs_downloads_and_preferences() {
         let base = std::env::temp_dir().join(format!(
             "spotmel_cmd_test_{}_{}",
@@ -1549,6 +2021,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: None,
         };
         let local_track = Track {
@@ -1566,6 +2039,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: Some("yt999".to_string()),
         };
 
@@ -1886,6 +2360,7 @@ pub async fn open_external_url(
                 explicit: false,
                 external_uri: Some(format!("https://music.youtube.com/watch?v={vid}")),
                 local_path: None,
+                local_folder: None,
                 yt_video_id: Some(vid.clone()),
             });
             let subtitle = Some(track.artists_display());

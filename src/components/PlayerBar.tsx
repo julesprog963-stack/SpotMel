@@ -1,3 +1,4 @@
+import { CoverImage } from "./CoverImage";
 import { useRef, useState, type CSSProperties, type DragEvent, type TouchEvent } from "react";
 import {
   Disc3,
@@ -17,7 +18,7 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { api, formatDuration, trackKey } from "../api";
+import { api, formatDuration, isTrackLiked } from "../api";
 import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { Track } from "../types";
 import { HardwareChassis } from "./hardware/HardwareChassis";
@@ -29,6 +30,7 @@ export function PlayerBar() {
     player,
     setPlayerState,
     likedKeys,
+    likedSigs,
     toggleLike,
     rightPanel,
     toggleRightPanel,
@@ -56,7 +58,7 @@ export function PlayerBar() {
   const durMs = Math.max(player?.durationMs || track?.durationMs || 0, 1);
   const progressPct = Math.min(100, Math.max(0, (posMs / durMs) * 100));
   const volume = player?.muted ? 0 : (player?.volume ?? 85);
-  const liked = track ? likedKeys.has(trackKey(track)) : false;
+  const liked = isTrackLiked(track, likedKeys, likedSigs);
 
   const clearLongDrag = () => {
     if (longDragTimer.current !== null) {
@@ -179,7 +181,7 @@ export function PlayerBar() {
                 title={t("player.openNowPlaying")}
               >
                 {track.coverUrl ? (
-                  <img src={track.coverUrl} alt="" className="player-art" />
+                  <CoverImage size={64} src={track.coverUrl} alt="" className="player-art" />
                 ) : (
                   <span className="player-art fallback">
                     <Disc3 size={22} />
@@ -469,7 +471,7 @@ export function PlayerBar() {
             onClick={() => setMobileNowPlayingOpen(true)}
           >
             {track.coverUrl ? (
-              <img src={track.coverUrl} alt="" className="mobile-mini-art" />
+              <CoverImage size={64} src={track.coverUrl} alt="" className="mobile-mini-art" />
             ) : (
               <span className="mobile-mini-art fallback">
                 <Disc3 size={18} />

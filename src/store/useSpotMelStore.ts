@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { create } from "zustand";
-import { api, friendlyError, isExternalMusicUrl, trackKey } from "../api";
+import { api, friendlyError, isExternalMusicUrl, trackKey, trackSignature } from "../api";
 import {
   parseLanguagePref,
   resolveLanguage,
@@ -51,12 +51,12 @@ export type RouteView =
   | { page: "artist"; provider: MetadataProviderId; id: string }
   | { page: "lyrics" }
   | { page: "downloads" }
-  | { page: "localFiles" }
+  | { page: "localFiles"; folder?: string }
   | { page: "profile" }
   | { page: "settings" };
 
 export type RightPanelTab = "queue" | "nowPlaying" | "jam" | null;
-export type LibraryFilter = "all" | "playlists" | "offline" | "local";
+export type LibraryFilter = "all" | "playlists" | "offline";
 export type PixelSceneThemeId = "nocturno" | "antros" | "playero" | "folkloriko" | "custom";
 export type PixelSceneId =
   | "auto"
@@ -133,6 +133,7 @@ interface SpotMelStore {
   playlists: PlaylistSummary[];
   likedTracks: Track[];
   likedKeys: Set<string>;
+  likedSigs: Set<string>;
   downloads: DownloadEntry[];
   syncedCollections: string[];
   localTracks: Track[];
@@ -237,7 +238,7 @@ function applyThemeDom(style: ThemeStyle) {
   }
 }
 
-export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.16";
+export const APP_VERSION = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "1.0.17";
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return await Promise.race([
@@ -453,6 +454,7 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
   playlists: [],
   likedTracks: [],
   likedKeys: new Set(),
+  likedSigs: new Set(),
   downloads: [],
   syncedCollections: [],
   localTracks: [],
@@ -603,7 +605,8 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
         api.getLikedSongs(settings.metadataProvider),
       ]);
       const likedKeys = new Set(likedTracks.map(trackKey));
-      set({ playlists, likedTracks, likedKeys });
+      const likedSigs = new Set(likedTracks.map(trackSignature).filter(Boolean));
+      set({ playlists, likedTracks, likedKeys, likedSigs });
     } catch {
       // Ignore partial offline errors in library refresh
     }
@@ -1026,19 +1029,23 @@ export const useSpotMelStore = create<SpotMelStore>((set, get) => ({
     try {
       const likedNow = await api.toggleLikeTrack(track);
       const key = trackKey(track);
+      const sig = trackSignature(track);
       set((s) => {
-        const nextSet = new Set(s.likedKeys);
         let nextTracks = s.likedTracks;
         if (likedNow) {
-          nextSet.add(key);
-          if (!nextTracks.some((t) => trackKey(t) === key)) {
+          if (!nextTracks.some((t) => trackKey(t) === key || (sig && trackSignature(t) === sig))) {
             nextTracks = [track, ...nextTracks];
           }
         } else {
-          nextSet.delete(key);
-          nextTracks = nextTracks.filter((t) => trackKey(t) !== key);
+          nextTracks = nextTracks.filter(
+            (t) => trackKey(t) !== key && (!sig || trackSignature(t) !== sig),
+          );
         }
-        return { likedKeys: nextSet, likedTracks: nextTracks };
+        return {
+          likedTracks: nextTracks,
+          likedKeys: new Set(nextTracks.map(trackKey)),
+          likedSigs: new Set(nextTracks.map(trackSignature).filter(Boolean)),
+        };
       });
       const lang = get().language;
       get().showToast(

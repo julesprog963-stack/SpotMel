@@ -225,6 +225,20 @@ impl Database {
         let spotify_user_image = self
             .get_setting("spotify_user_image")
             .filter(|s| !s.trim().is_empty());
+        let ytmusic_logged_in = self
+            .get_setting("ytmusic_cookie")
+            .map(|c| !c.trim().is_empty())
+            .unwrap_or(false)
+            && self
+                .get_setting("ytmusic_sapisid")
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false);
+        let ytmusic_user_name = self
+            .get_setting("ytmusic_user_name")
+            .filter(|s| !s.trim().is_empty());
+        let ytmusic_user_image = self
+            .get_setting("ytmusic_user_image")
+            .filter(|s| !s.trim().is_empty());
         let local_user_name = self
             .get_setting("local_user_name")
             .filter(|s| !s.trim().is_empty());
@@ -307,6 +321,9 @@ impl Database {
             spotify_logged_in,
             spotify_user_name,
             spotify_user_image,
+            ytmusic_logged_in,
+            ytmusic_user_name,
+            ytmusic_user_image,
             local_user_name,
             local_user_bio,
             local_user_avatar,
@@ -923,6 +940,7 @@ impl Database {
                                 explicit: false,
                                 external_uri: None,
                                 local_path: None,
+                                local_folder: None,
                                 yt_video_id: (prov == "ytmusic")
                                     .then(|| raw_id.to_string()),
                             }
@@ -1434,6 +1452,7 @@ impl Database {
                     explicit: false,
                     external_uri: None,
                     local_path: if exists { Some(d.file_path.clone()) } else { None },
+                    local_folder: None,
                     yt_video_id: (d.provider == MetadataProviderId::Ytmusic).then(|| d.track_id.clone()),
                 });
             }
@@ -1793,21 +1812,89 @@ impl Database {
         Ok(())
     }
 
+    pub fn upsert_local_track(&self, track: &Track) -> Result<(), String> {
+        let Some(ref path) = track.local_path else {
+            return Ok(());
+        };
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = unix_now();
+        let json = serde_json::to_string(track).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO local_tracks (file_path, track_json, modified_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(file_path) DO UPDATE SET track_json = excluded.track_json, modified_at = excluded.modified_at",
+            params![path, json, now],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn replace_local_tracks(&self, tracks: &[Track]) -> Result<(), String> {
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut existing_by_path: HashMap<String, Track> = HashMap::new();
+        {
+            if let Ok(mut stmt) = conn.prepare("SELECT file_path, track_json FROM local_tracks") {
+                if let Ok(rows) = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                }) {
+                    for row in rows.flatten() {
+                        if let Ok(parsed) = serde_json::from_str::<Track>(&row.1) {
+                            existing_by_path.insert(row.0, parsed);
+                        }
+                    }
+                }
+            }
+        }
+
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.execute("DELETE FROM local_tracks", [])
             .map_err(|e| e.to_string())?;
         let now = unix_now();
         for t in tracks {
-            if let Some(ref path) = t.local_path {
-                let json = serde_json::to_string(t).map_err(|e| e.to_string())?;
-                tx.execute(
-                    "INSERT INTO local_tracks (file_path, track_json, modified_at) VALUES (?1, ?2, ?3)",
-                    params![path, json, now],
-                )
-                .map_err(|e| e.to_string())?;
+            let Some(ref path) = t.local_path else {
+                continue;
+            };
+            let mut merged = t.clone();
+            if let Some(prev) = existing_by_path.get(path) {
+                if crate::lyrics::is_generic_artist(merged.primary_artist())
+                    && !prev.artists.is_empty()
+                    && !crate::lyrics::is_generic_artist(prev.primary_artist())
+                {
+                    merged.artists = prev.artists.clone();
+                }
+                let prev_is_offline_art = prev
+                    .cover_url
+                    .as_deref()
+                    .map(|u| u.starts_with("data:"))
+                    .unwrap_or(false);
+                if (merged.cover_url.is_none() || prev_is_offline_art) && prev.cover_url.is_some() {
+                    merged.cover_url = prev.cover_url.clone();
+                }
+                let merged_album_is_folder = merged
+                    .album
+                    .as_ref()
+                    .zip(merged.local_folder.as_deref())
+                    .map(|(al, folder)| al.name.eq_ignore_ascii_case(folder))
+                    .unwrap_or(false);
+                if (merged.album.is_none() || merged_album_is_folder) && prev.album.is_some() {
+                    let mut al = prev.album.clone().unwrap();
+                    if merged.cover_url.is_some() {
+                        al.cover_url = merged.cover_url.clone();
+                    }
+                    merged.album = Some(al);
+                }
+                if merged.duration_ms == 0 && prev.duration_ms > 0 {
+                    merged.duration_ms = prev.duration_ms;
+                }
+                if merged.title == *path && !prev.title.is_empty() {
+                    merged.title = prev.title.clone();
+                }
             }
+            let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
+            tx.execute(
+                "INSERT INTO local_tracks (file_path, track_json, modified_at) VALUES (?1, ?2, ?3)",
+                params![path, json, now],
+            )
+            .map_err(|e| e.to_string())?;
         }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(())
@@ -1863,6 +1950,10 @@ impl Database {
             .or_else(|| {
                 self.get_setting("spotify_user_name")
                     .filter(|s| !s.trim().is_empty() && s != "Usuario Spotify")
+            })
+            .or_else(|| {
+                self.get_setting("ytmusic_user_name")
+                    .filter(|s| !s.trim().is_empty() && s != "YouTube Music")
             });
         let local_user_bio = self.get_setting("local_user_bio");
         let local_user_avatar = self
@@ -1870,6 +1961,10 @@ impl Database {
             .filter(|a| !a.trim().is_empty() && a.len() <= MAX_AVATAR_BYTES)
             .or_else(|| {
                 self.get_setting("spotify_user_image")
+                    .filter(|a| !a.trim().is_empty() && a.len() <= MAX_AVATAR_BYTES)
+            })
+            .or_else(|| {
+                self.get_setting("ytmusic_user_image")
                     .filter(|a| !a.trim().is_empty() && a.len() <= MAX_AVATAR_BYTES)
             });
         let profile_updated_at = self
@@ -1879,6 +1974,10 @@ impl Database {
 
         let cached_spotify_playlist_summaries: Vec<crate::models::PlaylistSummary> = self
             .get_setting("spotify_playlists_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let cached_ytmusic_playlist_summaries: Vec<crate::models::PlaylistSummary> = self
+            .get_setting("ytmusic_playlists_cache")
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
 
@@ -2079,25 +2178,23 @@ impl Database {
             }
         }
 
-        let mut cached_spotify_playlists = Vec::new();
-        {
+        let load_cached_playlist_details = |prefix: &str| -> Result<Vec<crate::models::PlaylistDetail>, String> {
+            let mut details = Vec::new();
             let mut stmt = conn
-                .prepare(
-                    "SELECT value
-                     FROM settings
-                     WHERE key LIKE 'playlist_detail_cache:spotify:%'
-                     LIMIT 100",
-                )
+                .prepare("SELECT value FROM settings WHERE key LIKE ?1 LIMIT 100")
                 .map_err(|e| e.to_string())?;
             let rows = stmt
-                .query_map([], |row| row.get::<_, String>(0))
+                .query_map(params![prefix], |row| row.get::<_, String>(0))
                 .map_err(|e| e.to_string())?;
             for raw in rows.flatten() {
                 if let Ok(detail) = serde_json::from_str::<crate::models::PlaylistDetail>(&raw) {
-                    cached_spotify_playlists.push(detail);
+                    details.push(detail);
                 }
             }
-        }
+            Ok(details)
+        };
+        let cached_spotify_playlists = load_cached_playlist_details("playlist_detail_cache:spotify:%")?;
+        let cached_ytmusic_playlists = load_cached_playlist_details("playlist_detail_cache:ytmusic:%")?;
 
         Ok(SpotMelBackupPayload {
             schema_version: 1,
@@ -2120,6 +2217,8 @@ impl Database {
             cached_spotify_playlist_summaries,
             cached_spotify_playlists,
             cached_spotify_likes,
+            cached_ytmusic_playlist_summaries,
+            cached_ytmusic_playlists,
         })
     }
 
@@ -2497,11 +2596,17 @@ impl Database {
             }
         }
 
-        if !payload.cached_spotify_playlist_summaries.is_empty() {
+        for (cache_key, incoming) in [
+            ("spotify_playlists_cache", &payload.cached_spotify_playlist_summaries),
+            ("ytmusic_playlists_cache", &payload.cached_ytmusic_playlist_summaries),
+        ] {
+            if incoming.is_empty() {
+                continue;
+            }
             let existing_raw: Option<String> = tx
                 .query_row(
-                    "SELECT value FROM settings WHERE key = 'spotify_playlists_cache'",
-                    [],
+                    "SELECT value FROM settings WHERE key = ?1",
+                    params![cache_key],
                     |row| row.get(0),
                 )
                 .optional()
@@ -2512,9 +2617,9 @@ impl Database {
             let mut seen_ids: std::collections::HashSet<String> =
                 merged_summaries.iter().map(|p| p.id.clone()).collect();
             let mut changed = false;
-            for sp in &payload.cached_spotify_playlist_summaries {
-                if seen_ids.insert(sp.id.clone()) {
-                    merged_summaries.push(sp.clone());
+            for item in incoming {
+                if seen_ids.insert(item.id.clone()) {
+                    merged_summaries.push(item.clone());
                     playlists_merged += 1;
                     changed = true;
                 }
@@ -2522,42 +2627,47 @@ impl Database {
             if changed {
                 if let Ok(raw) = serde_json::to_string(&merged_summaries) {
                     tx.execute(
-                        "INSERT INTO settings (key, value) VALUES ('spotify_playlists_cache', ?1)
+                        "INSERT INTO settings (key, value) VALUES (?1, ?2)
                          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        params![raw],
+                        params![cache_key, raw],
                     )
                     .map_err(|e| e.to_string())?;
                 }
             }
         }
 
-        for detail in &payload.cached_spotify_playlists {
-            if detail.summary.id.trim().is_empty() {
-                continue;
-            }
-            let cache_key = format!("playlist_detail_cache:spotify:{}", detail.summary.id.trim());
-            let existing_raw: Option<String> = tx
-                .query_row(
-                    "SELECT value FROM settings WHERE key = ?1",
-                    params![cache_key],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|e| e.to_string())?;
-            let existing_len = existing_raw
-                .and_then(|raw| serde_json::from_str::<crate::models::PlaylistDetail>(&raw).ok())
-                .map(|d| d.tracks.len())
-                .unwrap_or(0);
-            if existing_len == 0 || detail.tracks.len() > existing_len {
-                if let Ok(raw) = serde_json::to_string(detail) {
-                    tx.execute(
-                        "INSERT INTO settings (key, value) VALUES (?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        params![cache_key, raw],
+        for (provider_prefix, details) in [
+            ("spotify", &payload.cached_spotify_playlists),
+            ("ytmusic", &payload.cached_ytmusic_playlists),
+        ] {
+            for detail in details {
+                if detail.summary.id.trim().is_empty() {
+                    continue;
+                }
+                let cache_key = format!("playlist_detail_cache:{provider_prefix}:{}", detail.summary.id.trim());
+                let existing_raw: Option<String> = tx
+                    .query_row(
+                        "SELECT value FROM settings WHERE key = ?1",
+                        params![cache_key],
+                        |row| row.get(0),
                     )
+                    .optional()
                     .map_err(|e| e.to_string())?;
-                    if existing_len == 0 {
-                        playlists_merged += 1;
+                let existing_len = existing_raw
+                    .and_then(|raw| serde_json::from_str::<crate::models::PlaylistDetail>(&raw).ok())
+                    .map(|d| d.tracks.len())
+                    .unwrap_or(0);
+                if existing_len == 0 || detail.tracks.len() > existing_len {
+                    if let Ok(raw) = serde_json::to_string(detail) {
+                        tx.execute(
+                            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                            params![cache_key, raw],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        if existing_len == 0 {
+                            playlists_merged += 1;
+                        }
                     }
                 }
             }
@@ -2827,6 +2937,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: Some("v1".to_string()),
         };
 
@@ -2896,6 +3007,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: None,
         };
         let t_yt = Track {
@@ -2913,6 +3025,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: Some("yt999".to_string()),
         };
         let t_tie_newer = Track {
@@ -2930,6 +3043,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: None,
         };
 
@@ -2988,6 +3102,8 @@ mod tests {
 
         db1.set_setting("spotify_sp_dc", "top_secret_cookie").unwrap();
         db1.set_setting("spotify_access_token", "top_secret_token").unwrap();
+        db1.set_setting("ytmusic_cookie", "SAPISID=yt_secret; SID=abc").unwrap();
+        db1.set_setting("ytmusic_sapisid", "yt_secret").unwrap();
         db1.set_setting("google_refresh_token", "top_secret_google").unwrap();
         db1.set_setting("local_user_name", "Jules").unwrap();
         db1.set_setting("local_user_bio", "Rock & pixel art").unwrap();
@@ -3013,6 +3129,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: None,
         };
         let t2 = Track {
@@ -3030,6 +3147,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: Some("yt2".to_string()),
         };
 
@@ -3062,6 +3180,30 @@ mod tests {
             &serde_json::to_string(&sp_pl_detail).unwrap(),
         )
         .unwrap();
+        let yt_pl_summary = crate::models::PlaylistSummary {
+            id: "yt_pl_1".to_string(),
+            provider: MetadataProviderId::Ytmusic,
+            name: "YouTube Mix".to_string(),
+            description: Some("YT sync mix".to_string()),
+            cover_url: None,
+            owner: Some("Jules".to_string()),
+            track_count: Some(1),
+            is_local: false,
+        };
+        let yt_pl_detail = crate::models::PlaylistDetail {
+            summary: yt_pl_summary.clone(),
+            tracks: vec![t2.clone()],
+        };
+        db1.set_setting(
+            "ytmusic_playlists_cache",
+            &serde_json::to_string(&vec![yt_pl_summary]).unwrap(),
+        )
+        .unwrap();
+        db1.set_setting(
+            "playlist_detail_cache:ytmusic:yt_pl_1",
+            &serde_json::to_string(&yt_pl_detail).unwrap(),
+        )
+        .unwrap();
         let ext_ts = parse_iso8601_utc_secs("2026-12-14T10:15:30Z").unwrap();
         assert_eq!(db1.import_external_play_events(&[(t2.clone(), ext_ts)]).unwrap(), 1);
         assert_eq!(db1.import_external_play_events(&[(t2.clone(), ext_ts)]).unwrap(), 0);
@@ -3087,6 +3229,8 @@ mod tests {
         let payload = db1.export_cloud_backup("Galaxy S22").expect("export");
         assert!(!payload.safe_settings.contains_key("spotify_sp_dc"));
         assert!(!payload.safe_settings.contains_key("spotify_access_token"));
+        assert!(!payload.safe_settings.contains_key("ytmusic_cookie"));
+        assert!(!payload.safe_settings.contains_key("ytmusic_sapisid"));
         assert!(!payload.safe_settings.contains_key("google_refresh_token"));
         assert!(!payload.safe_settings.contains_key("download_dir"));
         assert_eq!(
@@ -3095,6 +3239,8 @@ mod tests {
         );
         assert_eq!(payload.liked_tracks.len(), 1);
         assert_eq!(payload.cached_spotify_likes.len(), 1);
+        assert_eq!(payload.cached_ytmusic_playlist_summaries.len(), 1);
+        assert_eq!(payload.cached_ytmusic_playlists.len(), 1);
         assert_eq!(payload.playlists.len(), 1);
 
         let t3 = Track {
@@ -3112,6 +3258,7 @@ mod tests {
             explicit: false,
             external_uri: None,
             local_path: None,
+            local_folder: None,
             yt_video_id: Some("yt3".to_string()),
         };
         db2.create_local_playlist("Roadtrip", vec![t3.clone()])
@@ -3119,7 +3266,7 @@ mod tests {
 
         let summary = db2.import_cloud_backup(&payload).expect("first import");
         assert_eq!(summary.liked_added, 2);
-        assert_eq!(summary.playlists_merged, 3);
+        assert_eq!(summary.playlists_merged, 5);
         assert_eq!(summary.events_added, 3);
         assert_eq!(summary.matches_merged, 1);
         assert!(summary.profile_updated);
@@ -3139,6 +3286,13 @@ mod tests {
         assert_eq!(cached_pls.len(), 1);
         assert_eq!(cached_pls[0].id, "sp_pl_1");
         assert!(db2.get_setting("playlist_detail_cache:spotify:sp_pl_1").is_some());
+        let cached_yt_pls: Vec<crate::models::PlaylistSummary> = db2
+            .get_setting("ytmusic_playlists_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        assert_eq!(cached_yt_pls.len(), 1);
+        assert_eq!(cached_yt_pls[0].id, "yt_pl_1");
+        assert!(db2.get_setting("playlist_detail_cache:ytmusic:yt_pl_1").is_some());
         let merged_pls = db2.list_local_playlists();
         assert_eq!(merged_pls.len(), 1);
         assert_eq!(merged_pls[0].track_count, Some(3));
@@ -3152,6 +3306,75 @@ mod tests {
         assert_eq!(summary2.events_added, 0);
         assert_eq!(summary2.matches_merged, 0);
         assert!(!summary2.profile_updated);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn replace_local_tracks_preserves_enriched_metadata() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_local_preserve_test_{}_{}",
+            std::process::id(),
+            unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let db = Database::open(&base, base.join("dl")).expect("open db");
+
+        let path = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FMusica%20Offline/document/song.mp4".to_string();
+        let enriched = Track {
+            id: path.clone(),
+            provider: MetadataProviderId::Local,
+            title: "Xoloitzcuintle Chicloso".to_string(),
+            artists: vec![ArtistRef {
+                id: String::new(),
+                name: "Porter".to_string(),
+            }],
+            album: Some(AlbumRef {
+                id: "al1".to_string(),
+                name: "Moctezuma".to_string(),
+                cover_url: Some("data:image/jpeg;base64,ZmFrZQ==".to_string()),
+            }),
+            duration_ms: 215_000,
+            cover_url: Some("data:image/jpeg;base64,ZmFrZQ==".to_string()),
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: Some(path.clone()),
+            local_folder: Some("Musica Offline".to_string()),
+            yt_video_id: None,
+        };
+        db.upsert_local_track(&enriched).unwrap();
+
+        let bare_rescan = Track {
+            id: path.clone(),
+            provider: MetadataProviderId::Local,
+            title: "Xoloitzcuintle Chicloso".to_string(),
+            artists: vec![ArtistRef {
+                id: String::new(),
+                name: "Archivo local".to_string(),
+            }],
+            album: Some(AlbumRef {
+                id: "Musica Offline".to_string(),
+                name: "Musica Offline".to_string(),
+                cover_url: None,
+            }),
+            duration_ms: 0,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: Some(path),
+            local_folder: Some("Musica Offline".to_string()),
+            yt_video_id: None,
+        };
+        db.replace_local_tracks(&[bare_rescan]).unwrap();
+
+        let listed = db.list_local_tracks();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].primary_artist(), "Porter");
+        assert_eq!(listed[0].album.as_ref().map(|a| a.name.as_str()), Some("Moctezuma"));
+        assert_eq!(listed[0].cover_url.as_deref(), Some("data:image/jpeg;base64,ZmFrZQ=="));
+        assert_eq!(listed[0].duration_ms, 215_000);
 
         let _ = std::fs::remove_dir_all(&base);
     }

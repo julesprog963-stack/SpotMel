@@ -1,3 +1,4 @@
+import { CoverImage } from "./CoverImage";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -18,7 +19,7 @@ import {
   User,
   X,
 } from "lucide-react";
-import { api, formatDuration, trackKey } from "../api";
+import { api, formatDuration, isTrackLiked, trackKey, trackSignature } from "../api";
 import { useSpotMelStore, useT } from "../store/useSpotMelStore";
 import type { Track } from "../types";
 
@@ -41,6 +42,7 @@ export function TrackList({
   const {
     player,
     likedKeys,
+    likedSigs,
     downloads,
     toggleLike,
     navigate,
@@ -71,6 +73,15 @@ export function TrackList({
     () => new Map(downloads.map((d) => [d.trackKey, d])),
     [downloads],
   );
+  const downloadBySig = useMemo(() => {
+    const map = new Map<string, (typeof downloads)[number]>();
+    for (const d of downloads) {
+      if (d.status !== "completed") continue;
+      const sig = trackSignature(d);
+      if (sig && !map.has(sig)) map.set(sig, d);
+    }
+    return map;
+  }, [downloads]);
   const currentKey = player?.currentTrack ? trackKey(player.currentTrack) : null;
   const isPlaying = player?.status === "playing";
   const isOffline = Boolean(networkOffline || settings?.offlineMode);
@@ -246,8 +257,8 @@ export function TrackList({
         const key = `${trackKey(track)}:${idx}`;
         const tKey = trackKey(track);
         const active = currentKey === tKey;
-        const liked = likedKeys.has(tKey);
-        const dl = downloadMap.get(tKey);
+        const liked = isTrackLiked(track, likedKeys, likedSigs);
+        const dl = downloadMap.get(tKey) ?? downloadBySig.get(trackSignature(track));
         const isDownloaded = dl?.status === "completed";
         const isDownloading = dl?.status === "downloading" || dl?.status === "waiting";
         const offlineUnavailable = isOffline && !isDownloaded && !track.localPath;
@@ -301,7 +312,7 @@ export function TrackList({
 
               <div className="track-main" onClick={() => void handlePlayRow(idx, track)}>
                 {track.coverUrl ? (
-                  <img src={track.coverUrl} alt="" className="track-cover" loading="lazy" />
+                  <CoverImage size={64} src={track.coverUrl} alt="" className="track-cover" loading="lazy" />
                 ) : (
                   <span className="track-cover track-cover-fallback">
                     <Disc3 size={16} />
@@ -328,29 +339,7 @@ export function TrackList({
                     )}
                     {track.explicit && <span className="explicit-tag">E</span>}
                     <div className="track-artists">
-                      {track.artists.map((artist, aIdx) => (
-                        <span key={`${artist.id || artist.name}-${aIdx}`}>
-                          {aIdx > 0 && ", "}
-                          {artist.id || artist.name ? (
-                            <button
-                              type="button"
-                              className="inline-link"
-                              onClick={(ev) => {
-                                ev.stopPropagation();
-                                navigate({
-                                  page: "artist",
-                                  provider: track.provider,
-                                  id: artist.id || artist.name,
-                                });
-                              }}
-                            >
-                              {artist.name}
-                            </button>
-                          ) : (
-                            <span>{artist.name}</span>
-                          )}
-                        </span>
-                      ))}
+                      <span>{track.artists.map((a) => a.name).join(", ")}</span>
                     </div>
                   </div>
                 </div>
@@ -446,7 +435,7 @@ export function TrackList({
                 >
                   <div className="track-sheet-head">
                     {menuTrack.coverUrl ? (
-                      <img src={menuTrack.coverUrl} alt="" className="track-sheet-cover" />
+                      <CoverImage size={160} src={menuTrack.coverUrl} alt="" className="track-sheet-cover" />
                     ) : (
                       <span className="track-sheet-cover fallback">
                         <Disc3 size={20} />
