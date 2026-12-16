@@ -1152,3 +1152,25 @@ document.addEventListener("keydown",e=>{
  }
 });
 ambient(document.querySelector(".download-section"),"rain");
+
+const shots = document.querySelector('.snaps');
+if (shots) {
+  const filters = shots.querySelectorAll('[data-group]');
+  const screens = shots.querySelectorAll('[data-set]');
+  const viewer = shots.querySelector('dialog');
+  function selectGroup(active) {
+    filters.forEach(button => button.setAttribute('aria-pressed', String(active === button)));
+    screens.forEach(link => link.hidden = link.dataset.set !== active.dataset.group);
+  }
+  filters.forEach(button => button.onclick = () => selectGroup(button));
+  selectGroup(filters[0]);
+  screens.forEach(link => link.onclick = event => {
+    if (!viewer.showModal || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    viewer.querySelector('img').src = link.href;
+    viewer.querySelector('strong').textContent = link.textContent;
+    viewer.setAttribute('aria-label',link.textContent);
+    viewer.showModal();
+  });
+  viewer.onclick = () => viewer.close();
+}

@@ -1106,3 +1106,19 @@ h2,.faq-slide h3,.story-copy h3 {letter-spacing:-.045em;line-height:1.06;text-wr
   flex-wrap: wrap;
   gap: .75rem;
 }
+
+/* Android screenshot gallery */
+.snaps {padding-block:clamp(3rem,7vw,7rem);scroll-margin-top:1rem}
+.snap-tabs {display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1.75rem}
+.snap-tabs button,.snap-view button {color:var(--text);font:inherit;font-size:.88rem;cursor:pointer;border:1px solid var(--border);border-radius:2rem;background:var(--panel);padding:.6rem 1rem}
+.snap-tabs [aria-pressed=true],.snap-view button:hover {background:var(--accent);color:var(--on-accent)}
+.snap-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1.5rem clamp(.75rem,1.4vw,1.4rem)}
+.snap-grid a {display:grid;gap:.65rem;text-align:center;text-decoration:none;color:var(--muted);font-size:.88rem;cursor:zoom-in}
+.snap-grid img {width:100%;height:auto;border-radius:1rem;outline:1px solid var(--border);transition:transform .18s}
+.snap-grid a:hover img {transform:translateY(-4px);outline-color:var(--accent)}
+.snap-view {margin:auto;background:transparent;color:white;border:0;padding:0;overflow:visible;text-align:center}
+.snap-view::backdrop {background:rgb(2 6 13 / .94)}
+.snap-view img {display:block;height:auto;max-height:82dvh;width:auto;max-width:86vw;border-radius:1.2rem;margin-bottom:.6rem}
+.snap-view button {position:absolute;right:-.75rem;top:-.75rem;font-size:1.5rem;padding:0;width:44px;height:44px}
+@media(max-width:900px){.snap-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:600px){.snap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.snap-tabs button{font-size:.78rem;padding:.6rem .8rem}}
