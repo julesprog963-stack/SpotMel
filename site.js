@@ -21,14 +21,14 @@ const messages = english
 
 // Screen and wheel positions from src/components/hardware/skinLayouts.json.
 const skins = [
-  { file: "atomic", name: "Atomic // 98", ratio: 0.53966, screen: [6.459, 8.534, 85.969, 30.168], wheel: [49.444, 70.433] },
-  { file: "walkman", name: "Walkman Obsidian", ratio: 0.54783, screen: [7.937, 10.559, 84.127, 29.317], wheel: [50.34, 70.559] },
-  { file: "cassette", name: "Tape Deck 84", ratio: 0.53571, screen: [10.538, 9.677, 81.935, 38.134], wheel: [50.753, 72.811] },
-  { file: "classic", name: "Classic Silver", ratio: 0.53358, screen: [6.865, 9.646, 85.355, 29.792], wheel: [49.657, 70.941] },
-  { file: "cyber", name: "Cyber Glass", ratio: 0.55607, screen: [8.94, 10.289, 82.744, 29.133], wheel: [49.895, 69.712] },
-  { file: "minimal", name: "Studio Modern", ratio: 0.50451, screen: [9.396, 8.916, 83.669, 45.034], wheel: [51.454, 76.298] },
-  { file: "titanium", name: "Titanium Hi-Fi", ratio: 0.5447, screen: [10.503, 9.774, 82.276, 30.036], wheel: [50.766, 70.799] },
-  { file: "dmg", name: "SpotMel DMG", ratio: 0.60388, screen: [18.182, 15.823, 63.815, 26.803], wheel: [50.089, 71.151] },
+  { file: "atomic", name: "Atomic // 98", ratio: 0.53966, screen: [5.5679, 8.774, 87.9733, 32.4519], wheel: [49.444, 70.433] },
+  { file: "walkman", name: "Walkman Obsidian", ratio: 0.54783, screen: [7.7098, 9.8137, 85.941, 32.1739], wheel: [50.34, 70.559] },
+  { file: "cassette", name: "Tape Deck 84", ratio: 0.53571, screen: [10.1075, 9.9078, 82.1505, 37.6728], wheel: [50.753, 72.811] },
+  { file: "classic", name: "Classic Silver", ratio: 0.53358, screen: [5.492, 9.6459, 88.3295, 32.6007], wheel: [49.657, 70.941] },
+  { file: "cyber", name: "Cyber Glass", ratio: 0.55607, screen: [9.3555, 10.4046, 81.9127, 30.7514], wheel: [49.895, 69.712] },
+  { file: "minimal", name: "Studio Modern", ratio: 0.50451, screen: [8.5011, 9.0293, 85.906, 45.7111], wheel: [51.454, 76.298] },
+  { file: "titanium", name: "Titanium Hi-Fi", ratio: 0.5447, screen: [7.6586, 9.5352, 86.2144, 32.3004], wheel: [50.766, 70.799] },
+  { file: "dmg", name: "SpotMel DMG", ratio: 0.60388, screen: [18.5383, 15.8235, 63.1016, 26.803], wheel: [50.089, 71.151] },
 ];
 
 // Hit regions used by the physical buttons in the app.
