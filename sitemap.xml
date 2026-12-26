@@ -1,27 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
   <url>
-    <loc>https://julesprog963-stack.github.io/SpotMel/</loc>
-    <xhtml:link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/" />
+    <loc>https://spotmel.me/</loc>
+    <xhtml:link rel="alternate" hreflang="es" href="https://spotmel.me/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://spotmel.me/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://spotmel.me/" />
   </url>
   <url>
-    <loc>https://julesprog963-stack.github.io/SpotMel/en/</loc>
-    <xhtml:link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/" />
+    <loc>https://spotmel.me/en/</loc>
+    <xhtml:link rel="alternate" hreflang="es" href="https://spotmel.me/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://spotmel.me/en/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://spotmel.me/" />
   </url>
   <url>
-    <loc>https://julesprog963-stack.github.io/SpotMel/privacy.html</loc>
-    <xhtml:link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
+    <loc>https://spotmel.me/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="es" href="https://spotmel.me/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://spotmel.me/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://spotmel.me/privacy.html" />
   </url>
   <url>
-    <loc>https://julesprog963-stack.github.io/SpotMel/en/privacy.html</loc>
-    <xhtml:link rel="alternate" hreflang="es" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="en" href="https://julesprog963-stack.github.io/SpotMel/en/privacy.html" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://julesprog963-stack.github.io/SpotMel/privacy.html" />
+    <loc>https://spotmel.me/en/privacy.html</loc>
+    <xhtml:link rel="alternate" hreflang="es" href="https://spotmel.me/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://spotmel.me/en/privacy.html" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://spotmel.me/privacy.html" />
   </url>
 </urlset>
