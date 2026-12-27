@@ -1,0 +1,88 @@
+/* Logical hit regions match the hardware on each 4:1 face. */
+@media (max-width:900px) {
+  .mobile-mini-player[data-shell] {
+    --lcd-left:13%; --lcd-width:45%; --mid:50%; --key:75%; --prev:67%; --next:83%; --light:#f4f7ff; --button:var(--light);
+    /* Float over the scrolling page instead of reserving an opaque grid row. */
+    position:absolute; left:0; right:0;
+    grid-area:1 / 1 / 2 / 2; bottom:0;
+    width:min(calc(100% - 16px),460px);
+    aspect-ratio:4.42; margin:3px auto 5px;
+    container-type:inline-size;
+    padding:0; border:0!important; border-radius:0!important;
+    box-shadow:none!important; background:transparent var(--shell) center/100% 100% no-repeat!important;
+    backdrop-filter:none; -webkit-backdrop-filter:none;
+    filter:none;
+    touch-action:none;
+  }
+  .mobile-mini-player[data-shell=atomic] {
+    --shell:url('./assets/mini/atomic.webp'); --lcd-left:12%; --lcd-width:46%; --mid:51%; --light:#e5a3ff; --key:75.9%; --key-y:51.1%; }
+  .mobile-mini-player[data-shell=gameboy] {
+    --shell:url('./assets/mini/gameboy.webp'); --lcd-left:9.8%; --lcd-width:44.6%; --mid:57%; --prev:65.4%; --next:87%; --light:#233616; --button:#fff; --key:76.2%; --key-y:50.2%; }
+  .mobile-mini-player[data-shell=cassette] {
+    --shell:url('./assets/mini/cassette.webp'); --lcd-left:29.3%; --lcd-width:36%; --mid:59.5%; --prev:73.6%; --next:92.2%; --button:#392717; --light:#ffd295; --key:82.86%; --key-y:59.5%; }
+  .mobile-mini-player[data-shell=walkman] {
+    --shell:url('./assets/mini/walkman.webp'); --lcd-left:24%; --lcd-width:37.5%; --prev:67.9%; --next:79.3%; --button:#342e2e; --light:#ff5479; --key:14.5%; --key-y:49.6%; }
+  .mobile-mini-player[data-shell=classic] { --shell:url('./assets/mini/classic.webp'); --button:#32333a; --light:#b7d9ff; --key:75.1%; --key-y:51.1%; }
+  .mobile-mini-player[data-shell=cyber] { --shell:url('./assets/mini/cyber.webp'); --light:#61e5ff; --key:75.2%; --key-y:50.6%; }
+  .mobile-mini-player[data-shell=titanium] { --shell:url('./assets/mini/titanium.webp'); --light:#ffcb79; --key:75.4%; --key-y:49.8%; }
+  .mobile-mini-player[data-shell=minimal] { --shell:url('./assets/mini/minimal.webp'); --key:73.8%; --key-y:51.4%; }
+  [data-shell] .mobile-mini-main {
+    position:absolute; left:var(--lcd-left); width:calc(var(--lcd-width) - 6%); top:var(--mid);
+    height:56%; transform:translateY(-50%); padding:0 0 0 1.2%; gap:1.4cqw;
+    color:white; line-height:1.08;
+  }
+  [data-shell] .mobile-mini-art { width:9cqw;height:9cqw;border-radius:1.2cqw;box-shadow:none; }
+  [data-shell] .mobile-mini-meta {flex:1; padding-bottom:1.4cqw;gap:.3cqw;}
+  [data-shell] .mobile-mini-meta strong {font:700 3.45cqw/1.06 system-ui;color:inherit;}
+  [data-shell] .mobile-mini-meta span {font:500 2.85cqw/1.1 system-ui;color:inherit;opacity:.85;}
+  [data-shell=gameboy] .mobile-mini-main {color:#182a10;}
+  [data-shell=gameboy] .mobile-mini-meta :is(strong,span) {font-family:monospace;}
+  [data-shell=gameboy] .mobile-mini-art {filter:grayscale(1);mix-blend-mode:multiply;}
+  [data-shell=cassette] .mobile-mini-main {color:var(--light);}
+  :is([data-shell=cassette],[data-shell=walkman]) .mobile-mini-art {width:8cqw;height:8cqw;}
+  .mobile-mini-player[data-shell] :is(.icon-btn-sm,.mini-skip) {
+    position:absolute; top:var(--key-y,50%); transform:translate(-50%,-50%);
+    display:grid;place-items:center; background:transparent!important;
+    left:var(--key); width:9%;height:66%;padding:0; color:var(--button)!important;
+  }
+  .mobile-mini-player[data-shell] .icon-btn-sm[data-liked] {
+    top:calc(var(--mid) - 7%);left:calc(var(--lcd-left) + var(--lcd-width) - 3.4%);width:7.5%;height:40%;color:var(--light)!important;
+  }
+  .mobile-mini-player[data-shell] .icon-btn-sm svg { width:4.35cqw;height:4.35cqw; }
+  .mobile-mini-player[data-shell] .lucide-play { translate: .25cqw 0; }
+  .mobile-mini-player[data-shell] .mini-prev {left:var(--prev);width:8%;}
+  .mobile-mini-player[data-shell] .mini-next {left:var(--next);width:8%;}
+  .mobile-mini-player[data-shell] button,
+  .mobile-mini-player[data-shell] button:is(:hover,:active) {
+    background:transparent!important;
+    box-shadow:none!important;
+    filter:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  [data-shell] .mini-meter {position:absolute;left:calc(var(--lcd-left) + 11.6%);top:calc(var(--mid) + 17%);width:calc(var(--lcd-width) - 14%);height:.7cqw;background:#85819560;border-radius:1cqw;overflow:hidden;pointer-events:none;}
+  [data-shell] .mobile-mini-progress {height:100%;background:var(--light);box-shadow:none;}
+}
+
+@media (max-width:900px) {
+  .app-shell:has(> .mobile-mini-player[data-shell]) .main-content {
+    scroll-padding-bottom: min(112px, 26vw);
+  }
+  .mobile-mini-meta .mini-title { display:flex; min-width:0; overflow:hidden; }
+  .mini-title b { flex:none; font:inherit; }
+  .mini-title b[aria-hidden] { display:none; }
+  .mini-title[data-scroll] b {
+    display:block;
+    margin-right:26px;
+    animation:mini-title-loop var(--cycle) linear 1s infinite;
+  }
+  .mini-title[data-scroll] {
+    mask-image:linear-gradient(to right,black calc(100% - 6px),transparent);
+  }
+}
+@keyframes mini-title-loop {
+  to { transform:translateX(calc(-100% - 26px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-title[data-scroll] b:first-child {animation:none; margin:0; max-width:100%;overflow:hidden;text-overflow:ellipsis;}
+  .mini-title[data-scroll] b[aria-hidden] {display:none;}
+}

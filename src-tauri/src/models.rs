@@ -199,6 +199,16 @@ pub struct LyricsData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LyricsTranslation {
+    pub target_lang: String,
+    pub detected_lang: Option<String>,
+    pub same_language: bool,
+    pub lines: Vec<Option<String>>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DownloadEntry {
     pub track_key: String,
     pub provider: MetadataProviderId,
@@ -271,6 +281,7 @@ pub struct AppSettings {
     pub local_music_dirs: Vec<String>,
     pub offline_mode: bool,
     pub auto_download_liked: bool,
+    pub download_only_wifi: bool,
     pub shuffle_preference: ShuffleMode,
     pub autoplay: bool,
     pub gapless: bool,

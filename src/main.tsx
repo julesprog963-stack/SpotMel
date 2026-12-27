@@ -5,6 +5,7 @@ import { CloudSyncAgent } from "./components/CloudSyncAgent";
 import { WelcomeScreen } from "./components/WelcomeScreen";
 import "./index.css";
 import "./hardware.css";
+import "./lcd.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

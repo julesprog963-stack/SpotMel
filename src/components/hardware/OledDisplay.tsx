@@ -1,3 +1,4 @@
+import { MiniTitle } from "../MiniTitle";
 import { CoverImage } from "../CoverImage";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -179,7 +180,7 @@ export function OledDisplay({
         </div>
 
         <div className="hw-oled-meta">
-          <h2 className="hw-oled-title">{track.title}</h2>
+          <h2 className="hw-oled-title"><MiniTitle key={track.title} title={track.title} /></h2>
           <p className="hw-oled-artist">
             {track.artists.map((a) => a.name).join(", ") || t("hw.unknownArtist")}
           </p>

@@ -27,3 +27,4 @@
 -dontwarn org.schabi.newpipe.**
 -dontwarn org.jsoup.**
 -dontwarn com.grack.nanojson.**
+-dontwarn com.google.mlkit.**

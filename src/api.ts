@@ -11,6 +11,7 @@ import type {
   ExternalOpenResult,
   JamState,
   LyricsData,
+  LyricsTranslation,
   MetadataProviderId,
   PlayerStateSnapshot,
   PlaylistDetail,
@@ -161,6 +162,8 @@ export const api = {
     invoke<PlayerStateSnapshot>("pin_audio_source", { track, candidate }),
 
   getLyrics: (track: Track) => invoke<LyricsData>("get_lyrics", { track }),
+  translateLyrics: (track: Track, targetLang: string, lines: string[]) =>
+    invoke<LyricsTranslation>("translate_lyrics", { track, targetLang, lines }),
   downloadTracks: (tracks: Track[]) =>
     invoke<void>("download_tracks", { tracks }),
   listDownloads: () => invoke<DownloadEntry[]>("list_downloads"),
@@ -226,15 +229,55 @@ export function trackKey(t: Track): string {
   return `${t.provider}:${t.id}`;
 }
 
-export function normalizeMusicText(raw: string): string {
+export function stripAccentsLower(raw: string): string {
   return raw
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
     .trim();
+}
+
+const PURE_UPLOAD_NOISE_TOKENS = new Set([
+  "official",
+  "oficial",
+  "video",
+  "audio",
+  "music",
+  "musica",
+  "lyrics",
+  "lyric",
+  "letra",
+  "visualizer",
+  "hd",
+  "hq",
+  "4k",
+  "mv",
+]);
+
+export function normalizeMusicText(raw: string): string {
+  const sanitize = (s: string) =>
+    stripAccentsLower(s)
+      .replace(/[^a-z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const parenParts: string[] = [];
+  const mainPart = raw.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_m, p1?: string, p2?: string) => {
+    const inner = (p1 ?? p2 ?? "").trim();
+    if (inner) parenParts.push(inner);
+    return " ";
+  });
+
+  const tokens = sanitize(mainPart).split(" ").filter(Boolean);
+  // Keep version/edition qualifiers inside (...) or [...] (e.g. MTV Unplugged, Live, Remix, Demo)
+  // while stripping pure upload noise (e.g. Official Video, Audio Oficial, Lyrics, HD, 4K).
+  for (const part of parenParts) {
+    const kept = sanitize(part)
+      .split(" ")
+      .filter((tok) => tok && !PURE_UPLOAD_NOISE_TOKENS.has(tok));
+    tokens.push(...kept);
+  }
+  return tokens.join(" ");
 }
 
 export function trackSignature(track: {

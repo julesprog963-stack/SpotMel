@@ -164,6 +164,7 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnMediaActi
     let ev = match act.as_str() {
         "next" => AudioEvent::RemoteNext,
         "prev" => AudioEvent::RemotePrevious,
+        "toggle_like" => AudioEvent::RemoteToggleLike,
         _ => return,
     };
     if let Ok(guard) = EVENT_TX.lock() {
@@ -817,4 +818,71 @@ pub unsafe extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnGo
     if let Ok(mut pending) = PENDING_GOOGLE_ERROR.lock() {
         *pending = Some(err);
     }
+}
+
+pub fn is_unmetered_network() -> Result<bool, String> {
+    with_bridge(|env, cls| {
+        let res = env
+            .call_static_method(cls, "isUnmeteredNetwork", "()Z", &[])
+            .map_err(|e| format!("JNI isUnmeteredNetwork: {e}"))?;
+        Ok(res.z().unwrap_or(true))
+    })
+}
+
+pub fn set_widget_skin(skin: &str) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        let value = env.new_string(skin).map_err(|e| e.to_string())?;
+        env.call_static_method(cls, "setWidgetSkin", "(Ljava/lang/String;)V", &[JValue::Object(&value)])
+            .map_err(|e| format!("JNI setWidgetSkin: {e}"))?;
+        Ok(())
+    })
+}
+
+pub fn translate_lyrics_on_device(lines_json: &str, target_lang: &str) -> Result<String, String> {
+    with_bridge(|env, cls| {
+        let j_lines = env.new_string(lines_json).map_err(|e| e.to_string())?;
+        let j_target = env.new_string(target_lang).map_err(|e| e.to_string())?;
+        let res = env
+            .call_static_method(
+                cls,
+                "translateLyricsOnDevice",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&j_lines), JValue::Object(&j_target)],
+            )
+            .map_err(|e| format!("JNI translateLyricsOnDevice: {e}"))?;
+        let obj = res.l().map_err(|e| e.to_string())?;
+        if obj.is_null() {
+            return Err("translateLyricsOnDevice returned null".to_string());
+        }
+        let jstr = JString::from(obj);
+        Ok(get_jstring(env, &jstr))
+    })
+}
+
+pub fn update_widget(
+    title: &str,
+    artist: &str,
+    cover_url: &str,
+    is_playing: bool,
+    is_liked: bool,
+) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        let j_title = env.new_string(title).map_err(|e| e.to_string())?;
+        let j_artist = env.new_string(artist).map_err(|e| e.to_string())?;
+        let j_cover = env.new_string(cover_url).map_err(|e| e.to_string())?;
+        env.call_static_method(
+            cls,
+            "updateWidget",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)V",
+            &[
+                JValue::Object(&j_title),
+                JValue::Object(&j_artist),
+                JValue::Object(&j_cover),
+                JValue::Bool(if is_playing { 1 } else { 0 } as jboolean),
+                JValue::Bool(if is_liked { 1 } else { 0 } as jboolean),
+            ],
+        )
+        .map_err(|e| format!("JNI updateWidget: {e}"))?;
+        Ok(())
+    })
 }

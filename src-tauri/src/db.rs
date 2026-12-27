@@ -1,6 +1,7 @@
 use crate::crypto::{is_sensitive_key, SecretStore};
 use crate::models::{
     AlbumRef, AppSettings, ArtistRef, AudioMatchCandidate, DownloadEntry, LyricsData,
+    LyricsTranslation,
     MetadataProviderId, PlaylistDetail, PlaylistSummary, ProfileStats, RankedAlbumStat,
     RankedArtistStat, RankedTrackStat, ShuffleMode, Track,
 };
@@ -267,6 +268,10 @@ impl Database {
             .get_setting("auto_download_liked")
             .map(|v| v == "true")
             .unwrap_or(true);
+        let download_only_wifi = self
+            .get_setting("download_only_wifi")
+            .map(|v| v == "true")
+            .unwrap_or(false);
         let shuffle_preference = match self.get_setting("shuffle_preference").as_deref() {
             Some("fewer_repeats") => ShuffleMode::FewerRepeats,
             Some("smart_shuffle") => ShuffleMode::SmartShuffle,
@@ -332,6 +337,7 @@ impl Database {
             local_music_dirs,
             offline_mode,
             auto_download_liked,
+            download_only_wifi,
             shuffle_preference,
             autoplay,
             gapless,
@@ -1110,7 +1116,7 @@ impl Database {
                  ORDER BY cnt DESC, MAX(used_at) DESC
                  LIMIT 1"
             );
-            let mut query_top_usage = |kind_key: &str| -> (Option<String>, u32) {
+            let query_top_usage = |kind_key: &str| -> (Option<String>, u32) {
                 let Ok(mut st_u) = conn.prepare(&usage_sql) else {
                     return (None, 0);
                 };
@@ -1503,6 +1509,46 @@ impl Database {
         }
     }
 
+    pub fn get_cached_lyrics_translation(
+        &self,
+        cache_key: &str,
+        target_lang: &str,
+    ) -> Option<LyricsTranslation> {
+        let key = format!("tr::{target_lang}::{cache_key}");
+        let conn = self.conn.lock().ok()?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT payload_json FROM lyrics_cache WHERE cache_key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .ok()
+            .flatten();
+        raw.and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    pub fn save_cached_lyrics_translation(
+        &self,
+        cache_key: &str,
+        target_lang: &str,
+        data: &LyricsTranslation,
+    ) {
+        let key = format!("tr::{target_lang}::{cache_key}");
+        if let Ok(json) = serde_json::to_string(data) {
+            if let Ok(conn) = self.conn.lock() {
+                let _ = conn.execute(
+                    "INSERT INTO lyrics_cache (cache_key, payload_json, updated_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(cache_key) DO UPDATE SET
+                       payload_json = excluded.payload_json,
+                       updated_at = excluded.updated_at",
+                    params![key, json, unix_now()],
+                );
+            }
+        }
+    }
+
     pub fn save_queue_state(&self, state_json: &str) {
         if let Ok(conn) = self.conn.lock() {
             let _ = conn.execute(
@@ -1587,18 +1633,25 @@ impl Database {
     }
 
     pub fn list_local_likes(&self) -> Vec<Track> {
+        self.list_local_likes_with_ts()
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect()
+    }
+
+    pub fn list_local_likes_with_ts(&self) -> Vec<(Track, i64)> {
         let Ok(conn) = self.conn.lock() else {
             return vec![];
         };
         let Ok(mut stmt) =
-            conn.prepare("SELECT track_json FROM liked_local ORDER BY liked_at DESC")
+            conn.prepare("SELECT track_json, liked_at FROM liked_local ORDER BY liked_at DESC")
         else {
             return vec![];
         };
-        let out = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+        let out = match stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))) {
             Ok(iter) => iter
                 .filter_map(|r| r.ok())
-                .filter_map(|raw| serde_json::from_str::<Track>(&raw).ok())
+                .filter_map(|(raw, ts)| serde_json::from_str::<Track>(&raw).ok().map(|t| (t, ts)))
                 .collect(),
             Err(_) => vec![],
         };
@@ -1931,6 +1984,7 @@ impl Database {
             "metadata_provider",
             "audio_quality",
             "auto_download_liked",
+            "download_only_wifi",
             "shuffle_preference",
             "autoplay",
             "gapless",
@@ -2231,6 +2285,7 @@ impl Database {
             "metadata_provider",
             "audio_quality",
             "auto_download_liked",
+            "download_only_wifi",
             "shuffle_preference",
             "autoplay",
             "gapless",

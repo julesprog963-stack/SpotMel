@@ -17,6 +17,8 @@ pub enum AudioEvent {
     RemoteNext,
     #[cfg(target_os = "android")]
     RemotePrevious,
+    #[cfg(target_os = "android")]
+    RemoteToggleLike,
     Error(String),
 }
 
@@ -169,4 +171,26 @@ impl AudioEngine {
             Ok(())
         }
     }
+}
+
+pub fn is_unmetered_network() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        android::is_unmetered_network().unwrap_or(true)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        true
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn update_widget(
+    title: &str,
+    artist: &str,
+    cover_url: &str,
+    is_playing: bool,
+    is_liked: bool,
+) {
+    let _ = android::update_widget(title, artist, cover_url, is_playing, is_liked);
 }

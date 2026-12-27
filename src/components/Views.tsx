@@ -9,6 +9,7 @@ import {
   FolderOpen,
   HardDrive,
   Heart,
+  Languages,
   LayoutGrid,
   List,
   ListMusic,
@@ -23,10 +24,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { api, trackKey } from "../api";
+import { api, stripAccentsLower, trackKey } from "../api";
 import { getBrowseCategories, getTimeGreeting } from "../i18n";
 import { useSpotMelStore, useT, type LibraryFilter } from "../store/useSpotMelStore";
-import type { AlbumSummary, PlaylistSummary, Track } from "../types";
+import type { AlbumSummary, LyricsTranslation, PlaylistSummary, Track } from "../types";
 import { groupLocalTracksByFolder } from "../utils/localFolders";
 import { SpotMelSignature } from "./SplashScreen";
 import { PIXEL_SCENE_ASSETS } from "./hardware/PixelArtBackdrop";
@@ -160,6 +161,7 @@ export function MainView() {
     openCreatePlaylist,
     setSceneDrawerOpen,
     networkOffline,
+    switchProvider,
     showToast,
   } = useSpotMelStore();
 
@@ -172,6 +174,18 @@ export function MainView() {
   const [localFoldersOpen, setLocalFoldersOpen] = useState(false);
   const [lyrics, setLyrics] = useState<{ synced: boolean; lines: { timeMs: number | null; text: string }[]; plain: string | null } | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
+  const [lyricsRetryTick, setLyricsRetryTick] = useState(0);
+  const [translateLyricsEnabled, setTranslateLyricsEnabled] = useState(() => {
+    try {
+      return localStorage.getItem("spotmel.lyricsTranslate") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [lyricTranslation, setLyricTranslation] = useState<LyricsTranslation | null>(null);
+  const [translationLoading, setTranslationLoading] = useState(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [translationRetryTick, setTranslationRetryTick] = useState(0);
   const activeLyricRef = useRef<HTMLButtonElement | null>(null);
   const lyricsFirstScrollRef = useRef(true);
   const manualLyricScrollUntilRef = useRef(0);
@@ -192,6 +206,8 @@ export function MainView() {
     let cancelled = false;
     lyricsFirstScrollRef.current = true;
     setLyrics(null);
+    setLyricTranslation(null);
+    setTranslationError(null);
     setLyricsLoading(true);
     api
       .getLyrics(currentTrack)
@@ -210,7 +226,61 @@ export function MainView() {
     return () => {
       cancelled = true;
     };
-  }, [view.page, activeTrackKey]);
+  }, [view.page, activeTrackKey, lyricsRetryTick]);
+
+  const targetLyricsLang = language === "en" ? "en" : "es";
+  useEffect(() => {
+    if (view.page !== "lyrics" || !translateLyricsEnabled || !currentTrack || !lyrics?.lines?.length) {
+      setTranslationLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setTranslationLoading(true);
+    setTranslationError(null);
+    api
+      .translateLyrics(
+        currentTrack,
+        targetLyricsLang,
+        lyrics.lines.map((l) => l.text),
+      )
+      .then((res) => {
+        if (!cancelled) {
+          setLyricTranslation(res);
+          setTranslationLoading(false);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          const msg = String(err ?? "");
+          if (msg.includes("OFFLINE")) {
+            setTranslationError(t("lyrics.translateOffline"));
+          } else if (msg.includes("QUOTA")) {
+            setTranslationError(t("lyrics.translateQuota"));
+          } else {
+            setTranslationError(t("lyrics.translateError"));
+          }
+          setTranslationLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [view.page, translateLyricsEnabled, activeTrackKey, targetLyricsLang, lyrics?.lines?.length, translationRetryTick]);
+
+  const toggleTranslateLyrics = () => {
+    setTranslateLyricsEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("spotmel.lyricsTranslate", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      if (!next) {
+        setTranslationError(null);
+      }
+      return next;
+    });
+  };
 
   const lyricsPosMs = player?.positionMs ?? 0;
   const hasTimedLyrics = Boolean(
@@ -630,6 +700,39 @@ export function MainView() {
           )}
         </form>
 
+        {settings && (
+          <div className="chip-scroll-row" style={{ marginTop: 8 }}>
+            {settings.spotifyLoggedIn && (
+              <button
+                type="button"
+                className="chip"
+                aria-pressed={settings.metadataProvider === "spotify"}
+                style={
+                  settings.metadataProvider === "spotify"
+                    ? { background: "var(--accent)", color: "#0b0d12", fontWeight: 700 }
+                    : undefined
+                }
+                onClick={() => void switchProvider("spotify")}
+              >
+                Spotify
+              </button>
+            )}
+            <button
+              type="button"
+              className="chip"
+              aria-pressed={settings.metadataProvider === "ytmusic"}
+              style={
+                settings.metadataProvider === "ytmusic"
+                  ? { background: "var(--accent)", color: "#0b0d12", fontWeight: 700 }
+                  : undefined
+              }
+              onClick={() => void switchProvider("ytmusic")}
+            >
+              YouTube Music
+            </button>
+          </div>
+        )}
+
         {!showResults ? (
           <>
             {recentSearches.length > 0 && (
@@ -848,9 +951,9 @@ export function MainView() {
      =========================================================== */
   if (view.page === "library") {
     const completedCount = downloads.filter((d) => d.status === "completed").length;
-    const searchLower = librarySearch.trim().toLowerCase();
+    const searchLower = stripAccentsLower(librarySearch);
     const localFolderGroups = groupLocalTracksByFolder(localTracks, t("local.otherFolder")).filter(
-      (g) => !searchLower || g.name.toLowerCase().includes(searchLower),
+      (g) => !searchLower || stripAccentsLower(g.name).includes(searchLower),
     );
     const filteredPlaylists = playlists.filter((pl) => {
       if (
@@ -860,7 +963,7 @@ export function MainView() {
         return false;
       }
       if (searchLower) {
-        return pl.name.toLowerCase().includes(searchLower);
+        return stripAccentsLower(pl.name).includes(searchLower);
       }
       return true;
     });
@@ -1096,12 +1199,12 @@ export function MainView() {
       offlineTracks.push(lt);
     }
 
-    const q = filterText.trim().toLowerCase();
+    const q = stripAccentsLower(filterText);
     const filtered = q
       ? offlineTracks.filter((tr) =>
-          `${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""}`
-            .toLowerCase()
-            .includes(q),
+          stripAccentsLower(
+            `${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""}`,
+          ).includes(q),
         )
       : offlineTracks;
 
@@ -1204,11 +1307,12 @@ export function MainView() {
     const completedDownloads = downloads.filter((d) => d.status === "completed");
     const downloadedKeys = new Set(completedDownloads.map((d) => d.trackKey));
 
-    const filtered = likedTracks.filter((tr) =>
-      `${tr.title} ${tr.artists.map((a) => a.name).join(" ")}`
-        .toLowerCase()
-        .includes(filterText.toLowerCase()),
-    );
+    const qLiked = stripAccentsLower(filterText);
+    const filtered = qLiked
+      ? likedTracks.filter((tr) =>
+          stripAccentsLower(`${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""}`).includes(qLiked),
+        )
+      : likedTracks;
     const likedDownloadedCount = likedTracks.filter((tr) => downloadedKeys.has(trackKey(tr))).length;
     const likedActiveCount = downloads.filter(
       (d) => d.status === "downloading" || d.status === "waiting",
@@ -1354,9 +1458,12 @@ export function MainView() {
     });
     const plProgress = tracks.length > 0 ? plCompleted / tracks.length : 0;
     const plAllDone = isSynced && tracks.length > 0 && plCompleted >= tracks.length && !plActive;
-    const filtered = tracks.filter((t) =>
-      `${t.title} ${t.artists.map((a) => a.name).join(" ")}`.toLowerCase().includes(filterText.toLowerCase()),
-    );
+    const qPl = stripAccentsLower(filterText);
+    const filtered = qPl
+      ? tracks.filter((t) =>
+          stripAccentsLower(`${t.title} ${t.artists.map((a) => a.name).join(" ")}`).includes(qPl),
+        )
+      : tracks;
 
     return (
       <div className="view-stack">
@@ -1682,12 +1789,12 @@ export function MainView() {
       ? `localFolder:${activeGroup?.name ?? activeFolder}`
       : "localFiles";
 
-    const q = filterText.trim().toLowerCase();
+    const q = stripAccentsLower(filterText);
     const filtered = q
       ? baseTracks.filter((tr) =>
-          `${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""} ${tr.localFolder ?? ""} ${tr.localPath ?? ""}`
-            .toLowerCase()
-            .includes(q),
+          stripAccentsLower(
+            `${tr.title} ${tr.artists.map((a) => a.name).join(" ")} ${tr.album?.name ?? ""} ${tr.localFolder ?? ""} ${tr.localPath ?? ""}`,
+          ).includes(q),
         )
       : baseTracks;
 
@@ -1856,11 +1963,45 @@ export function MainView() {
       </div>
       <div className="lyrics-cinema-header">
         <Mic2 size={20} />
-        <div>
+        <div className="lyrics-cinema-meta">
           <h2>{currentTrack?.title ?? t("lyrics.noTrack")}</h2>
           <p>{currentTrack?.artists.map((a) => a.name).join(", ") ?? t("lyrics.noTrackSub")}</p>
         </div>
+        {currentTrack && lyrics?.lines?.length ? (
+          <button
+            type="button"
+            className="lyrics-translate-btn"
+            data-active={translateLyricsEnabled}
+            onClick={toggleTranslateLyrics}
+            disabled={translationLoading}
+            aria-pressed={translateLyricsEnabled}
+          >
+            {translationLoading ? <div className="spinner-xs" /> : <Languages size={15} />}
+            <span>
+              {translationLoading
+                ? t("lyrics.translating")
+                : translateLyricsEnabled
+                  ? t("lyrics.hideTranslation")
+                  : t("lyrics.translate")}
+            </span>
+          </button>
+        ) : null}
       </div>
+      {translateLyricsEnabled && !translationLoading && lyricTranslation?.sameLanguage ? (
+        <div className="lyrics-translate-notice">{t("lyrics.sameLang")}</div>
+      ) : null}
+      {translateLyricsEnabled && !translationLoading && translationError ? (
+        <div className="lyrics-translate-notice is-error">
+          <span>{translationError}</span>
+          <button
+            type="button"
+            className="lyrics-translate-retry"
+            onClick={() => setTranslationRetryTick((n) => n + 1)}
+          >
+            <RefreshCw size={13} /> {t("lyrics.retry")}
+          </button>
+        </div>
+      ) : null}
       {!currentTrack ? (
         <p className="muted-text">{t("lyrics.noTrackHint")}</p>
       ) : lyricsLoading ? (
@@ -1871,6 +2012,10 @@ export function MainView() {
         <div className="lyrics-lines">
           {lyrics.lines.map((line, idx) => {
             const isActive = idx === activeIdx;
+            const trLine =
+              translateLyricsEnabled && !lyricTranslation?.sameLanguage
+                ? lyricTranslation?.lines?.[idx] ?? null
+                : null;
             return (
               <button
                 key={idx}
@@ -1885,13 +2030,24 @@ export function MainView() {
                   }
                 }}
               >
-                {line.text || "♪"}
+                <span className="lyric-original">{line.text || "♪"}</span>
+                {trLine ? <span className="lyric-translation">{trLine}</span> : null}
               </button>
             );
           })}
         </div>
       ) : (
-        <pre className="lyrics-plain">{lyrics?.plain ?? t("lyrics.notFound")}</pre>
+        <div className="empty-state">
+          <pre className="lyrics-plain">{lyrics?.plain ?? t("lyrics.notFound")}</pre>
+          <button
+            type="button"
+            className="secondary-btn"
+            style={{ marginTop: 12 }}
+            onClick={() => setLyricsRetryTick((n) => n + 1)}
+          >
+            <RefreshCw size={15} /> {t("lyrics.retry")}
+          </button>
+        </div>
       )}
     </div>
   );

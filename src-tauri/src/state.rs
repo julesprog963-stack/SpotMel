@@ -55,12 +55,13 @@ struct InnerState {
     context_uri: Option<String>,
     active_source: Option<AudioMatchCandidate>,
     error: Option<String>,
-    prefetched: Option<(String, String)>,
+    prefetched: Option<(String, String, u64)>,
     prefetching_key: Option<String>,
     last_removed_rec: Option<(usize, QueueItem)>,
     sleep_until_ms: Option<u64>,
     sleep_after_track: bool,
     playback_gen: u64,
+    retry_count_in_gen: u8,
     play_recorded_gen: u64,
     listened_ms_in_gen: u64,
     last_tick_pos_ms: u64,
@@ -118,6 +119,7 @@ impl PlayerCoordinator {
             sleep_until_ms: None,
             sleep_after_track: false,
             playback_gen: 0,
+            retry_count_in_gen: 0,
             play_recorded_gen: 0,
             listened_ms_in_gen: 0,
             last_tick_pos_ms: 0,
@@ -135,7 +137,8 @@ impl PlayerCoordinator {
                 initial.context_uri = p.context_uri;
                 initial.shuffle_mode = p.shuffle_mode;
                 initial.repeat_mode = p.repeat_mode;
-                initial.shuffle_seed = p.shuffle_seed.max(1);
+                // Always rotate shuffle seed across restarts so enabling/restarting shuffle never replays the same sequence
+                initial.shuffle_seed = fresh_shuffle_seed();
                 initial.volume = p.volume.min(100);
                 if let Some(ref ct) = initial.current_track {
                     initial.duration_ms = ct.duration_ms;
@@ -256,6 +259,29 @@ impl PlayerCoordinator {
         let snap = self.snapshot().await;
         let _ = self.app.emit("player-state", &snap);
 
+        #[cfg(target_os = "android")]
+        {
+            if let Some(ref tr) = snap.current_track {
+                let is_liked = self.db.is_local_liked(&tr.key())
+                    || self
+                        .db
+                        .get_setting("spotify_liked_cache")
+                        .and_then(|raw| serde_json::from_str::<Vec<Track>>(&raw).ok())
+                        .map(|list| list.iter().any(|t| t.key() == tr.key()))
+                        .unwrap_or(false);
+                let playing = matches!(snap.status, PlaybackStatus::Playing | PlaybackStatus::Loading);
+                crate::audio::update_widget(
+                    &tr.title,
+                    &tr.artists_display(),
+                    tr.cover_url.as_deref().unwrap_or(""),
+                    playing,
+                    is_liked,
+                );
+            } else {
+                crate::audio::update_widget("SpotMel", "", "", false, false);
+            }
+        }
+
         #[cfg(target_os = "linux")]
         if let Some(ref mpris) = *self.mpris.lock().await {
             mpris.sync(&snap).await;
@@ -320,7 +346,9 @@ impl PlayerCoordinator {
             }
             if let Some(mode) = force_shuffle {
                 st.shuffle_mode = mode;
-                st.shuffle_seed = unix_now_ms().max(1);
+                st.shuffle_seed = fresh_shuffle_seed();
+            } else if st.shuffle_mode != ShuffleMode::Off {
+                st.shuffle_seed = fresh_shuffle_seed();
             }
             st.original_context = tracks;
             st.context_label = context_label;
@@ -709,7 +737,7 @@ impl PlayerCoordinator {
             };
             st.shuffle_mode = next_mode;
             if next_mode != ShuffleMode::Off {
-                st.shuffle_seed = unix_now_ms().max(1);
+                st.shuffle_seed = fresh_shuffle_seed();
             }
             let current_key = st.current_track.as_ref().map(|t| t.key());
             let seed = st.shuffle_seed;
@@ -747,7 +775,7 @@ impl PlayerCoordinator {
             let mut st = self.inner.lock().await;
             st.shuffle_mode = mode;
             if mode != ShuffleMode::Off {
-                st.shuffle_seed = unix_now_ms().max(1);
+                st.shuffle_seed = fresh_shuffle_seed();
             }
             let current_key = st.current_track.as_ref().map(|t| t.key());
             let seed = st.shuffle_seed;
@@ -1108,12 +1136,58 @@ impl PlayerCoordinator {
             AudioEvent::RemotePrevious => {
                 let _ = self.previous().await;
             }
+            #[cfg(target_os = "android")]
+            AudioEvent::RemoteToggleLike => {
+                // Drop the player guard before emit_state acquires it again.
+                let current = self.inner.lock().await.current_track.clone();
+                if let Some(track) = current {
+                    let _ = self.db.toggle_local_like(&track);
+                    let _ = self.app.emit("likes-updated", ());
+                    self.emit_state().await;
+                }
+            }
             AudioEvent::Error(err) => {
-                let mut st = self.inner.lock().await;
-                st.status = PlaybackStatus::Error;
-                st.error = Some(err);
-                drop(st);
+                let err_low = err.to_lowercase();
+                let is_recoverable_source = err_low.contains("403")
+                    || err_low.contains("source error")
+                    || err_low.contains("timeout")
+                    || err_low.contains("io")
+                    || err_low.contains("reset")
+                    || err_low.contains("unexpected end");
+
+                let retry_plan = {
+                    let mut st = self.inner.lock().await;
+                    let can_retry = is_recoverable_source
+                        && !self.db.load_app_settings().offline_mode
+                        && st.retry_count_in_gen < 2
+                        && st
+                            .current_track
+                            .as_ref()
+                            .map(|t| t.provider != MetadataProviderId::Local)
+                            .unwrap_or(false);
+                    if can_retry {
+                        st.retry_count_in_gen += 1;
+                        st.status = PlaybackStatus::Loading;
+                        st.error = None;
+                        st.prefetched = None;
+                        st.current_track
+                            .clone()
+                            .map(|t| (t, st.playback_gen, st.position_ms, st.retry_count_in_gen))
+                    } else {
+                        st.status = PlaybackStatus::Error;
+                        st.error = Some(err);
+                        None
+                    }
+                };
+
                 self.emit_state().await;
+                if let Some((track, my_gen, pos_ms, attempt)) = retry_plan {
+                    let coord = self.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+                        coord.retry_stream_playback(track, my_gen, pos_ms, attempt).await;
+                    });
+                }
             }
         }
     }
@@ -1153,7 +1227,7 @@ impl PlayerCoordinator {
                 }
                 let base = st.original_context.clone();
                 let mode = st.shuffle_mode;
-                let seed = unix_now_ms().max(1);
+                let seed = fresh_shuffle_seed();
                 st.shuffle_seed = seed;
                 st.context_queue = self.build_context_queue(base, mode, seed);
                 if let Some(first) = (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0)) {
@@ -1238,7 +1312,7 @@ impl PlayerCoordinator {
         let mut st = self.inner.lock().await;
         st.prefetching_key = None;
         if let Ok(url) = url_res {
-            st.prefetched = Some((key, url));
+            st.prefetched = Some((key, url, unix_now_ms()));
         }
     }
 
@@ -1251,6 +1325,7 @@ impl PlayerCoordinator {
             let mut st = self.inner.lock().await;
             let had_audio = st.audio_loaded;
             st.playback_gen = st.playback_gen.wrapping_add(1);
+            st.retry_count_in_gen = 0;
             st.listened_ms_in_gen = 0;
             st.last_tick_pos_ms = start_pos_ms;
             if start_pos_ms > 15_000 {
@@ -1290,7 +1365,7 @@ impl PlayerCoordinator {
                 return;
             }
             match st.prefetched.take() {
-                Some((k, u)) if k == key => Some(u),
+                Some((k, u, ts)) if k == key && unix_now_ms().saturating_sub(ts) <= 90_000 => Some(u),
                 _ => None,
             }
         };
@@ -1325,17 +1400,30 @@ impl PlayerCoordinator {
                     return;
                 }
                 if settings.crossfade_secs > 0 {
-                    let cur_vol = self.inner.lock().await.volume;
                     let audio = self.audio.clone();
-                    let fade_ms = (settings.crossfade_secs as u64).min(6) * 250;
+                    let fade_ms = (settings.crossfade_secs as u64).min(12) * 1000;
+                    let inner_ref = self.inner.clone();
                     tauri::async_runtime::spawn(async move {
-                        let steps = 5;
+                        let steps: u64 = 16;
                         for i in 1..=steps {
                             tokio::time::sleep(std::time::Duration::from_millis(fade_ms / steps))
                                 .await;
-                            let v = ((cur_vol as f32) * (0.35 + 0.65 * (i as f32 / steps as f32)))
+                            let st = inner_ref.lock().await;
+                            if st.playback_gen != my_gen || st.status != PlaybackStatus::Playing {
+                                break;
+                            }
+                            let target_vol = st.volume;
+                            drop(st);
+                            let v = ((target_vol as f32)
+                                * (0.20 + 0.80 * (i as f32 / steps as f32)))
                                 .round() as u8;
                             let _ = audio.set_volume(v.min(100)).await;
+                        }
+                        let st = inner_ref.lock().await;
+                        if st.playback_gen == my_gen {
+                            let target_vol = st.volume;
+                            drop(st);
+                            let _ = audio.set_volume(target_vol.min(100)).await;
                         }
                     });
                 }
@@ -1345,7 +1433,12 @@ impl PlayerCoordinator {
                         return;
                     }
                     st.active_source = match_cand;
-                    st.status = PlaybackStatus::Playing;
+                    // Keep Loading on Android until ExoPlayer emits PositionMs(>0) or Paused(false)
+                    // so a late paused(1) from the previous track's stop() can never stick status in Paused.
+                    #[cfg(not(target_os = "android"))]
+                    {
+                        st.status = PlaybackStatus::Playing;
+                    }
                 }
                 self.emit_state().await;
             }
@@ -1361,6 +1454,95 @@ impl PlayerCoordinator {
                 self.emit_state().await;
             }
         }
+    }
+
+    async fn retry_stream_playback(
+        &self,
+        track: Track,
+        my_gen: u64,
+        start_pos_ms: u64,
+        attempt: u8,
+    ) {
+        if self.inner.lock().await.playback_gen != my_gen {
+            return;
+        }
+        let resolved = if attempt == 1 {
+            // Re-extract a fresh m4a stream URL (never reusing expired/prefetched URLs)
+            match self.resolver.resolve_match(&track).await {
+                Ok(cand) => match self
+                    .resolver
+                    .extract_stream_url(&cand.video_id, "m4a_fallback")
+                    .await
+                {
+                    Ok((url, _)) => Ok((url, Some(cand))),
+                    Err(e) => Err(e),
+                },
+                Err(e) => Err(e),
+            }
+        } else {
+            // Second retry: try a different YouTube candidate altogether
+            self.resolve_alternative_playable_target(&track).await
+        };
+
+        if self.inner.lock().await.playback_gen != my_gen {
+            return;
+        }
+        match resolved {
+            Ok((target, match_cand)) => {
+                if let Err(err) = self.audio.load_track_at(&target, &track, start_pos_ms).await {
+                    let mut st = self.inner.lock().await;
+                    if st.playback_gen == my_gen {
+                        st.status = PlaybackStatus::Error;
+                        st.error = Some(err);
+                    }
+                } else {
+                    let mut st = self.inner.lock().await;
+                    if st.playback_gen == my_gen {
+                        st.active_source = match_cand;
+                        st.status = PlaybackStatus::Loading;
+                    }
+                }
+                self.emit_state().await;
+            }
+            Err(err) => {
+                let mut st = self.inner.lock().await;
+                if st.playback_gen == my_gen {
+                    st.status = PlaybackStatus::Error;
+                    st.error = Some(err);
+                }
+                drop(st);
+                self.emit_state().await;
+            }
+        }
+    }
+
+    async fn resolve_alternative_playable_target(
+        &self,
+        track: &Track,
+    ) -> Result<(String, Option<AudioMatchCandidate>), String> {
+        let prev_vid = self
+            .inner
+            .lock()
+            .await
+            .active_source
+            .as_ref()
+            .map(|c| c.video_id.clone());
+        let alts = self.resolver.search_candidates(track).await?;
+        let mut last_err = "No se encontró fuente alternativa.".to_string();
+        for alt in alts.into_iter().take(6) {
+            if prev_vid.as_deref() == Some(alt.video_id.as_str()) {
+                continue;
+            }
+            match self
+                .resolver
+                .extract_stream_url(&alt.video_id, "m4a_fallback")
+                .await
+            {
+                Ok((url, _)) => return Ok((url, Some(alt))),
+                Err(e) => last_err = e,
+            }
+        }
+        Err(last_err)
     }
 
     async fn resolve_playable_target(
@@ -1588,6 +1770,9 @@ pub fn auto_download_if_needed(
     track: Track,
 ) {
     let settings = db.load_app_settings();
+    if settings.download_only_wifi && !crate::audio::is_unmetered_network() {
+        return;
+    }
     let should = (collection_key == Some("liked") && settings.auto_download_liked)
         || collection_key
             .map(|k| db.is_collection_synced(k))
@@ -1618,6 +1803,17 @@ fn push_history(history: &mut Vec<QueueItem>, track: Track) {
         let excess = history.len() - 80;
         history.drain(0..excess);
     }
+}
+
+fn fresh_shuffle_seed() -> u64 {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    static SEED_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let n = SEED_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut h = RandomState::new().build_hasher();
+    h.write_u64(unix_now_ms());
+    h.write_u64(n);
+    h.finish().max(1)
 }
 
 fn seeded_shuffle<T>(items: &mut [T], mut seed: u64) {
@@ -1659,7 +1855,25 @@ pub fn compute_context_queue_tracks(
     seeded_shuffle(&mut tracks, seed);
     if mode == ShuffleMode::FewerRepeats {
         if let Some(rec) = recency {
-            tracks.sort_by_key(|t| rec.get(&t.key()).copied().unwrap_or(0));
+            // Partition into 3 shuffled buckets so order stays fresh on every run
+            // while still strongly prioritizing unplayed and older tracks.
+            let now_s = crate::db::unix_now();
+            let day_ago = now_s - 86_400;
+            let mut never_played = Vec::new();
+            let mut older = Vec::new();
+            let mut recent = Vec::new();
+            for t in tracks {
+                match rec.get(&t.key()).copied().unwrap_or(0) {
+                    0 => never_played.push(t),
+                    ts if ts < day_ago => older.push(t),
+                    _ => recent.push(t),
+                }
+            }
+            let mut out = Vec::with_capacity(never_played.len() + older.len() + recent.len());
+            out.extend(never_played);
+            out.extend(older);
+            out.extend(recent);
+            tracks = out;
         }
     }
     tracks
@@ -1715,5 +1929,25 @@ mod tests {
         );
         let ids: Vec<&str> = restored.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["3", "4", "5"]);
+    }
+
+    #[test]
+    fn fresh_shuffle_seed_rotates_and_fewer_repeats_shuffles_within_buckets() {
+        let s1 = fresh_shuffle_seed();
+        let s2 = fresh_shuffle_seed();
+        assert_ne!(s1, s2);
+
+        let ctx: Vec<Track> = (0..12).map(|i| mk_track(&i.to_string())).collect();
+        let mut rec = HashMap::new();
+        let now = crate::db::unix_now();
+        // Mark 0..4 as recently played (<24h), 4..12 unplayed
+        for i in 0..4 {
+            rec.insert(format!("spotify:{i}"), now - (i as i64 + 1) * 60);
+        }
+        let q = compute_context_queue_tracks(&ctx, None, ShuffleMode::FewerRepeats, 12345, Some(&rec));
+        assert_eq!(q.len(), 12);
+        // All 8 unplayed tracks must appear before any recently played track
+        assert!(q[..8].iter().all(|t| t.id.parse::<u32>().unwrap() >= 4));
+        assert!(q[8..].iter().all(|t| t.id.parse::<u32>().unwrap() < 4));
     }
 }

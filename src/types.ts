@@ -139,6 +139,14 @@ export interface LyricsData {
   source: string;
 }
 
+export interface LyricsTranslation {
+  targetLang: string;
+  detectedLang: string | null;
+  sameLanguage: boolean;
+  lines: (string | null)[];
+  source: string;
+}
+
 export interface DownloadEntry {
   trackKey: string;
   provider: MetadataProviderId;
@@ -195,6 +203,7 @@ export interface AppSettings {
   localMusicDirs: string[];
   offlineMode: boolean;
   autoDownloadLiked: boolean;
+  downloadOnlyWifi: boolean;
   shufflePreference: ShuffleMode;
   autoplay: boolean;
   gapless: boolean;

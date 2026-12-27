@@ -11,6 +11,8 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -33,7 +35,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -47,6 +53,9 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.stream.AudioStream
 import java.io.File
 import java.util.concurrent.TimeUnit
+
+private const val STREAM_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 
 private class SpotMelNewPipeDownloader : Downloader() {
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -65,10 +74,7 @@ private class SpotMelNewPipeDownloader : Downloader() {
         if (!request.headers().containsKey("User-Agent") &&
             !request.headers().containsKey("user-agent")
         ) {
-            builder.header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            )
+            builder.header("User-Agent", STREAM_USER_AGENT)
         }
 
         client.newCall(builder.build()).execute().use { resp ->
@@ -102,12 +108,15 @@ object SpotMelAudioBridge {
     private var lastNormalize = false
     private var savedVolume = 0.85f
     private var isMuted = false
+    @Volatile
+    private var suppressPausedDuringLoad = false
 
     private val positionTicker = object : Runnable {
         override fun run() {
             val player = exoPlayer ?: return
             if (player.isPlaying) {
                 safeEmitEvent("position", player.currentPosition.coerceAtLeast(0L), "")
+                appContext?.let { SpotMelWidgetProvider.position(it, player.currentPosition, player.duration) }
                 mainHandler.postDelayed(this, 250L)
             } else if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
                 mainHandler.postDelayed(this, 450L)
@@ -383,7 +392,16 @@ object SpotMelAudioBridge {
     private fun ensurePlayerOnMain(context: Context): ExoPlayer {
         exoPlayer?.let { return it }
 
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(STREAM_USER_AGENT)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+        val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpFactory)
+
         val player = ExoPlayer.Builder(context.applicationContext)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -403,6 +421,7 @@ object SpotMelAudioBridge {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    suppressPausedDuringLoad = false
                     safeEmitEvent("paused", 0L, "")
                     safeEmitEvent("position", player.currentPosition.coerceAtLeast(0L), "")
                     mainHandler.removeCallbacks(positionTicker)
@@ -412,7 +431,12 @@ object SpotMelAudioBridge {
                         mainHandler.removeCallbacks(positionTicker)
                     }
                     val st = player.playbackState
-                    if (st != Player.STATE_BUFFERING && st != Player.STATE_IDLE) {
+                    // Don't emit a spurious "paused" event while transitioning between tracks
+                    if (!suppressPausedDuringLoad &&
+                        st != Player.STATE_BUFFERING &&
+                        st != Player.STATE_IDLE &&
+                        st != Player.STATE_ENDED
+                    ) {
                         safeEmitEvent("paused", 1L, "")
                     }
                 }
@@ -421,6 +445,7 @@ object SpotMelAudioBridge {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 when (playbackState) {
                     Player.STATE_READY -> {
+                        suppressPausedDuringLoad = false
                         val dur = player.duration
                         if (dur > 0 && dur != C.TIME_UNSET) {
                             safeEmitEvent("duration", dur, "")
@@ -435,6 +460,7 @@ object SpotMelAudioBridge {
                         }
                     }
                     Player.STATE_ENDED -> {
+                        suppressPausedDuringLoad = true
                         mainHandler.removeCallbacks(positionTicker)
                         safeEmitEvent("ended", 0L, "")
                     }
@@ -454,8 +480,15 @@ object SpotMelAudioBridge {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                suppressPausedDuringLoad = false
                 mainHandler.removeCallbacks(positionTicker)
-                safeEmitEvent("error", 0L, error.message ?: "ExoPlayer error")
+                val cause = error.cause
+                val detail = if (cause is HttpDataSource.InvalidResponseCodeException) {
+                    "${error.message ?: "Source error"} (HTTP ${cause.responseCode})"
+                } else {
+                    error.message ?: "ExoPlayer error"
+                }
+                safeEmitEvent("error", 0L, detail)
             }
         })
 
@@ -537,12 +570,17 @@ object SpotMelAudioBridge {
             val candidates: List<AudioStream> = extractor.audioStreams
                 .filter { it.isUrl && !it.content.isNullOrBlank() }
 
+            val m4aCandidates = candidates.filter {
+                (it.format?.suffix ?: "").equals("m4a", ignoreCase = true)
+            }
             val picked: AudioStream? = when (quality) {
-                "low", "medium" -> candidates.minByOrNull { streamBitrate(it) }
-                "normal", "high" -> candidates
+                "m4a_fallback" -> m4aCandidates.minByOrNull { streamBitrate(it) }
+                    ?: candidates.minByOrNull { streamBitrate(it) }
+                "low", "medium" -> (m4aCandidates.ifEmpty { candidates }).minByOrNull { streamBitrate(it) }
+                "normal", "high" -> (m4aCandidates.ifEmpty { candidates })
                     .sortedBy { kotlin.math.abs(streamBitrate(it) - 128_000) }
                     .firstOrNull()
-                else -> candidates.maxByOrNull { streamScoreBest(it) }
+                else -> (m4aCandidates.ifEmpty { candidates }).maxByOrNull { streamScoreBest(it) }
             }
 
             if (picked != null) {
@@ -581,7 +619,14 @@ object SpotMelAudioBridge {
             controllerFuture = MediaController.Builder(ctx, token).buildAsync()
         }
         runCatching {
-            ctx.startService(Intent(ctx, SpotMelPlaybackService::class.java))
+            val svcIntent = Intent(ctx, SpotMelPlaybackService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(ctx, svcIntent)
+            } else {
+                ctx.startService(svcIntent)
+            }
+        }.onFailure {
+            runCatching { ctx.startService(Intent(ctx, SpotMelPlaybackService::class.java)) }
         }
     }
 
@@ -608,6 +653,7 @@ object SpotMelAudioBridge {
         val ctx = appContext ?: return
         mainHandler.post {
             mainHandler.removeCallbacks(positionTicker)
+            suppressPausedDuringLoad = true
             val player = ensurePlayerOnMain(ctx)
             ensureMediaServiceBound(ctx)
             val uri = if (url.startsWith("/")) {
@@ -649,13 +695,19 @@ object SpotMelAudioBridge {
     fun setPaused(paused: Boolean) {
         mainHandler.post {
             val player = exoPlayer ?: return@post
-            if (paused) player.pause() else player.play()
+            if (paused) {
+                suppressPausedDuringLoad = false
+                player.pause()
+            } else {
+                player.play()
+            }
         }
     }
 
     @JvmStatic
     fun stop() {
         mainHandler.post {
+            suppressPausedDuringLoad = true
             mainHandler.removeCallbacks(positionTicker)
             exoPlayer?.stop()
         }
@@ -1217,6 +1269,68 @@ object SpotMelAudioBridge {
         }
         mainHandler.post {
             act.launchGoogleDriveAuth(silentOnly)
+        }
+    }
+
+    @JvmStatic
+    fun isUnmeteredNetwork(): Boolean {
+        val ctx = appContext ?: return true
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                || caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        }.getOrDefault(true)
+    }
+
+    @JvmStatic
+    fun safeEmitMediaAction(action: String) {
+        runCatching {
+            nativeOnMediaAction(action)
+        }.onFailure {
+            Log.w(TAG, "nativeOnMediaAction failed: $action", it)
+        }
+    }
+
+    @JvmStatic
+    fun togglePlayPause(ctx: Context) {
+        mainHandler.post {
+            val player = ensurePlayerOnMain(ctx.applicationContext)
+            if (player.isPlaying) player.pause() else player.play()
+        }
+    }
+
+    @JvmStatic
+    fun setWidgetSkin(skin: String) {
+        val ctx = appContext ?: return
+        SpotMelWidgetProvider.setSkin(ctx, skin)
+    }
+
+    @JvmStatic
+    fun translateLyricsOnDevice(linesJson: String, targetLang: String): String {
+        return SpotMelLyricsTranslator.translateBatch(linesJson, targetLang)
+    }
+
+    @JvmStatic
+    fun updateWidget(
+        title: String,
+        artist: String,
+        coverUrl: String,
+        isPlaying: Boolean,
+        isLiked: Boolean
+    ) {
+        val ctx = appContext ?: return
+        runCatching {
+            mainHandler.post {
+                val player = exoPlayer
+                SpotMelWidgetProvider.updateAll(ctx, title, artist, coverUrl, isPlaying, isLiked,
+                    player?.currentPosition ?: 0L, player?.duration ?: 0L)
+            }
+        }.onFailure {
+            Log.w(TAG, "updateWidget failed", it)
         }
     }
 }

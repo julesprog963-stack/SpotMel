@@ -1,0 +1,101 @@
+@font-face {
+  font-family: "LCD-pixel600";
+  src: url("/lcd/pixel600.ttf") format("truetype");
+  font-display: swap;
+}
+.hw-oled-live[data-skin="atomic"],
+.mobile-mini-player[data-shell="atomic"],
+.hw-oled-live[data-skin="cyber"],
+.mobile-mini-player[data-shell="cyber"] {
+  --lcd-face: "LCD-pixel600", "Adwaita Mono", monospace;
+  --lcd-scale: 1.1;
+}
+
+@font-face {
+  font-family: "LCD-vt323";
+  src: url("/lcd/vt323.ttf") format("truetype");
+  font-display: swap;
+}
+.hw-oled-live[data-skin="gameboy"],
+.mobile-mini-player[data-shell="gameboy"],
+.hw-oled-live[data-skin="cassette"],
+.mobile-mini-player[data-shell="cassette"],
+.hw-oled-live[data-skin="walkman"],
+.mobile-mini-player[data-shell="walkman"] {
+  --lcd-face: "LCD-vt323", "Adwaita Mono", monospace;
+  --lcd-scale: 1.22;
+}
+
+@font-face {
+  font-family: "LCD-silkscreen";
+  src: url("/lcd/silkscreen.ttf") format("truetype");
+  font-display: swap;
+}
+.hw-oled-live[data-skin="titanium"],
+.mobile-mini-player[data-shell="titanium"] {
+  --lcd-face: "LCD-silkscreen", "Adwaita Mono", monospace;
+  --lcd-scale: 0.91;
+}
+
+@font-face {
+  font-family: "LCD-dotgothic16";
+  src: url("/lcd/dotgothic16.ttf") format("truetype");
+  font-display: swap;
+}
+.hw-oled-live[data-skin="classic"],
+.mobile-mini-player[data-shell="classic"],
+.hw-oled-live[data-skin="minimal"],
+.mobile-mini-player[data-shell="minimal"] {
+  --lcd-face: "LCD-dotgothic16", "Adwaita Mono", monospace;
+  --lcd-scale: 1;
+}
+
+/* Keep the lens effect inside the MP3 display. */
+.hw-oled-live[data-skin] {
+  --font-mono: var(--lcd-face);
+  --font-ui: var(--lcd-face);
+  background-image: radial-gradient(circle, rgb(0 0 0 / 9%) .45px, transparent .65px);
+  background-size: 3px 3px;
+}
+.hw-oled-live[data-skin],
+.hw-oled-live[data-skin] :is(h2, p, span, button, .tabular-num),
+.mobile-mini-player[data-shell] .mobile-mini-meta :is(strong, span) {
+  font-family: var(--lcd-face);
+  font-weight: 400;
+  font-synthesis: none;
+}
+.hw-oled-live[data-light="false"] .hw-oled-title {
+  text-shadow: 0 0 4px color-mix(in srgb, currentColor 18%, transparent);
+}
+.hw-oled-live .hw-oled-title {
+  font-size: calc(clamp(11px, 5.8cqw, 16px) * var(--lcd-scale));
+  display: block;
+  white-space: nowrap;
+}
+.hw-oled-live .hw-oled-artist {
+  font-size: calc(clamp(10px, 4.4cqw, 13px) * var(--lcd-scale));
+}
+.hw-oled-live .hw-oled-album {
+  font-size: calc(clamp(9px, 3.8cqw, 11.5px) * var(--lcd-scale));
+}
+.hw-oled-title .mini-title { display: flex; overflow: hidden; font: inherit; }
+.hw-oled-title .mini-title b { flex: none; font: inherit; }
+.hw-oled-title .mini-title b[aria-hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .hw-oled-title .mini-title[data-scroll] b {
+    display: block;
+    margin-right: 26px;
+    animation: mini-title-loop var(--cycle) linear 1s infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hw-oled-title .mini-title b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}
+.mobile-mini-player[data-shell] .mobile-mini-meta strong {
+  font-size: calc(3.45cqw * var(--lcd-scale));
+  line-height: 3.95cqw;
+}
+.mobile-mini-player[data-shell] .mobile-mini-meta span {
+  font-size: calc(2.85cqw * var(--lcd-scale));
+  line-height: 3.3cqw;
+}

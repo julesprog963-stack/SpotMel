@@ -202,4 +202,39 @@ describe("useSpotMelStore update and welcome state", () => {
     const likedSigs = new Set([trackSignature(spTrack)]);
     expect(isTrackLiked(ytTrack, likedKeys, likedSigs)).toBe(true);
   });
+
+  it("does not falsely mark live or unplugged versions as liked when only studio track is liked", async () => {
+    const { isTrackLiked, trackKey, trackSignature, stripAccentsLower } = await import("../api");
+    const studioTrack = {
+      id: "sp_via",
+      provider: "spotify" as const,
+      title: "Vía Láctea",
+      artists: [{ id: "", name: "Zoé" }],
+      album: null,
+      durationMs: 245000,
+      coverUrl: null,
+      isrc: null,
+      explicit: false,
+      externalUri: null,
+      localPath: null,
+      ytVideoId: null,
+    };
+    const unplugged = { ...studioTrack, id: "sp_unp", title: "Vía Láctea (MTV Unplugged)" };
+    const live = { ...studioTrack, id: "sp_live", title: "Vía Láctea (Live 281111)" };
+    const officialAudio = {
+      ...studioTrack,
+      id: "yt_via",
+      provider: "ytmusic" as const,
+      title: "Vía Láctea (Official Audio)",
+      artists: [{ id: "", name: "Zoe" }],
+    };
+
+    const likedKeys = new Set([trackKey(studioTrack)]);
+    const likedSigs = new Set([trackSignature(studioTrack)]);
+    expect(isTrackLiked(officialAudio, likedKeys, likedSigs)).toBe(true);
+    expect(isTrackLiked(unplugged, likedKeys, likedSigs)).toBe(false);
+    expect(isTrackLiked(live, likedKeys, likedSigs)).toBe(false);
+    expect(stripAccentsLower("Vía Láctea")).toContain("via");
+    expect(stripAccentsLower("Rincón Yucateco")).toContain("rincon");
+  });
 });

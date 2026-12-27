@@ -4,10 +4,10 @@
 
 **Reproductor de música multiplataforma (Android + Linux)** construido con **Tauri v2, Rust, React/TypeScript, SQLite y Media3**, diseñado desde cero para combinar una interfaz limpia e inmersiva con **reproducción offline instantánea**, **sincronización opcional de biblioteca y respaldo en Google Drive** y una colección de **reproductores MP3 retro fotorrealistas** intercambiables en tiempo real.
 
-[![Versión](https://img.shields.io/badge/version-v1.0.18--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.18)
+[![Versión](https://img.shields.io/badge/version-v1.0.19--beta-4aa8ff?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/tag/v1.0.19)
 [![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
-[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk)
-[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb)
+[![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.19-android-arm64.apk)
+[![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.19-linux-amd64.deb)
 [![Web Oficial](https://img.shields.io/badge/Landing-spotmel.me-38bdf8?style=flat-square)](https://spotmel.me/)
 
 <table>
@@ -21,8 +21,8 @@
       <b>Atmósferas Pixel Art en vivo</b>
     </td>
     <td align="center" width="33%">
-      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel — Letras sincronizadas con seguimiento automático" width="230" /><br />
-      <b>Letras sincronizadas</b>
+      <img src="docs/screenshots/lyrics-demo.gif" alt="SpotMel — Letras sincronizadas con traducción en vivo estilo Spotify" width="230" /><br />
+      <b>Letras sincronizadas &amp; Traducción</b>
     </td>
   </tr>
   <tr>
@@ -45,15 +45,15 @@
 
 ## Descarga rápida (1 clic · Android & Linux)
 
-> **Beta funcional (`v1.0.18`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
+> **Beta funcional (`v1.0.19`)** — Binarios de usuario firmados y optimizados, sin código de depuración.
 
 ### Android (`arm64-v8a`)
-1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.18-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk) (~18 MB) · o explora [**Releases (`v1.0.18`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
+1. **Descarga directa (1 clic):** [**`SpotMel-v1.0.19-android-arm64.apk`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.19-android-arm64.apk) (~40 MB) · o explora [**Releases (`v1.0.19`)**](https://github.com/julesprog963-stack/SpotMel/releases/latest) (compatible directo con **Obtainium** pegando la URL de este repositorio).
 2. Instala el APK en tu dispositivo Android (habilita *"Instalar aplicaciones desconocidas"* si tu teléfono lo solicita). A partir de aquí SpotMel te avisará automáticamente al abrir cuando haya una nueva versión disponible.
 
 ### Linux escritorio (`amd64` / `x86_64`)
-- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.18-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb) (~11 MB) → `sudo apt install ./SpotMel-v1.0.18-linux-amd64.deb`
-- **Otras distros (Arch / Fedora / `.AppImage`):** actualmente solo se publica `.deb` en `v1.0.18`; para generar un `.AppImage` local compila desde fuente con `NO_STRIP=1 pnpm tauri build --bundles appimage` (ver [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores)).
+- **Debian / Ubuntu / Mint (`.deb`):** [**`SpotMel-v1.0.19-linux-amd64.deb`**](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.19-linux-amd64.deb) (~13 MB) → `sudo apt install ./SpotMel-v1.0.19-linux-amd64.deb`
+- **Otras distros (Arch / Fedora / `.AppImage`):** actualmente solo se publica `.deb` en `v1.0.19`; para generar un `.AppImage` local compila desde fuente con `NO_STRIP=1 pnpm tauri build --bundles appimage` (ver [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores)).
 - Si te falta `mpv` o `yt-dlp` en tu sistema, ejecuta `./scripts/setup-linux-deps.sh` (o instálalos desde tu gestor de paquetes). Para compilar desde fuente, consulta [Compilación para desarrolladores](#compilaci%C3%B3n-para-desarrolladores).
 
 ---
@@ -61,6 +61,23 @@
 ## Vista previa
 
 <table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/widget-dmg.webp" alt="Widget retro de SpotMel DMG en la pantalla de inicio de Android" width="260" /><br />
+      <b>Widget retro en Android</b><br />
+      <sub>4 estilos adaptados a tu carcasa</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/mini-players-grid.webp" alt="8 mini-reproductores retro sincronizados con la carcasa activa" width="260" /><br />
+      <b>8 Mini-reproductores retro</b><br />
+      <sub>Barra inferior física sincronizada</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/lyrics-translated.webp" alt="Traducciones de letras estilo Spotify en tiempo real" width="230" /><br />
+      <b>Traducciones estilo Spotify</b><br />
+      <sub>En vivo y con caché offline</sub>
+    </td>
+  </tr>
   <tr>
     <td align="center" width="33%">
       <img src="docs/screenshots/home.webp" alt="Inicio de SpotMel con Atmósfera Nocturna" width="230" /><br />
@@ -104,9 +121,11 @@
 ### Reproducción híbrida y modos visuales
 - **8 Reproductores MP3 Fotorrealistas + Vista Moderna:** alterna al instante desde el botón **Estilo** o en **Ajustes** entre una vista moderna de portada grande y 8 carcasas físicas interactivas con **botón físico `LIKE` de dos estados reales** (apagado en contorno y presionado con retroiluminación LED):
   - *SpotMel DMG* · *Cyber Glass* · *Walkman Obsidian* · *Studio Modern* · *Atomic // 98* · *Classic Silver* · *Tape Deck 84* · *Titanium Hi-Fi*
+- **8 Mini-reproductores retro & Widgets de Android:** la barra inferior adopta la carcasa activa con pantallas LCD y fuentes pixel; en Android incluye **widgets de pantalla de inicio** (4 diseños retro con título en marquesina y controles de reproducción y *Me gusta*).
 - **12 estilos de color nocturnos:** personaliza el acento de toda la app entre *Azul hielo*, *Rosa neón*, *Esmeralda*, *Ámbar cálido*, *Violeta*, *Plata mono*, *Carmesí*, *Cian eléctrico*, *Coral fuego*, *Lima ácida*, *Índigo* y *Oro rosa*.
-- **Rueda giratoria táctil de volumen:** gira el anillo central del MP3 para subir o bajar el volumen con indicador visual progresivo (`VOL XX%`).
-- **Barra de progreso fluida y Aleatorio en 3 modos:** adelanta o retrocede sin tirones y alterna entre **Normal** (continúa exactamente en la siguiente pista de tu lista), **Aleatorio** (mezcla estrictamente dentro de la lista actual) y **Aleatorio + Recomendaciones** (`Recs`).
+- **Rueda giratoria táctil de volumen y Crossfade (hasta 12 s):** gira el anillo central del MP3 para subir o bajar el volumen (`VOL XX%`) y configura un fundido suave de hasta **12 s** al cambiar de pista.
+- **Barra de progreso fluida y Aleatorio en 3 modos:** adelanta o retrocede sin tirones y alterna entre **Normal**, **Aleatorio** (rotación fresca priorizando pistas menos escuchadas / `FewerRepeats`) y **Aleatorio + Recomendaciones** (`Recs`).
+- **Reproducción en segundo plano más resiliente (Android):** User-Agent HTTP unificado, `WAKE_MODE_NETWORK`, preferencia por flujos `m4a` y reintento automático ante errores `403` o de fuente.
 - **Reanudación exacta y gestos nativos:** recuerda el segundo exacto donde dejaste la canción incluso al cerrar la app, desliza horizontalmente a 120 FPS para añadir canciones a la cola y arrastra para abrir/minimizar el reproductor con fondo difuminado de tu app.
 
 ### Conexión de biblioteca, respaldo en Google Drive y modo offline
@@ -114,13 +133,14 @@
 - **Respaldo privado en Google Drive (OAuth `drive.appdata`):** sincroniza automáticamente tu perfil local, playlists locales, *Me gusta*, historial, estadísticas y preferencias en tu carpeta oculta privada de Google Drive sin servidores intermedios.
 - **Reproducción offline instantánea:** cualquier canción ya descargada o archivo local se reproduce al instante desde tu dispositivo sin esperar la red.
 - **Modo Offline automático:** detecta pérdida de conexión y filtra instantáneamente a tus descargas y archivos locales disponibles.
-- **Descargas en segundo plano:** escritura atómica (`.part` → pista final) con indicadores visuales claros en cada fila.
+- **Descargas en segundo plano, solo con Wi-Fi y etiquetas embebidas:** escritura atómica (`.part` → pista final), opción **Descargar solo con Wi-Fi** para cuidar datos móviles, y metadatos embebidos (carátula, título, artista, álbum y letra guardada mediante `lofty`) listos para USB o estéreo del carro.
+- **Búsqueda sin acentos y selector Spotify / YouTube Music:** filtros tolerantes a tildes en toda la biblioteca, selector directo de fuente en el buscador y orden corregido en *Tus Me gusta*.
 
 ### Atmósferas Pixel Art, Perfil y experiencia extra
 - **24 escenarios Pixel Art + Grupos con tus propios fondos:** 4 colecciones pixel art (*Noche lluviosa*, *Folklórico*, *Playero* y *Fiestas / Antros*, 6 escenas cada una) más la pestaña **Mis fondos**, donde puedes crear grupos personalizados (por ejemplo, álbumes de fotos o GIFs animados), elegir una imagen fija, rotarlas por pantalla o activar **Transición automática** (`8s–30s`) con deslizador continuo de visibilidad (`0%–100%`).
 - **Muro de perfil y *SpotMel Resumen*:** perfil local editable con adornos interactivos con física, resumen de estadísticas de escucha, pantalla de bienvenida y tarjeta para compartir canciones junto con apertura directa de enlaces de Spotify y YouTube Music (`deep links`).
 - **Splash y pantallas de carga con logo dibujado:** firma vectorial animada de SpotMel al iniciar y en las pantallas de carga internas.
-- **Letras sincronizadas con auto-seguimiento, Ecualizador de 10 bandas y Jam:** letras en tiempo real que avanzan y resaltan automáticamente con la canción, ecualizador de 10 bandas y sesiones compartidas por HTTP local con token por invitado en red Wi-Fi.
+- **Letras sincronizadas con traducciones estilo Spotify, EQ de 10 bandas y Jam:** seguimiento automático en tiempo real, botón **Traducir / Original** con **traducción local ilimitada y offline en Android (ML Kit On-Device)** tras descargar el modelo del idioma una vez (respaldo MyMemory en Linux) y caché permanente en SQLite, respaldo mejorado insensible a acentos (`lrclib` + `lyrics.ovh`), ecualizador de 10 bandas y sesiones compartidas por HTTP local en Wi-Fi.
 - **Interfaz bilingüe (Español / English):** detección automática según el idioma del dispositivo con cambio instantáneo desde **Ajustes** o el cajón rápido de perfil.
 - **Seguridad y actualizaciones automáticas:** credenciales guardadas cifradas en el dispositivo, política CSP en WebView y aviso instantáneo al abrir cuando existe una nueva versión en GitHub Releases.
 

@@ -4,8 +4,9 @@ use crate::resolver::AudioResolver;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::StreamExt;
 use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
-use lofty::tag::Accessor;
+use lofty::tag::{Accessor, ItemKey, Tag, TagExt};
 use reqwest::{Client, StatusCode};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,80 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{Mutex, Notify};
 
 const CHUNK_SIZE: u64 = 1024 * 1024; // 1 MB HTTP Range chunks
+
+async fn fetch_cover_bytes(http: &Client, url: &str) -> Option<(Vec<u8>, MimeType)> {
+    let resp = tokio::time::timeout(Duration::from_secs(10), http.get(url).send())
+        .await
+        .ok()?
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+    let bytes = tokio::time::timeout(Duration::from_secs(12), resp.bytes())
+        .await
+        .ok()?
+        .ok()?;
+    if bytes.is_empty() || bytes.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    let mime = if ct.contains("png") || bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+        MimeType::Png
+    } else if ct.contains("webp") {
+        // Skip WebP for maximum car/USB hardware player compatibility; JPEG/PNG are universally supported
+        return None;
+    } else {
+        MimeType::Jpeg
+    };
+    Some((bytes.to_vec(), mime))
+}
+
+fn embed_download_metadata(
+    path: &Path,
+    track: &Track,
+    cover: Option<(Vec<u8>, MimeType)>,
+    lyrics: Option<String>,
+) {
+    let Ok(mut tagged_file) = Probe::open(path)
+        .and_then(|p| Ok(p.guess_file_type()?))
+        .and_then(|p| p.read())
+    else {
+        return;
+    };
+    let tag_type = tagged_file.primary_tag_type();
+    if tagged_file.primary_tag_mut().is_none() {
+        tagged_file.insert_tag(Tag::new(tag_type));
+    }
+    let Some(tag) = tagged_file.primary_tag_mut() else {
+        return;
+    };
+    if !track.title.trim().is_empty() {
+        tag.set_title(track.title.trim().to_string());
+    }
+    let artists = track.artists_display();
+    if !artists.trim().is_empty() {
+        tag.set_artist(artists.trim().to_string());
+    }
+    if let Some(ref album) = track.album {
+        if !album.name.trim().is_empty() {
+            tag.set_album(album.name.trim().to_string());
+        }
+    }
+    if let Some(lrc) = lyrics.filter(|s| !s.trim().is_empty()) {
+        tag.insert_text(ItemKey::Lyrics, lrc);
+    }
+    if let Some((img_bytes, mime)) = cover {
+        let mut pic = Picture::new_unchecked(PictureType::CoverFront, Some(mime), None, img_bytes);
+        pic.set_description(Some("Cover".to_string()));
+        tag.push_picture(pic);
+    }
+    let _ = tag.save_to_path(path, lofty::config::WriteOptions::default());
+}
 const DL_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 const WORKER_COUNT: usize = 2;
@@ -485,12 +560,28 @@ impl DownloadManager {
                         self.db.upsert_download(entry)?;
                         self.emit_item(app, entry, true);
                         let db_lyrics = self.db.clone();
-                        let http_lyrics = self.dl_http.clone();
-                        let track_lyrics = track.clone();
+                        let http_meta = self.dl_http.clone();
+                        let track_meta = track.clone();
+                        let path_meta = final_path.clone();
                         tokio::spawn(async move {
-                            if db_lyrics.get_cached_lyrics(&track_lyrics.key()).is_none() {
-                                let _ = crate::lyrics::fetch_lyrics(&db_lyrics, &http_lyrics, &track_lyrics).await;
-                            }
+                            let cached_lyrics = match db_lyrics.get_cached_lyrics(&track_meta.key()) {
+                                Some(l) => Some(l),
+                                None => crate::lyrics::fetch_lyrics(&db_lyrics, &http_meta, &track_meta)
+                                    .await
+                                    .ok()
+                                    .filter(|l| !l.lines.is_empty()),
+                            };
+                            let cover_bytes = match track_meta.cover_url.as_deref() {
+                                Some(url) if url.starts_with("https://") || url.starts_with("http://") => {
+                                    fetch_cover_bytes(&http_meta, url).await
+                                }
+                                _ => None,
+                            };
+                            let lyrics_text = cached_lyrics.and_then(|l| l.plain);
+                            let _ = tokio::task::spawn_blocking(move || {
+                                embed_download_metadata(&path_meta, &track_meta, cover_bytes, lyrics_text);
+                            })
+                            .await;
                         });
                         return Ok(());
                     }

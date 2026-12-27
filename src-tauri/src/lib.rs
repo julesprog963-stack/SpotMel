@@ -167,6 +167,7 @@ pub fn run() {
             commands::search_audio_alternatives,
             commands::pin_audio_source,
             commands::get_lyrics,
+            commands::translate_lyrics,
             commands::download_tracks,
             commands::list_downloads,
             commands::delete_download,

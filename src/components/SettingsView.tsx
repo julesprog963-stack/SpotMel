@@ -746,6 +746,24 @@ export function SettingsView() {
 
           <label className="toggle-row">
             <div>
+              <strong>{t("set.dlWifiTitle")}</strong>
+              <span>{t("set.dlWifiDesc")}</span>
+            </div>
+            <input
+              type="checkbox"
+              className="spotmel-switch"
+              checked={settings.downloadOnlyWifi}
+              onChange={(e) =>
+                void patchSetting(
+                  { downloadOnlyWifi: e.target.checked },
+                  e.target.checked ? t("set.dlWifiOn") : t("set.dlWifiOff"),
+                )
+              }
+            />
+          </label>
+
+          <label className="toggle-row">
+            <div>
               <strong>{t("set.offlineTitle")}</strong>
               <span>{t("set.offlineDesc")}</span>
             </div>
@@ -818,17 +836,17 @@ export function SettingsView() {
             <strong className="tabular-num">
               {settings.crossfadeSecs <= 0
                 ? t("set.off")
-                : `${(Math.min(6, settings.crossfadeSecs) * 0.25).toFixed(2)}s`}
+                : `${Math.min(12, settings.crossfadeSecs)}s`}
             </strong>
           </div>
           <input
             type="range"
             className="spotmel-slider"
             min={0}
-            max={6}
+            max={12}
             step={1}
-            value={Math.min(6, settings.crossfadeSecs)}
-            style={{ "--slider-progress": `${(Math.min(6, settings.crossfadeSecs) / 6) * 100}%` } as CSSProperties}
+            value={Math.min(12, settings.crossfadeSecs)}
+            style={{ "--slider-progress": `${(Math.min(12, settings.crossfadeSecs) / 12) * 100}%` } as CSSProperties}
             onChange={(e) => void patchSetting({ crossfadeSecs: Number(e.target.value) })}
           />
         </div>

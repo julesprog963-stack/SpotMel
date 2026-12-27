@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/widget_face" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:scaleType="fitXY"
+        android:contentDescription="@string/app_name" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layoutDirection="ltr" android:orientation="horizontal" android:weightSum="100">
+        <TextView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="25" />
+        <include layout="@layout/widget_title_strip" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="26" />
+    </LinearLayout>
+    <!-- Hitboxes: tight Like zone strictly on the heart icon (L=51..58%, T=28..54%) to avoid accidental unlikes -->
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="horizontal" android:layoutDirection="ltr" android:weightSum="100">
+        <TextView android:id="@+id/widget_btn_open" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="51"
+            android:contentDescription="SpotMel" android:background="@null" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="7" android:orientation="vertical" android:weightSum="100">
+            <TextView android:id="@+id/widget_btn_open_top" android:layout_width="match_parent"
+                android:layout_height="0dp" android:layout_weight="28" android:background="@null" />
+            <TextView android:id="@+id/widget_btn_like" android:layout_width="match_parent"
+                android:layout_height="0dp" android:layout_weight="26"
+                android:contentDescription="Me gusta" android:background="@null" />
+            <TextView android:id="@+id/widget_btn_open_bot" android:layout_width="match_parent"
+                android:layout_height="0dp" android:layout_weight="46" android:background="@null" />
+        </LinearLayout>
+        <TextView android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="5" android:background="@null" />
+        <TextView android:id="@+id/widget_btn_prev" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="10"
+            android:contentDescription="Anterior" android:background="@null" />
+        <TextView android:id="@+id/widget_btn_play" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="10"
+            android:contentDescription="Reproducir o pausar" android:background="@null" />
+        <TextView android:id="@+id/widget_btn_next" android:layout_width="0dp"
+            android:layout_height="match_parent" android:layout_weight="17"
+            android:contentDescription="Siguiente" android:background="@null" />
+    </LinearLayout>
+</FrameLayout>

@@ -1,0 +1,19 @@
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_ticker" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:visibility="gone"
+    android:autoStart="true" android:animateFirstView="false"
+    android:flipInterval="3000" android:inAnimation="@anim/title_in"
+    android:outAnimation="@anim/title_out" android:importantForAccessibility="noHideDescendants">
+    <ImageView android:id="@+id/title_part_0" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_1" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_2" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_3" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_4" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_5" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_6" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_7" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_8" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_9" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_10" style="@style/WidgetTitleSlice" />
+    <ImageView android:id="@+id/title_part_11" style="@style/WidgetTitleSlice" />
+</ViewFlipper>

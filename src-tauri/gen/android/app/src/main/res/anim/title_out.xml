@@ -1,0 +1,3 @@
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromXDelta="0%" android:toXDelta="-100%" android:duration="2920"
+    android:interpolator="@android:anim/linear_interpolator" />

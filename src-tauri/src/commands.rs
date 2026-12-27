@@ -3,10 +3,10 @@ use crate::db::Database;
 use crate::downloads::scan_local_audio_dirs;
 use crate::downloads::DownloadManager;
 use crate::jam::JamCoordinator;
-use crate::lyrics::fetch_lyrics;
+use crate::lyrics::{fetch_lyrics, translate_lyrics_lines};
 use crate::models::{
     AlbumDetail, AppSettings, ArtistDetail, AudioMatchCandidate, BrowseCard, BrowseSection,
-    DownloadEntry, ExternalOpenResult, JamState, LyricsData, MetadataProviderId,
+    DownloadEntry, ExternalOpenResult, JamState, LyricsData, LyricsTranslation, MetadataProviderId,
     PlayerStateSnapshot, PlaylistDetail, PlaylistSummary, ProfileStats, SearchResult, ShuffleMode,
     SpotifyUserProfile, Track,
 };
@@ -87,6 +87,10 @@ pub fn get_profile_stats(svc: State<'_, AppServices>, range: String) -> ProfileS
 
 #[tauri::command]
 pub fn record_usage_event(svc: State<'_, AppServices>, kind: String, value: String) {
+    #[cfg(target_os = "android")]
+    if kind == "mp3_skin" {
+        crate::audio::android::set_widget_skin(&value).ok();
+    }
     svc.db.record_usage_event(&kind, &value);
 }
 
@@ -100,6 +104,7 @@ pub async fn update_settings(
     local_music_dirs: Option<Vec<String>>,
     offline_mode: Option<bool>,
     auto_download_liked: Option<bool>,
+    download_only_wifi: Option<bool>,
     shuffle_preference: Option<ShuffleMode>,
     autoplay: Option<bool>,
     gapless: Option<bool>,
@@ -138,6 +143,10 @@ pub async fn update_settings(
         svc.db
             .set_setting("auto_download_liked", if v { "true" } else { "false" })?;
     }
+    if let Some(v) = download_only_wifi {
+        svc.db
+            .set_setting("download_only_wifi", if v { "true" } else { "false" })?;
+    }
     if let Some(s) = shuffle_preference {
         let str_val = match s {
             ShuffleMode::FewerRepeats => "fewer_repeats",
@@ -156,7 +165,7 @@ pub async fn update_settings(
     }
     if let Some(v) = crossfade_secs {
         svc.db
-            .set_setting("crossfade_secs", &v.min(6).to_string())?;
+            .set_setting("crossfade_secs", &v.min(12).to_string())?;
     }
     if let Some(v) = normalize_volume {
         svc.db
@@ -694,36 +703,110 @@ fn append_cached_spotify_playlist(
     Some(detail)
 }
 
+pub fn strip_accents_lower(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'Á' | 'À' | 'Ä' | 'Â' | 'Ã' => out.push('a'),
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => out.push('e'),
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => out.push('i'),
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'Ó' | 'Ò' | 'Ö' | 'Ô' | 'Õ' => out.push('o'),
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => out.push('u'),
+            'ñ' | 'Ñ' => out.push('n'),
+            'ç' | 'Ç' => out.push('c'),
+            c => {
+                for lc in c.to_lowercase() {
+                    out.push(lc);
+                }
+            }
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_pure_upload_noise_token(token: &str) -> bool {
+    matches!(
+        token,
+        "official"
+            | "oficial"
+            | "video"
+            | "audio"
+            | "music"
+            | "musica"
+            | "lyrics"
+            | "lyric"
+            | "letra"
+            | "visualizer"
+            | "hd"
+            | "hq"
+            | "4k"
+            | "mv"
+    )
+}
+
 fn normalize_sig_text(raw: &str) -> String {
-    let mut cleaned = String::with_capacity(raw.len());
+    let mut main_part = String::with_capacity(raw.len());
+    let mut paren_parts: Vec<String> = Vec::new();
+    let mut current_paren = String::new();
     let mut paren_depth = 0usize;
+
     for ch in raw.chars() {
         match ch {
             '(' | '[' => {
+                if paren_depth == 0 {
+                    main_part.push(' ');
+                    current_paren.clear();
+                } else {
+                    current_paren.push(' ');
+                }
                 paren_depth += 1;
-                cleaned.push(' ');
             }
             ')' | ']' => {
                 paren_depth = paren_depth.saturating_sub(1);
-                cleaned.push(' ');
-            }
-            _ if paren_depth > 0 => {}
-            'á' | 'à' | 'ä' | 'â' | 'ã' | 'Á' | 'À' | 'Ä' | 'Â' | 'Ã' => cleaned.push('a'),
-            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => cleaned.push('e'),
-            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => cleaned.push('i'),
-            'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'Ó' | 'Ò' | 'Ö' | 'Ô' | 'Õ' => cleaned.push('o'),
-            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => cleaned.push('u'),
-            'ñ' | 'Ñ' => cleaned.push('n'),
-            'ç' | 'Ç' => cleaned.push('c'),
-            c if c.is_alphanumeric() => {
-                for lc in c.to_lowercase() {
-                    cleaned.push(lc);
+                if paren_depth == 0 && !current_paren.trim().is_empty() {
+                    paren_parts.push(current_paren.clone());
+                    current_paren.clear();
+                } else if paren_depth > 0 {
+                    current_paren.push(' ');
                 }
             }
-            _ => cleaned.push(' '),
+            _ if paren_depth > 0 => current_paren.push(ch),
+            _ => main_part.push(ch),
         }
     }
-    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    if !current_paren.trim().is_empty() {
+        paren_parts.push(current_paren);
+    }
+
+    let sanitize = |s: &str| -> String {
+        strip_accents_lower(s)
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+
+    let mut tokens: Vec<String> = sanitize(&main_part)
+        .split_whitespace()
+        .map(|s| s.to_string())
+        .collect();
+
+    // Keep version/edition qualifiers inside (...) or [...] (e.g. MTV Unplugged, Live, Remix, Demo)
+    // while stripping pure upload noise (e.g. Official Video, Audio Oficial, Lyrics, HD, 4K).
+    for part in paren_parts {
+        let kept: Vec<String> = sanitize(&part)
+            .split_whitespace()
+            .filter(|tok| !is_pure_upload_noise_token(tok))
+            .map(|s| s.to_string())
+            .collect();
+        if !kept.is_empty() {
+            tokens.extend(kept);
+        }
+    }
+
+    tokens.join(" ")
 }
 
 fn track_canonical_signature(t: &Track) -> String {
@@ -753,11 +836,15 @@ fn collect_all_library_playlists(db: &Database) -> Vec<PlaylistSummary> {
 }
 
 fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
-    let local_likes = db.list_local_likes();
+    let local_likes = db.list_local_likes_with_ts();
     let cached: Vec<Track> = db
         .get_setting("spotify_liked_cache")
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default();
+    let spotify_head_at: i64 = db
+        .get_setting("spotify_liked_head_at")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0);
 
     let mut cached_keys: HashSet<String> = HashSet::with_capacity(cached.len());
     let mut cached_sigs: HashSet<String> = HashSet::with_capacity(cached.len());
@@ -769,13 +856,19 @@ fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
     let mut all = Vec::with_capacity(local_likes.len() + cached.len());
     let mut seen_keys: HashSet<String> = HashSet::new();
     let mut seen_sigs: HashSet<String> = HashSet::new();
+    let mut older_local: Vec<Track> = Vec::new();
 
-    // Local-only / unsynced likes (newer first) sit ahead of synced Spotify likes;
-    // tracks already in Spotify keep Spotify's canonical order across all devices.
-    for t in local_likes {
+    // Only place local-only likes liked *after* the latest Spotify like ahead of Spotify's list;
+    // older local-only likes sit below so newly liked Spotify tracks (e.g. Rincón Yucateco)
+    // always appear at the top instead of getting buried beneath an older unsynced track.
+    for (t, liked_at) in local_likes {
         let k = t.key();
         let sig = track_canonical_signature(&t);
         if cached_keys.contains(&k) || (t.provider != MetadataProviderId::Local && cached_sigs.contains(&sig)) {
+            continue;
+        }
+        if spotify_head_at > 0 && liked_at <= spotify_head_at {
+            older_local.push(t);
             continue;
         }
         if seen_keys.insert(k) {
@@ -785,6 +878,15 @@ fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
     }
 
     for t in cached {
+        let k = t.key();
+        let sig = track_canonical_signature(&t);
+        if seen_keys.insert(k) {
+            seen_sigs.insert(sig);
+            all.push(t);
+        }
+    }
+
+    for t in older_local {
         let k = t.key();
         let sig = track_canonical_signature(&t);
         if seen_keys.insert(k) {
@@ -1004,14 +1106,18 @@ pub async fn search_music(
         MetadataProviderId::Spotify => svc.spotify.search(&query).await,
         MetadataProviderId::Ytmusic => svc.ytmusic.search(&query).await,
         MetadataProviderId::Local => {
-            let q = query.to_lowercase();
+            let q = strip_accents_lower(&query);
             let tracks = svc
                 .db
                 .list_local_tracks()
                 .into_iter()
                 .filter(|t| {
-                    t.title.to_lowercase().contains(&q)
-                        || t.artists_display().to_lowercase().contains(&q)
+                    strip_accents_lower(&t.title).contains(&q)
+                        || strip_accents_lower(&t.artists_display()).contains(&q)
+                        || t.album
+                            .as_ref()
+                            .map(|a| strip_accents_lower(&a.name).contains(&q))
+                            .unwrap_or(false)
                 })
                 .collect();
             Ok(SearchResult {
@@ -1304,10 +1410,15 @@ pub async fn get_liked_songs(
                 if let Ok(sp) = spotify.get_all_liked_tracks().await {
                     // Reject freak near-empty anomalies while allowing real unlikes & full syncs
                     if !sp.is_empty() && !(cached_len > 100 && sp.len() < 15) {
+                        let prev_head = cached.first().map(|t| t.id.clone());
+                        let new_head = sp.first().map(|t| t.id.clone());
                         let sp_ids: HashSet<String> = sp.iter().map(|t| t.id.clone()).collect();
                         let _ = db.prune_stale_local_spotify_likes(&sp_ids, crate::db::unix_now() - 90);
                         if let Ok(raw) = serde_json::to_string(&sp) {
                             let _ = db.set_setting("spotify_liked_cache", &raw);
+                        }
+                        if new_head != prev_head {
+                            let _ = db.set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
                         }
                         let merged = collect_all_liked_tracks(&db);
                         let _ = app.emit("liked-tracks-updated", merged);
@@ -1408,6 +1519,9 @@ pub async fn toggle_like_track(
             if liked_now {
                 cached.retain(|t| t.key() != sp_key && track_canonical_signature(t) != sig);
                 cached.insert(0, sp_track);
+                let _ = svc
+                    .db
+                    .set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
             } else {
                 cached.retain(|t| {
                     t.key() != key
@@ -1736,6 +1850,16 @@ pub async fn get_lyrics(
     track: Track,
 ) -> Result<LyricsData, String> {
     fetch_lyrics(&svc.db, &svc.http, &track).await
+}
+
+#[tauri::command]
+pub async fn translate_lyrics(
+    svc: State<'_, AppServices>,
+    track: Track,
+    target_lang: String,
+    lines: Vec<String>,
+) -> Result<LyricsTranslation, String> {
+    translate_lyrics_lines(&svc.db, &svc.http, &track, &target_lang, &lines).await
 }
 
 #[tauri::command]
@@ -2081,6 +2205,109 @@ mod tests {
         assert_eq!(liked.len(), 2);
         assert!(liked.iter().any(|t| t.id == "sp123"));
         assert!(liked.iter().any(|t| t.id == "yt999"));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn canonical_signature_preserves_version_qualifiers_and_strips_upload_noise() {
+        let mk = |id: &str, title: &str, artist: &str| Track {
+            id: id.to_string(),
+            provider: MetadataProviderId::Spotify,
+            title: title.to_string(),
+            artists: vec![ArtistRef {
+                id: String::new(),
+                name: artist.to_string(),
+            }],
+            album: None,
+            duration_ms: 200_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        };
+        let studio = mk("1", "Vía Láctea", "Zoé");
+        let official_audio = mk("2", "Vía Láctea (Official Audio)", "Zoe");
+        let unplugged = mk("3", "Vía Láctea (MTV Unplugged)", "Zoé");
+        let live = mk("4", "Vía Láctea (Live 281111)", "Zoé");
+        assert_eq!(
+            track_canonical_signature(&studio),
+            track_canonical_signature(&official_audio)
+        );
+        assert_ne!(
+            track_canonical_signature(&studio),
+            track_canonical_signature(&unplugged)
+        );
+        assert_ne!(
+            track_canonical_signature(&studio),
+            track_canonical_signature(&live)
+        );
+        assert!(strip_accents_lower("Rincón Yucateco").contains("rincon"));
+    }
+
+    #[test]
+    fn newer_spotify_like_sits_above_older_local_only_like() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_like_order_{}_{}",
+            std::process::id(),
+            crate::db::unix_now()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let db = Database::open(&base.join("db"), base.join("dl")).expect("open db");
+
+        let old_local = Track {
+            id: "local_mv".to_string(),
+            provider: MetadataProviderId::Local,
+            title: "La Media Vuelta".to_string(),
+            artists: vec![ArtistRef {
+                id: String::new(),
+                name: "Ballroom Orchestra".to_string(),
+            }],
+            album: None,
+            duration_ms: 180_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        };
+        let new_sp = Track {
+            id: "sp_ry".to_string(),
+            provider: MetadataProviderId::Spotify,
+            title: "Rincón Yucateco".to_string(),
+            artists: vec![ArtistRef {
+                id: String::new(),
+                name: "Porter".to_string(),
+            }],
+            album: None,
+            duration_ms: 210_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        };
+
+        db.toggle_local_like(&old_local).unwrap();
+        let head_ts = crate::db::unix_now() + 10;
+        db.set_setting("spotify_liked_head_at", &head_ts.to_string()).unwrap();
+        db.set_setting(
+            "spotify_liked_cache",
+            &serde_json::to_string(&vec![new_sp]).unwrap(),
+        )
+        .unwrap();
+
+        let liked = collect_all_liked_tracks(&db);
+        assert_eq!(liked[0].id, "sp_ry");
+        assert_eq!(liked[1].id, "local_mv");
 
         let _ = std::fs::remove_dir_all(&base);
     }

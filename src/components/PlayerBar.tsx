@@ -1,4 +1,6 @@
+import "../mini.css";
 import { CoverImage } from "./CoverImage";
+import { MiniTitle } from "./MiniTitle";
 import { useRef, useState, type CSSProperties, type DragEvent, type TouchEvent } from "react";
 import {
   Disc3,
@@ -42,6 +44,7 @@ export function PlayerBar() {
     mobileNowPlayingOpen,
     setMobileNowPlayingOpen,
     playerMode,
+    mp3Skin,
     showToast,
   } = useSpotMelStore();
 
@@ -455,6 +458,7 @@ export function PlayerBar() {
       {track && (
         <div
           className="mobile-mini-player"
+          data-shell={playerMode === "mp3" ? mp3Skin : undefined}
           style={
             miniDragY < 0
               ? { transform: `translateY(${miniDragY}px)`, transition: "none" }
@@ -478,7 +482,7 @@ export function PlayerBar() {
               </span>
             )}
             <span className="mobile-mini-meta">
-              <strong>{track.title}</strong>
+              <MiniTitle key={track.title} title={track.title} />
               <span>{track.artists.map((a) => a.name).join(", ")}</span>
             </span>
           </button>
@@ -508,7 +512,19 @@ export function PlayerBar() {
             )}
           </button>
 
-          <div className="mobile-mini-progress" style={{ width: `${progressPct}%` }} />
+          {playerMode === "mp3" ? (
+            <>
+              <button type="button" className="mini-skip mini-prev" aria-label={t("player.prev")}
+                onClick={() => void api.previousTrack().then(setPlayerState)} />
+              <button type="button" className="mini-skip mini-next" aria-label={t("player.next")}
+                onClick={() => void api.nextTrack().then(setPlayerState)} />
+              <span className="mini-meter">
+                <span className="mobile-mini-progress" style={{ width: `${progressPct}%` }} />
+              </span>
+            </>
+          ) : (
+            <div className="mobile-mini-progress" style={{ width: `${progressPct}%` }} />
+          )}
         </div>
       )}
 
