@@ -8,7 +8,7 @@
 [![Licencia](https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square)](LICENSE)
 [![Descargar APK](https://img.shields.io/badge/Descargar%201--clic-Android%20APK%20(arm64)-34d399?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-android-arm64.apk)
 [![Descargar Linux .deb](https://img.shields.io/badge/Descargar%201--clic-Linux%20.deb%20(amd64)-1f6feb?style=flat-square)](https://github.com/julesprog963-stack/SpotMel/releases/latest/download/SpotMel-v1.0.18-linux-amd64.deb)
-[![Web Oficial](https://img.shields.io/badge/Landing-SpotMel%20Web-38bdf8?style=flat-square)](https://julesprog963-stack.github.io/SpotMel/)
+[![Web Oficial](https://img.shields.io/badge/Landing-spotmel.me-38bdf8?style=flat-square)](https://spotmel.me/)
 
 <table>
   <tr>

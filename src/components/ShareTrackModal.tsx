@@ -45,7 +45,7 @@ function resolveCanonicalShareUrl(track: Track): string {
   if (vid && track.provider === "ytmusic") {
     return `https://music.youtube.com/watch?v=${encodeURIComponent(vid)}`;
   }
-  return "https://julesprog963-stack.github.io/SpotMel/";
+  return "https://spotmel.me/";
 }
 
 function drawRoundedRect(
