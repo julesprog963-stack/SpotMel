@@ -180,9 +180,10 @@ object SpotMelAudioBridge {
         mainHandler.post {
             runCatching {
                 val cm = CookieManager.getInstance()
-                val expired = "sp_dc=; Max-Age=0; path=/; Secure; HttpOnly"
-                cm.setCookie("https://open.spotify.com", expired)
-                cm.setCookie("https://accounts.spotify.com", expired)
+                for (origin in listOf("https://open.spotify.com", "https://accounts.spotify.com")) {
+                    cm.setCookie(origin, "sp_dc=; Max-Age=0; path=/; Secure; HttpOnly")
+                    cm.setCookie(origin, "sp_dc=; Max-Age=0; path=/; Domain=.spotify.com; Secure; HttpOnly")
+                }
                 cm.flush()
             }
         }
@@ -193,9 +194,18 @@ object SpotMelAudioBridge {
         mainHandler.post {
             runCatching {
                 val cm = CookieManager.getInstance()
-                for (host in listOf("https://music.youtube.com", "https://youtube.com")) {
-                    for (name in listOf("SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID", "SID", "HSID", "SSID")) {
-                        cm.setCookie(host, "$name=; Max-Age=0; path=/")
+                val ytCookies = listOf(
+                    "SAPISID", "APISID", "__Secure-3PAPISID", "__Secure-1PAPISID",
+                    "SID", "HSID", "SSID", "SIDCC", "LOGIN_INFO",
+                    "__Secure-1PSID", "__Secure-3PSID",
+                    "__Secure-1PSIDTS", "__Secure-3PSIDTS",
+                    "__Secure-1PSIDCC", "__Secure-3PSIDCC"
+                )
+                for (host in listOf("https://music.youtube.com", "https://youtube.com", "https://accounts.google.com")) {
+                    val domainAttr = if (host.contains("google.com")) "Domain=.google.com; " else "Domain=.youtube.com; "
+                    for (name in ytCookies) {
+                        cm.setCookie(host, "$name=; Max-Age=0; path=/; Secure")
+                        cm.setCookie(host, "$name=; Max-Age=0; path=/; ${domainAttr}Secure")
                     }
                 }
                 cm.flush()
@@ -247,8 +257,10 @@ object SpotMelAudioBridge {
     fun shareImageBase64(title: String, text: String, pngBase64: String): Boolean {
         val ctx = appContext ?: return false
         return runCatching {
+            if (pngBase64.length > 8 * 1024 * 1024) return false
             val bytes = android.util.Base64.decode(pngBase64, android.util.Base64.DEFAULT)
-            val file = File(ctx.cacheDir, "spotmel-share-card.png")
+            val shareDir = File(ctx.cacheDir, "share").apply { mkdirs() }
+            val file = File(shareDir, "spotmel-share-card.png")
             file.outputStream().use { it.write(bytes) }
             val uri = androidx.core.content.FileProvider.getUriForFile(
                 ctx,

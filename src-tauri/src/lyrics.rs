@@ -59,29 +59,77 @@ fn parse_raw_lyrics_text(raw: &str, source: &str) -> Option<LyricsData> {
     })
 }
 
-fn read_local_embedded_or_sidecar_lyrics(local_path: &str) -> Option<LyricsData> {
+const MAX_LRC_BYTES: u64 = 512 * 1024;
+
+fn is_allowed_local_audio_path(path: &Path, allowed_roots: &[std::path::PathBuf]) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+        return false;
+    }
+    let Ok(canon_path) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    allowed_roots.iter().any(|root| {
+        std::fs::canonicalize(root)
+            .map(|r| canon_path.starts_with(&r) && canon_path != r)
+            .unwrap_or(false)
+    })
+}
+
+fn read_bounded_utf8_file(path: &Path, max_bytes: u64) -> Option<String> {
+    use std::io::Read;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file() || meta.len() > max_bytes {
+        return None;
+    }
+    let file = std::fs::File::open(path).ok()?;
+    let mut buf = String::new();
+    file.take(max_bytes + 1).read_to_string(&mut buf).ok()?;
+    if buf.len() as u64 > max_bytes {
+        return None;
+    }
+    Some(buf)
+}
+
+fn read_local_embedded_or_sidecar_lyrics(
+    db: &Database,
+    local_path: &str,
+) -> Option<LyricsData> {
     if local_path.starts_with("content://")
         || local_path.starts_with("http://")
         || local_path.starts_with("https://")
     {
         return None;
     }
+    let settings = db.load_app_settings();
+    let mut allowed_roots: Vec<std::path::PathBuf> = Vec::new();
+    if !settings.download_dir.trim().is_empty() {
+        allowed_roots.push(std::path::PathBuf::from(&settings.download_dir));
+    }
+    for d in &settings.local_music_dirs {
+        if !d.trim().is_empty() {
+            allowed_roots.push(std::path::PathBuf::from(d));
+        }
+    }
     let path = Path::new(local_path);
+    if !is_allowed_local_audio_path(path, &allowed_roots) {
+        return None;
+    }
     let lrc_path = path.with_extension("lrc");
-    if lrc_path.is_file() {
-        if let Ok(raw) = std::fs::read_to_string(&lrc_path) {
+    if is_allowed_local_audio_path(&lrc_path, &allowed_roots) {
+        if let Some(raw) = read_bounded_utf8_file(&lrc_path, MAX_LRC_BYTES) {
             if let Some(data) = parse_raw_lyrics_text(&raw, "Archivo .lrc") {
                 return Some(data);
             }
         }
     }
-    if path.is_file() {
-        if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
-            if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
-                if let Some(raw) = tag.get_string(&ItemKey::Lyrics) {
-                    if let Some(data) = parse_raw_lyrics_text(raw, "Etiqueta local") {
-                        return Some(data);
-                    }
+    if let Ok(tagged) = Probe::open(path).and_then(|p| p.read()) {
+        if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
+            if let Some(raw) = tag.get_string(&ItemKey::Lyrics) {
+                if let Some(data) = parse_raw_lyrics_text(raw, "Etiqueta local") {
+                    return Some(data);
                 }
             }
         }
@@ -96,7 +144,7 @@ pub async fn fetch_lyrics(db: &Database, client: &Client, track: &Track) -> Resu
     }
 
     if let Some(ref lp) = track.local_path {
-        if let Some(local_lyrics) = read_local_embedded_or_sidecar_lyrics(lp) {
+        if let Some(local_lyrics) = read_local_embedded_or_sidecar_lyrics(db, lp) {
             db.save_cached_lyrics(&cache_key, &local_lyrics);
             return Ok(local_lyrics);
         }
@@ -890,8 +938,10 @@ mod tests {
         ));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        let mp3_path = base.join("Xoloitzcuintle.mp3");
-        let lrc_path = base.join("Xoloitzcuintle.lrc");
+        let dl_dir = base.join("dl");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        let mp3_path = dl_dir.join("Xoloitzcuintle.mp3");
+        let lrc_path = dl_dir.join("Xoloitzcuintle.lrc");
         std::fs::write(&mp3_path, b"dummy").unwrap();
         std::fs::write(
             &lrc_path,
@@ -899,7 +949,7 @@ mod tests {
         )
         .unwrap();
 
-        let db = Database::open(&base.join("db"), base.join("dl")).expect("open db");
+        let db = Database::open(&base.join("db"), dl_dir).expect("open db");
         db.set_setting("offline_mode", "true").unwrap();
 
         let track = Track {
@@ -1079,5 +1129,23 @@ mod tests {
             parse_on_device_translation_json(&same_json, &unique, &orig, "es").expect("same lang");
         assert!(same.same_language);
         assert_eq!(same.lines, vec![None, None, None, None]);
+    }
+
+    #[test]
+    fn rejects_lrc_files_outside_allowed_music_roots() {
+        let base = std::env::temp_dir().join(format!("spotmel_lrc_sec_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dl_dir = base.join("dl");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let secret_lrc = outside.join("song.lrc");
+        std::fs::write(&secret_lrc, "[00:01.00] secret").unwrap();
+        let mp3 = outside.join("song.mp3");
+        std::fs::write(&mp3, b"dummy").unwrap();
+
+        let db = Database::open(&base.join("db"), dl_dir).unwrap();
+        assert!(read_local_embedded_or_sidecar_lyrics(&db, &mp3.to_string_lossy()).is_none());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

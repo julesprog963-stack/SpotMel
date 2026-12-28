@@ -10,7 +10,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.widget.RemoteViews
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.Executors
 
@@ -170,6 +173,62 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
 
         private val pending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
+        private const val MAX_COVER_BYTES = 2 * 1024 * 1024
+        private val ALLOWED_COVER_DATA_PREFIXES = listOf(
+            "data:image/png;base64,",
+            "data:image/jpeg;base64,",
+            "data:image/webp;base64,",
+            "data:image/gif;base64,"
+        )
+
+        private fun isSafePublicHttpsUrl(raw: String): URL? {
+            return runCatching {
+                val parsed = URL(raw)
+                if (!parsed.protocol.equals("https", ignoreCase = true)) return null
+                if (parsed.port != -1 && parsed.port != 443) return null
+                if (!parsed.userInfo.isNullOrEmpty()) return null
+                val host = parsed.host?.lowercase().orEmpty()
+                if (host.isEmpty() || host == "localhost" || host.endsWith(".local")) return null
+                val addrs = InetAddress.getAllByName(host)
+                if (addrs.isEmpty()) return null
+                for (addr in addrs) {
+                    if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress ||
+                        addr.isSiteLocalAddress || addr.isMulticastAddress
+                    ) {
+                        return null
+                    }
+                    val raw = addr.address
+                    if (raw.size == 4) {
+                        val b0 = raw[0].toInt() and 0xFF
+                        val b1 = raw[1].toInt() and 0xFF
+                        // Block 0.0.0.0/8, CGNAT 100.64.0.0/10, benchmark 198.18.0.0/15, reserved 240.0.0.0/4
+                        if (b0 == 0 || (b0 == 100 && b1 in 64..127) || (b0 == 198 && b1 in 18..19) || b0 >= 240) {
+                            return null
+                        }
+                    } else if (raw.size == 16) {
+                        val b0 = raw[0].toInt() and 0xFF
+                        // Block IPv6 ULA fc00::/7
+                        if ((b0 and 0xFE) == 0xFC) return null
+                    }
+                }
+                parsed
+            }.getOrNull()
+        }
+
+        private fun readBoundedBytes(stream: InputStream, maxBytes: Int): ByteArray? {
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = stream.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            return out.toByteArray()
+        }
+
         private fun fetchCoverAsync(ctx: Context, coverUrl: String) {
             if (!pending.add(coverUrl)) return
             coverExecutor.execute {
@@ -179,22 +238,33 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
                 }
                 val bmp = runCatching {
                     when {
-                        coverUrl.startsWith("data:image/") -> {
+                        ALLOWED_COVER_DATA_PREFIXES.any { coverUrl.startsWith(it, ignoreCase = true) } -> {
                             val b64 = coverUrl.substringAfter("base64,", "")
-                            if (b64.isEmpty()) null else {
+                            // Reject oversized base64 payload before decoding (~4/3 expansion + line-wrap slack)
+                            if (b64.isEmpty() || b64.length > (MAX_COVER_BYTES * 4) / 3 + 65536) null else {
                                 val bytes = Base64.decode(b64, Base64.DEFAULT)
-                                decodeScaled(bytes)
+                                if (bytes.size > MAX_COVER_BYTES) null else decodeScaled(bytes)
                             }
                         }
-                        coverUrl.startsWith("http://") || coverUrl.startsWith("https://") -> {
-                            val conn = (URL(coverUrl).openConnection() as HttpURLConnection).apply {
+                        coverUrl.startsWith("https://", ignoreCase = true) -> {
+                            val url = isSafePublicHttpsUrl(coverUrl) ?: return@runCatching null
+                            val conn = (url.openConnection() as HttpURLConnection).apply {
                                 connectTimeout = 6000
                                 readTimeout = 6000
-                                instanceFollowRedirects = true
+                                instanceFollowRedirects = false
                             }
-                            conn.inputStream.use { stream ->
-                                val bytes = stream.readBytes()
-                                decodeScaled(bytes)
+                            try {
+                                val ct = conn.contentType?.lowercase().orEmpty()
+                                if (conn.responseCode !in 200..299 || !ct.startsWith("image/") || ct.contains("svg")) {
+                                    null
+                                } else {
+                                    conn.inputStream.use { stream ->
+                                        val bytes = readBoundedBytes(stream, MAX_COVER_BYTES) ?: return@use null
+                                        decodeScaled(bytes)
+                                    }
+                                }
+                            } finally {
+                                conn.disconnect()
                             }
                         }
                         else -> null
@@ -214,8 +284,16 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
         }
 
         private fun decodeScaled(bytes: ByteArray): Bitmap? {
-            if (bytes.isEmpty()) return null
-            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            if (bytes.isEmpty() || bytes.size > MAX_COVER_BYTES) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 320 || bounds.outHeight / sample > 320) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
             return if (raw.width > 160 || raw.height > 160) {
                 val scaled = Bitmap.createScaledBitmap(raw, 160, 160, true)
                 if (scaled !== raw) raw.recycle()

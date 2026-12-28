@@ -4,10 +4,6 @@
   "description": "Default capabilities for SpotMel",
   "windows": ["main"],
   "permissions": [
-    "core:default",
-    "dialog:default",
-    "opener:default",
-    "notification:default",
-    "os:default"
+    "core:default"
   ]
 }

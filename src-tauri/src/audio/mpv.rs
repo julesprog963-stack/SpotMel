@@ -13,14 +13,48 @@ pub struct MpvController {
     writer: Arc<AsyncMutex<Option<OwnedWriteHalf>>>,
     _child: Arc<Mutex<Option<Child>>>,
     socket_path: PathBuf,
+    _socket_dir: Arc<SocketDirGuard>,
     event_tx: mpsc::UnboundedSender<AudioEvent>,
+}
+
+struct SocketDirGuard(PathBuf);
+
+impl Drop for SocketDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn create_private_socket_dir() -> Result<PathBuf, String> {
+    let base = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    let mut rnd = [0u8; 8];
+    getrandom::getrandom(&mut rnd)
+        .map_err(|e| format!("No se pudo generar sufijo seguro para socket mpv: {e}"))?;
+    let suffix: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
+    let dir = base.join(format!("spotmel-mpv-{}-{suffix}", std::process::id()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(|e| format!("No se pudo crear directorio privado para socket mpv: {e}"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir(&dir)
+            .map_err(|e| format!("No se pudo crear directorio privado para socket mpv: {e}"))?;
+    }
+    Ok(dir)
 }
 
 impl MpvController {
     pub fn start(event_tx: mpsc::UnboundedSender<AudioEvent>) -> Result<Self, String> {
-        let socket_path =
-            std::env::temp_dir().join(format!("spotmel-mpv-{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&socket_path);
+        let socket_dir = SocketDirGuard(create_private_socket_dir()?);
+        let socket_path = socket_dir.0.join("ipc.sock");
 
         let child = Command::new("mpv")
             .args([
@@ -44,6 +78,7 @@ impl MpvController {
             writer: Arc::new(AsyncMutex::new(None)),
             _child: Arc::new(Mutex::new(Some(child))),
             socket_path: socket_path.clone(),
+            _socket_dir: Arc::new(socket_dir),
             event_tx: event_tx.clone(),
         };
 
@@ -217,5 +252,24 @@ impl MpvController {
         let af_value = filters.join(",");
         self.send_cmd(json!({ "command": ["set_property", "af", af_value] }))
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn private_socket_dir_has_0700_and_cleans_up_on_drop() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = create_private_socket_dir().expect("create socket dir");
+        assert!(dir.is_dir());
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        {
+            let _guard = SocketDirGuard(dir.clone());
+        }
+        assert!(!dir.exists(), "socket dir must be removed on Drop");
     }
 }

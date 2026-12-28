@@ -115,8 +115,10 @@ class YtMusicLoginActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            allowFileAccess = false
+            allowContentAccess = false
+            cacheMode = WebSettings.LOAD_NO_CACHE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             userAgentString = userAgentString
                 .replace("; wv", "")
                 .replace("Version/4.0 ", "")
@@ -171,8 +173,10 @@ class YtMusicLoginActivity : AppCompatActivity() {
 
     private fun tryCaptureYtMusicSession(url: String): Boolean {
         if (completed) return true
-        val safeUrl = url.lowercase()
-        if (!safeUrl.startsWith("https://music.youtube.com")) {
+        val parsed = runCatching { android.net.Uri.parse(url.trim()) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase() ?: return false
+        val host = parsed.host?.lowercase() ?: return false
+        if (scheme != "https" || host != "music.youtube.com" || parsed.port != -1 || !parsed.userInfo.isNullOrEmpty()) {
             return false
         }
         val cm = CookieManager.getInstance()
