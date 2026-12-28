@@ -16,7 +16,7 @@ internal object WidgetFace {
         "classic" to Shell(R.drawable.mini_classic, Rect(64,27,1179,346), Rect(209,117,708,261), Point(901,190),0xffb9d6ff.toInt()),
         "cyber" to Shell(R.drawable.mini_cyber, Rect(64,359,1179,679), Rect(209,448,708,596), Point(902,521),0xff61e5ff.toInt()),
         "titanium" to Shell(R.drawable.mini_titanium, Rect(54,691,1179,994), Rect(209,777,708,914), Point(902,842),0xffffcb79.toInt()),
-        "minimal" to Shell(R.drawable.mini_minimal, Rect(64,1008,1179,1261), Rect(209,1080,708,1195), Point(887,1138),0xfff6f7fa.toInt())
+        "minimal" to Shell(R.drawable.mini_minimal, Rect(64,1008,1179,1261), Rect(209,1080,708,1195), Point(902,1138),0xfff6f7fa.toInt())
     )
     private var cached: Pair<Int, Bitmap>? = null
     @Synchronized
@@ -68,11 +68,7 @@ internal object WidgetFace {
     private fun scrolls(title: String, paint: TextPaint, width: Int) =
         android.animation.ValueAnimator.areAnimatorsEnabled() && paint.measureText(title) > width
 
-    fun hasScrollingTitle(ctx: Context, skin: String, title: String): Boolean {
-        val id = skin.takeIf { it in shells } ?: "walkman"
-        val s = shells.getValue(id)
-        return scrolls(title, titlePaint(ctx, id, s), titleWidth(id, s))
-    }
+    fun hasScrollingTitle(ctx: Context, skin: String, title: String): Boolean = false
 
     // The host reapplies RemoteViews on progress changes. Keep the same children
     // mounted so that reapplying the artwork cannot reset the flipper's index.
@@ -83,35 +79,9 @@ internal object WidgetFace {
     )
 
     fun addTitle(ctx: Context, views: android.widget.RemoteViews, skin: String, title: String) {
-        val id = skin.takeIf { it in shells } ?: "walkman"
-        val s = shells.getValue(id)
-        val paint = titlePaint(ctx, id, s)
-        val width = titleWidth(id, s)
-        if (!scrolls(title, paint, width)) {
-            views.setViewVisibility(R.id.widget_ticker, android.view.View.GONE)
-            return
-        }
-        val baseline = s.lcd.top - s.bounds.top + s.lcd.height() * .36f
-        // An integral number of copies makes the last-to-first seam identical
-        // to every other tile boundary. Allow a short gap between repetitions.
-        val stripWidth = width * slices.size
-        val text = TextUtils.ellipsize(title, paint, stripWidth - 42f, TextUtils.TruncateAt.END).toString()
-        val length = paint.measureText(text)
-        val copies = (stripWidth / (length + 42f)).toInt().coerceAtLeast(1)
-        val pitch = stripWidth.toFloat() / copies
-        paint.textScaleX = ((pitch - 42f) / length).coerceIn(1f, 1.06f)
-        for ((i, viewId) in slices.withIndex()) {
-            // Transparent rows need little resolution. Keep the payload small for launchers.
-            val tile = Bitmap.createBitmap(width, s.bounds.height() * 2 / 3, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(tile)
-            canvas.scale(1f, tile.height.toFloat() / s.bounds.height())
-            for (copy in 0 until copies) {
-                val origin = copy * pitch - i * width
-                if (origin < width && origin + pitch > 0) canvas.drawText(text, origin, baseline, paint)
-            }
-            views.setImageViewBitmap(viewId, tile)
-        }
-        views.setViewVisibility(R.id.widget_ticker, android.view.View.VISIBLE)
+        // Keep the ViewFlipper hidden: Samsung One UI can composite multiple animated slices at once,
+        // producing garbled/stacked text. The title is drawn cleanly inside render() with ellipsize.
+        views.setViewVisibility(R.id.widget_ticker, android.view.View.GONE)
     }
 
     fun render(ctx: Context, state: SpotMelWidgetProvider.Companion.WidgetState, cover: Bitmap?): Bitmap {
@@ -132,7 +102,7 @@ internal object WidgetFace {
         }
         if (state.isPlaying) {
             for (offset in listOf(-10f,10f)) c.drawRoundRect(x+offset-5,y-19,x+offset+5,y+19,4f,4f,p)
-        } else c.drawPath(Path().apply { moveTo(x-12,y-21);lineTo(x+20,y);lineTo(x-12,y+21);close() },p)
+        } else c.drawPath(Path().apply { moveTo(x-13,y-20);lineTo(x+17,y);lineTo(x-13,y+20);close() },p)
 
         val r = RectF(s.lcd)
         val h = r.height()
@@ -177,7 +147,7 @@ internal object WidgetFace {
             c.restore()
         }
         val title = state.title.ifBlank { "SpotMel" }
-        if (!scrolls(title, titlePaint(ctx, id, s), titleWidth(id, s))) label(title, true, h * .34f, titleEnd)
+        label(title, true, h * .34f, titleEnd)
         label(state.artist.ifBlank { "SpotMel" }, false, h * .60f, artistEnd)
         val liked = ctx.getDrawable(if (state.isLiked) R.drawable.ic_widget_heart_filled else R.drawable.ic_widget_heart_outline)!!.mutate()
         liked.setTint(if (state.isLiked) s.accent else ink)

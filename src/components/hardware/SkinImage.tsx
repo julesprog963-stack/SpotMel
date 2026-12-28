@@ -1,10 +1,6 @@
 import { useEffect, useRef, type ImgHTMLAttributes } from "react";
 
-type Props = ImgHTMLAttributes<HTMLImageElement> & {
-  src: string;
-  /** Defer heavy offscreen resampling so hidden layers do not contend with slide-up transitions. */
-  defer?: boolean;
-};
+type Props = ImgHTMLAttributes<HTMLImageElement> & { src: string };
 
 // Persist resampled blob URLs across opens so reopening a chassis from minimized never stutters or flashes blank.
 const resampledCache = new Map<string, string>();
@@ -54,7 +50,7 @@ function sharpen(source: HTMLImageElement) {
 
 // Keep the native image for fast first paint, small previews and older WebViews.
 // Only the displayed skin needs a high-quality resample at physical pixel size.
-export function SkinImage({ src, defer = false, ...props }: Props) {
+export function SkinImage({ src, ...props }: Props) {
   const image = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
@@ -65,7 +61,6 @@ export function SkinImage({ src, defer = false, ...props }: Props) {
 
     let generation = 0;
     let lastWidth = 0;
-    let deferTimer: number | null = null;
     const original = new Image();
     original.src = src;
 
@@ -116,24 +111,14 @@ export function SkinImage({ src, defer = false, ...props }: Props) {
     const observer = new ResizeObserver(([entry]) => {
       const width = Math.min(1440, Math.round(entry.contentRect.width * window.devicePixelRatio));
       // Local asset decoding may be unavailable under a restrictive WebView.
-      const hit = resampledCache.get(`${src}::${width}`);
-      if (hit || !defer) {
-        void render(width).catch(() => {});
-        return;
-      }
-      if (deferTimer !== null) window.clearTimeout(deferTimer);
-      deferTimer = window.setTimeout(() => {
-        deferTimer = null;
-        void render(width).catch(() => {});
-      }, 360);
+      void render(width).catch(() => {});
     });
     observer.observe(element);
     return () => {
       generation++;
-      if (deferTimer !== null) window.clearTimeout(deferTimer);
       observer.disconnect();
     };
-  }, [src, defer]);
+  }, [src]);
 
-  return <img key={src} ref={image} src={src} decoding="sync" {...props} />;
+  return <img key={src} ref={image} src={src} {...props} />;
 }

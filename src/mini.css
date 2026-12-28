@@ -25,7 +25,7 @@
   .mobile-mini-player[data-shell=classic] { --shell:url('./assets/mini/classic.webp'); --button:#32333a; --light:#b7d9ff; --key:75.1%; --key-y:51.1%; }
   .mobile-mini-player[data-shell=cyber] { --shell:url('./assets/mini/cyber.webp'); --light:#61e5ff; --key:75.2%; --key-y:50.6%; }
   .mobile-mini-player[data-shell=titanium] { --shell:url('./assets/mini/titanium.webp'); --light:#ffcb79; --key:75.4%; --key-y:49.8%; }
-  .mobile-mini-player[data-shell=minimal] { --shell:url('./assets/mini/minimal.webp'); --key:73.8%; --key-y:51.4%; }
+  .mobile-mini-player[data-shell=minimal] { --shell:url('./assets/mini/minimal.webp'); --key:75.16%; --key-y:51.38%; }
   [data-shell] .mobile-mini-main {
     position:absolute; left:var(--lcd-left); width:calc(var(--lcd-width) - 6%); top:var(--mid);
     height:56%; transform:translateY(-50%); padding:0 0 0 1.2%; gap:1.4cqw;
@@ -67,17 +67,26 @@
   .app-shell:has(> .mobile-mini-player[data-shell]) .main-content {
     scroll-padding-bottom: min(112px, 26vw);
   }
-  .mobile-mini-meta .mini-title { display:flex; min-width:0; overflow:hidden; }
-  .mini-title b { flex:none; font:inherit; }
-  .mini-title b[aria-hidden] { display:none; }
-  .mini-title[data-scroll] b {
-    display:block;
-    margin-right:26px;
-    animation:mini-title-loop var(--cycle) linear 1s infinite;
-  }
-  .mini-title[data-scroll] {
-    mask-image:linear-gradient(to right,black calc(100% - 6px),transparent);
-  }
+}
+:is(.mobile-mini-meta, .hw-oled-title) .mini-title {
+  display:flex;
+  width:100%;
+  min-width:0;
+  overflow:hidden;
+  white-space:nowrap;
+}
+.mini-title b { flex:none; font:inherit; white-space:nowrap; }
+.mini-title b[aria-hidden] { display:none; }
+.mini-title[data-scroll] b[aria-hidden] { display:block; }
+.mini-title[data-scroll] b {
+  display:block;
+  margin-right:26px;
+  animation:mini-title-loop var(--cycle, 8s) linear 1s infinite;
+  will-change:transform;
+}
+.mini-title[data-scroll] {
+  mask-image:linear-gradient(to right,black calc(100% - 10px),transparent);
+  -webkit-mask-image:linear-gradient(to right,black calc(100% - 10px),transparent);
 }
 @keyframes mini-title-loop {
   to { transform:translateX(calc(-100% - 26px)); }
