@@ -37,9 +37,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaController
@@ -58,6 +63,132 @@ import java.util.concurrent.TimeUnit
 
 private const val STREAM_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+private const val GOOG_CHUNK_BYTES = 1_500_000L
+
+/**
+ * Fetches googlevideo.com streams in bounded HTTP Range chunks so YouTube's CDN
+ * does not throttle a single long-lived connection mid-song on mobile networks.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class ChunkedGoogDataSource(
+    private val upstream: HttpDataSource
+) : DataSource {
+    private var baseSpec: DataSpec? = null
+    private var currentUri: Uri? = null
+    private var chunked = false
+    private var nextPos = 0L
+    private var remainingTotal = C.LENGTH_UNSET.toLong()
+    private var chunkRemaining = 0L
+    private var isOpen = false
+
+    override fun addTransferListener(transferListener: TransferListener) {
+        upstream.addTransferListener(transferListener)
+    }
+
+    override fun open(dataSpec: DataSpec): Long {
+        baseSpec = dataSpec
+        currentUri = dataSpec.uri
+        val host = dataSpec.uri.host?.lowercase().orEmpty()
+        chunked = host.endsWith(".googlevideo.com") && dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET
+        if (!chunked) {
+            val len = upstream.open(dataSpec)
+            isOpen = true
+            return len
+        }
+        nextPos = dataSpec.position
+        remainingTotal = dataSpec.length
+        return openNextChunk(isInitial = true)
+    }
+
+    private fun parseTotalLengthFromHeaders(): Long {
+        val headers = upstream.responseHeaders
+        val rangeHeader = headers.entries
+            .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
+            ?.value
+            ?.firstOrNull()
+            ?: return C.LENGTH_UNSET.toLong()
+        val slash = rangeHeader.lastIndexOf('/')
+        if (slash < 0 || slash + 1 >= rangeHeader.length) return C.LENGTH_UNSET.toLong()
+        return rangeHeader.substring(slash + 1).trim().toLongOrNull() ?: C.LENGTH_UNSET.toLong()
+    }
+
+    private fun openNextChunk(isInitial: Boolean): Long {
+        val spec = baseSpec ?: throw java.io.IOException("Missing DataSpec")
+        val reqLen = if (remainingTotal != C.LENGTH_UNSET.toLong()) {
+            minOf(GOOG_CHUNK_BYTES, remainingTotal)
+        } else {
+            GOOG_CHUNK_BYTES
+        }
+        if (reqLen <= 0L) return C.LENGTH_UNSET.toLong()
+        val chunkSpec = spec.buildUpon()
+            .setPosition(nextPos)
+            .setLength(reqLen)
+            .build()
+        val openedLen = upstream.open(chunkSpec)
+        isOpen = true
+        val hasContentRange = upstream.responseHeaders.keys
+            .any { it.equals("Content-Range", ignoreCase = true) }
+        if (isInitial) {
+            if (!hasContentRange) {
+                // Server ignored Range (e.g. HTTP 200 full stream); read straight to EOF.
+                chunked = false
+                return openedLen
+            }
+            if (remainingTotal == C.LENGTH_UNSET.toLong()) {
+                val total = parseTotalLengthFromHeaders()
+                if (total != C.LENGTH_UNSET.toLong()) {
+                    remainingTotal = (total - nextPos).coerceAtLeast(0L)
+                }
+            }
+        }
+        chunkRemaining = if (openedLen != C.LENGTH_UNSET.toLong()) openedLen else reqLen
+        return if (isInitial) remainingTotal else openedLen
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (!chunked) return upstream.read(buffer, offset, length)
+        if (remainingTotal == 0L) return C.RESULT_END_OF_INPUT
+
+        val n = upstream.read(buffer, offset, length)
+        if (n > 0) {
+            nextPos += n
+            if (remainingTotal != C.LENGTH_UNSET.toLong()) {
+                remainingTotal = (remainingTotal - n).coerceAtLeast(0L)
+            }
+            if (chunkRemaining > 0L) {
+                chunkRemaining = (chunkRemaining - n).coerceAtLeast(0L)
+            }
+            return n
+        }
+        // End of current bounded chunk: transparently open the next Range chunk.
+        if (remainingTotal == 0L) return C.RESULT_END_OF_INPUT
+        val reachedShortEnd = chunkRemaining > 0L && remainingTotal == C.LENGTH_UNSET.toLong()
+        upstream.close()
+        isOpen = false
+        if (reachedShortEnd) return C.RESULT_END_OF_INPUT
+        val nextLen = openNextChunk(isInitial = false)
+        if (nextLen == 0L || nextLen == C.LENGTH_UNSET.toLong()) return C.RESULT_END_OF_INPUT
+        return read(buffer, offset, length)
+    }
+
+    override fun getUri(): Uri? = if (isOpen) upstream.uri ?: currentUri else currentUri
+
+    override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
+
+    override fun close() {
+        baseSpec = null
+        currentUri = null
+        chunked = false
+        chunkRemaining = 0L
+        remainingTotal = C.LENGTH_UNSET.toLong()
+        if (isOpen) {
+            isOpen = false
+            upstream.close()
+        }
+    }
+}
 
 private class SpotMelNewPipeDownloader : Downloader() {
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -515,16 +646,28 @@ object SpotMelAudioBridge {
         }
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun buildExoPlayer(context: Context): ExoPlayer {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(STREAM_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
-        val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpFactory)
+        val chunkedHttpFactory = DataSource.Factory { ChunkedGoogDataSource(httpFactory.createDataSource()) }
+        val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, chunkedHttpFactory)
+
+        // Preload full 3-5 min audio tracks quickly (bounded to 16 MB per deck) so
+        // brief 5G/Wi-Fi dips or googlevideo.com stalls never interrupt playback mid-song.
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(120_000, 300_000, 1_500, 3_000)
+            .setTargetBufferBytes(16 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBackBuffer(30_000, false)
+            .build()
 
         // Manage audio focus centrally so overlapping crossfade decks never fight for focus.
         val player = ExoPlayer.Builder(context.applicationContext)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
