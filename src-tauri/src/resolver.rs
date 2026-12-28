@@ -55,7 +55,9 @@ impl AudioResolver {
             .into_iter()
             .next()
             .ok_or_else(|| format!("No se encontró coincidencia en YouTube Music para '{}'", track.title))?;
-        let _ = self.db.save_track_match(track.provider, &track.id, &best);
+        if best.confidence >= 0.45 {
+            let _ = self.db.save_track_match(track.provider, &track.id, &best);
+        }
         Ok(best)
     }
 
@@ -67,7 +69,7 @@ impl AudioResolver {
             .collect::<Vec<_>>()
             .join(" ");
         let first_artist = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
-        let clean = strip_parens(&track.title);
+        let clean = strip_edition_suffix(&track.title);
 
         let mut queries = Vec::new();
         if let Some(ref isrc) = track.isrc {
@@ -327,12 +329,15 @@ pub fn update_yt_dlp_binary() -> Result<String, String> {
 
 fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
     let mut confidence = 0.0f32;
+    let cand_title_raw = cand.title.to_ascii_lowercase();
     let cand_title = normalize(&cand.title);
+    let cand_core = normalize(&strip_edition_suffix(&cand.title));
     let cand_uploader = cand.primary_artist().to_string();
     let is_topic = cand_uploader.trim().to_ascii_lowercase().ends_with("- topic");
     let uploader_norm = normalize(&cand_uploader.replace("- Topic", "").replace("- topic", ""));
 
-    let target_core = normalize(&strip_parens(&target.title));
+    let target_full_norm = normalize(&target.title);
+    let target_core = normalize(&strip_edition_suffix(&target.title));
     let target_artists: Vec<String> = target
         .artists
         .iter()
@@ -340,12 +345,27 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
         .filter(|s| !s.is_empty())
         .collect();
 
-    let cand_tokens: HashSet<&str> = cand_title.split_whitespace().collect();
-    let title_match = !target_core.is_empty()
-        && (cand_title.contains(&target_core)
-            || target_core
-                .split_whitespace()
-                .all(|tok| cand_tokens.contains(tok)));
+    let target_tokens: Vec<&str> = target_core.split_whitespace().collect();
+    let cand_tokens: HashSet<&str> = cand_core.split_whitespace().collect();
+    let cand_full_tokens: HashSet<&str> = cand_title.split_whitespace().collect();
+
+    let title_exact = !target_core.is_empty() && cand_core == target_core;
+    let title_contains = !target_core.is_empty()
+        && (cand_core.contains(&target_core)
+            || cand_title.contains(&target_core)
+            || (!target_tokens.is_empty()
+                && target_tokens.iter().all(|tok| cand_full_tokens.contains(tok))));
+
+    let token_overlap = if target_tokens.is_empty() {
+        0.0f32
+    } else {
+        let matched = target_tokens
+            .iter()
+            .filter(|tok| cand_tokens.contains(*tok) || cand_full_tokens.contains(*tok))
+            .count();
+        matched as f32 / target_tokens.len() as f32
+    };
+
     let uploader_match = !uploader_norm.is_empty()
         && target_artists
             .iter()
@@ -359,9 +379,18 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
         .map(|al| cand_title.contains(&al))
         .unwrap_or(false);
 
-    if title_match {
+    if title_exact {
+        confidence += 0.45;
+    } else if title_contains {
         confidence += 0.35;
+    } else if token_overlap >= 0.5 {
+        confidence += 0.20 * token_overlap;
+    } else if !target_tokens.is_empty() {
+        // Hard penalty when the core song title does not match (prevents matching
+        // e.g. "Getting Better - Remastered 2009" to "Something (Remastered 2009)").
+        confidence -= 0.45;
     }
+
     if uploader_match {
         confidence += 0.30;
     }
@@ -381,6 +410,27 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
     }
     if is_topic && uploader_match {
         confidence += 0.10;
+    }
+
+    // Small tie-breaker bonus when the candidate matches the requested edition/year (only if title matched).
+    if title_exact || title_contains {
+        let target_edition = target_full_norm
+            .strip_prefix(&target_core)
+            .unwrap_or("")
+            .trim();
+        if !target_edition.is_empty() {
+            for tok in target_edition.split_whitespace() {
+                let is_year = tok.len() == 4 && tok.bytes().all(|b| b.is_ascii_digit());
+                let is_qual = matches!(
+                    tok,
+                    "remaster" | "remastered" | "mix" | "remix" | "mono" | "stereo" | "live" | "acoustic" | "deluxe"
+                );
+                if (is_year || is_qual) && cand_title_raw.contains(tok) {
+                    confidence += 0.05;
+                    break;
+                }
+            }
+        }
     }
 
     // Penalize obvious non-studio variants unless requested in original title
@@ -419,6 +469,46 @@ fn normalize(s: &str) -> String {
         .join(" ")
 }
 
+fn strip_edition_suffix(raw: &str) -> String {
+    let base = strip_parens(raw);
+    for sep in [" - ", " – ", " — "] {
+        if let Some((head, tail)) = base.rsplit_once(sep) {
+            let head_t = head.trim();
+            if head_t.is_empty() {
+                continue;
+            }
+            let tail_low = tail.trim().to_ascii_lowercase();
+            let is_edition = [
+                "remaster",
+                "remix",
+                "mix",
+                "mono",
+                "stereo",
+                "deluxe",
+                "bonus track",
+                "single version",
+                "album version",
+                "radio edit",
+                "original version",
+                "explicit",
+                "clean",
+                "anniversary",
+                "edition",
+                "version",
+            ]
+            .iter()
+            .any(|kw| tail_low.contains(kw))
+                || tail_low
+                    .split_whitespace()
+                    .any(|tok| tok.len() == 4 && tok.bytes().all(|b| b.is_ascii_digit()));
+            if is_edition {
+                return head_t.to_string();
+            }
+        }
+    }
+    base
+}
+
 fn strip_parens(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut depth = 0usize;
@@ -431,4 +521,96 @@ fn strip_parens(raw: &str) -> String {
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::ArtistRef;
+
+    fn mk_track(id: &str, provider: MetadataProviderId, title: &str, artist: &str, dur_ms: u64) -> Track {
+        Track {
+            id: id.to_string(),
+            provider,
+            title: title.to_string(),
+            artists: vec![ArtistRef { id: String::new(), name: artist.to_string() }],
+            album: None,
+            duration_ms: dur_ms,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        }
+    }
+
+    #[test]
+    fn strip_edition_suffix_removes_remaster_and_mix_but_preserves_titles() {
+        assert_eq!(strip_edition_suffix("Getting Better - Remastered 2009"), "Getting Better");
+        assert_eq!(strip_edition_suffix("Modern Love - 2018 Remaster"), "Modern Love");
+        assert_eq!(strip_edition_suffix("Getting Better (2017 Mix)"), "Getting Better");
+        assert_eq!(strip_edition_suffix("Spider-Man - Theme"), "Spider-Man - Theme");
+    }
+
+    #[test]
+    fn rejects_wrong_song_even_when_artist_duration_and_remaster_match() {
+        let target = mk_track(
+            "3LtOmWpTXLhilL5odoKysR",
+            MetadataProviderId::Spotify,
+            "Getting Better - Remastered 2009",
+            "The Beatles",
+            168_120,
+        );
+        let wrong_song = mk_track(
+            "VWO3nEuWo4k",
+            MetadataProviderId::Ytmusic,
+            "Something (Remastered 2009)",
+            "The Beatles",
+            183_000,
+        );
+        let right_2017 = mk_track(
+            "-y1NbvOLhZo",
+            MetadataProviderId::Ytmusic,
+            "Getting Better (2017 Mix)",
+            "The Beatles",
+            168_000,
+        );
+        let right_2009 = mk_track(
+            "abcdefghijk",
+            MetadataProviderId::Ytmusic,
+            "Getting Better (Remastered 2009)",
+            "The Beatles",
+            168_000,
+        );
+
+        let s_wrong = score_candidate(&target, &wrong_song);
+        let s_2017 = score_candidate(&target, &right_2017);
+        let s_2009 = score_candidate(&target, &right_2009);
+
+        assert!(s_wrong.confidence < 0.2, "wrong song got {}", s_wrong.confidence);
+        assert!(s_2017.confidence >= 0.85, "right 2017 got {}", s_2017.confidence);
+        assert!(s_2009.confidence > s_2017.confidence, "2009 ({}) should beat 2017 ({})", s_2009.confidence, s_2017.confidence);
+    }
+
+    #[test]
+    fn modern_love_remaster_matches_plain_title_with_high_confidence() {
+        let target = mk_track(
+            "3gxEZXUjrNbl3TlSrTGbR5",
+            MetadataProviderId::Spotify,
+            "Modern Love - 2018 Remaster",
+            "David Bowie",
+            286_000,
+        );
+        let cand = mk_track(
+            "cHzVjGBxOJs",
+            MetadataProviderId::Ytmusic,
+            "Modern Love",
+            "David Bowie",
+            286_000,
+        );
+        let s = score_candidate(&target, &cand);
+        assert!(s.confidence >= 0.9, "got {}", s.confidence);
+    }
 }
