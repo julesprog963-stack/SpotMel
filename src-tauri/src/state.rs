@@ -1138,11 +1138,19 @@ impl PlayerCoordinator {
             }
             #[cfg(target_os = "android")]
             AudioEvent::RemoteToggleLike => {
+                use tauri::Manager;
                 // Drop the player guard before emit_state acquires it again.
                 let current = self.inner.lock().await.current_track.clone();
                 if let Some(track) = current {
-                    let _ = self.db.toggle_local_like(&track);
-                    let _ = self.app.emit("likes-updated", ());
+                    let svc = self.app.state::<crate::commands::AppServices>();
+                    if let Err(e) =
+                        crate::commands::toggle_like_track_inner(&self.app, &svc, track.clone())
+                            .await
+                    {
+                        eprintln!("RemoteToggleLike sync failed, falling back to local toggle: {e}");
+                        let _ = self.db.toggle_local_like(&track);
+                        let _ = self.app.emit("likes-updated", ());
+                    }
                     self.emit_state().await;
                 }
             }

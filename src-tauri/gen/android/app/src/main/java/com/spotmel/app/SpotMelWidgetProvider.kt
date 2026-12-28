@@ -12,10 +12,14 @@ import android.util.Base64
 import android.widget.RemoteViews
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
+import java.net.UnknownHostException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 class SpotMelWidgetProvider : AppWidgetProvider() {
 
@@ -181,6 +185,53 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
             "data:image/gif;base64,"
         )
 
+        private fun isPublicRoutableAddress(addr: InetAddress): Boolean {
+            if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress ||
+                addr.isSiteLocalAddress || addr.isMulticastAddress
+            ) {
+                return false
+            }
+            val raw = addr.address
+            if (raw.size == 4) {
+                val b0 = raw[0].toInt() and 0xFF
+                val b1 = raw[1].toInt() and 0xFF
+                // Block 0.0.0.0/8, CGNAT 100.64.0.0/10, benchmark 198.18.0.0/15, reserved 240.0.0.0/4
+                if (b0 == 0 || (b0 == 100 && b1 in 64..127) || (b0 == 198 && b1 in 18..19) || b0 >= 240) {
+                    return false
+                }
+            } else if (raw.size == 16) {
+                val b0 = raw[0].toInt() and 0xFF
+                // Block IPv6 ULA fc00::/7
+                if ((b0 and 0xFE) == 0xFC) return false
+            }
+            return true
+        }
+
+        // Resolve and validate once at connect time to prevent DNS rebinding (no TOCTOU window).
+        private val pinnedPublicDns = object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> {
+                val host = hostname.lowercase()
+                if (host.isEmpty() || host == "localhost" || host.endsWith(".local")) {
+                    throw UnknownHostException("Blocked host: $hostname")
+                }
+                val addrs = InetAddress.getAllByName(hostname).toList()
+                if (addrs.isEmpty() || addrs.any { !isPublicRoutableAddress(it) }) {
+                    throw UnknownHostException("Blocked non-public address for $hostname")
+                }
+                return addrs
+            }
+        }
+
+        private val coverHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .dns(pinnedPublicDns)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .connectTimeout(6, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+                .build()
+        }
+
         private fun isSafePublicHttpsUrl(raw: String): URL? {
             return runCatching {
                 val parsed = URL(raw)
@@ -189,28 +240,6 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
                 if (!parsed.userInfo.isNullOrEmpty()) return null
                 val host = parsed.host?.lowercase().orEmpty()
                 if (host.isEmpty() || host == "localhost" || host.endsWith(".local")) return null
-                val addrs = InetAddress.getAllByName(host)
-                if (addrs.isEmpty()) return null
-                for (addr in addrs) {
-                    if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress ||
-                        addr.isSiteLocalAddress || addr.isMulticastAddress
-                    ) {
-                        return null
-                    }
-                    val raw = addr.address
-                    if (raw.size == 4) {
-                        val b0 = raw[0].toInt() and 0xFF
-                        val b1 = raw[1].toInt() and 0xFF
-                        // Block 0.0.0.0/8, CGNAT 100.64.0.0/10, benchmark 198.18.0.0/15, reserved 240.0.0.0/4
-                        if (b0 == 0 || (b0 == 100 && b1 in 64..127) || (b0 == 198 && b1 in 18..19) || b0 >= 240) {
-                            return null
-                        }
-                    } else if (raw.size == 16) {
-                        val b0 = raw[0].toInt() and 0xFF
-                        // Block IPv6 ULA fc00::/7
-                        if ((b0 and 0xFE) == 0xFC) return null
-                    }
-                }
                 parsed
             }.getOrNull()
         }
@@ -248,23 +277,18 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
                         }
                         coverUrl.startsWith("https://", ignoreCase = true) -> {
                             val url = isSafePublicHttpsUrl(coverUrl) ?: return@runCatching null
-                            val conn = (url.openConnection() as HttpURLConnection).apply {
-                                connectTimeout = 6000
-                                readTimeout = 6000
-                                instanceFollowRedirects = false
-                            }
-                            try {
-                                val ct = conn.contentType?.lowercase().orEmpty()
-                                if (conn.responseCode !in 200..299 || !ct.startsWith("image/") || ct.contains("svg")) {
+                            val req = Request.Builder().url(url).get().build()
+                            coverHttpClient.newCall(req).execute().use { resp ->
+                                val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+                                val body = resp.body
+                                if (!resp.isSuccessful || body == null || !ct.startsWith("image/") || ct.contains("svg")) {
                                     null
                                 } else {
-                                    conn.inputStream.use { stream ->
+                                    body.byteStream().use { stream ->
                                         val bytes = readBoundedBytes(stream, MAX_COVER_BYTES) ?: return@use null
                                         decodeScaled(bytes)
                                     }
                                 }
-                            } finally {
-                                conn.disconnect()
                             }
                         }
                         else -> null

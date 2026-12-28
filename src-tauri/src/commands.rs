@@ -1482,6 +1482,14 @@ pub async fn toggle_like_track(
     svc: State<'_, AppServices>,
     track: Track,
 ) -> Result<bool, String> {
+    toggle_like_track_inner(&app, &svc, track).await
+}
+
+pub(crate) async fn toggle_like_track_inner(
+    app: &AppHandle,
+    svc: &AppServices,
+    track: Track,
+) -> Result<bool, String> {
     let settings = svc.db.load_app_settings();
     let key = track.key();
     let sig = track_canonical_signature(&track);
@@ -1566,7 +1574,7 @@ pub async fn toggle_like_track(
         }
     }
     if liked_now {
-        auto_download_if_needed(&app, &svc.db, &svc.downloads, Some("liked"), track);
+        auto_download_if_needed(app, &svc.db, &svc.downloads, Some("liked"), track);
     }
     let _ = app.emit("likes-updated", ());
     Ok(liked_now)

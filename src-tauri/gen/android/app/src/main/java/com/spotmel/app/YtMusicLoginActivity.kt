@@ -136,11 +136,12 @@ class YtMusicLoginActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): Boolean {
-                val url = request?.url?.toString() ?: return false
+                val uri = request?.url ?: return true
+                val url = uri.toString()
                 if (tryCaptureYtMusicSession(url)) {
                     return true
                 }
-                return false
+                return !isAllowedYtMusicLoginUrl(uri)
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -169,6 +170,25 @@ class YtMusicLoginActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmusic.youtube.com%2F")
+    }
+
+    private fun isAllowedYtMusicLoginUrl(uri: android.net.Uri): Boolean {
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "https" || uri.port != -1 || !uri.userInfo.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        if (host.isEmpty()) return false
+        val exactOrSubdomain = listOf(
+            "youtube.com",
+            "youtu.be",
+            "google.com",
+            "gstatic.com",
+            "googleapis.com",
+            "googleusercontent.com",
+            "googlevideo.com",
+            "ytimg.com"
+        )
+        return exactOrSubdomain.any { host == it || host.endsWith(".$it") } ||
+            GOOGLE_REGIONAL_ACCOUNTS_REGEX.matches(host)
     }
 
     private fun tryCaptureYtMusicSession(url: String): Boolean {
@@ -203,6 +223,11 @@ class YtMusicLoginActivity : AppCompatActivity() {
             }
         }
         finish()
+    }
+
+    companion object {
+        private val GOOGLE_REGIONAL_ACCOUNTS_REGEX =
+            Regex("^accounts\\.google\\.[a-z]{2,3}(\\.[a-z]{2})?$")
     }
 
     override fun onDestroy() {

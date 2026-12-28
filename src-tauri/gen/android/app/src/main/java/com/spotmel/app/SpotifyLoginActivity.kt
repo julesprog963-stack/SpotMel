@@ -136,11 +136,12 @@ class SpotifyLoginActivity : AppCompatActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): Boolean {
-                val url = request?.url?.toString() ?: return false
+                val uri = request?.url ?: return true
+                val url = uri.toString()
                 if (tryCaptureSpotifySession(url)) {
                     return true
                 }
-                return false
+                return !isAllowedSpotifyLoginUrl(uri)
             }
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -169,6 +170,30 @@ class SpotifyLoginActivity : AppCompatActivity() {
         })
 
         webView.loadUrl("https://accounts.spotify.com/")
+    }
+
+    private fun isAllowedSpotifyLoginUrl(uri: android.net.Uri): Boolean {
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "https" || uri.port != -1 || !uri.userInfo.isNullOrEmpty()) return false
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
+        if (host.isEmpty()) return false
+        val exactOrSubdomain = listOf(
+            "spotify.com",
+            "scdn.co",
+            "spotifycdn.com",
+            "google.com",
+            "gstatic.com",
+            "googleusercontent.com",
+            "appleid.apple.com",
+            "facebook.com",
+            "fbcdn.net",
+            "recaptcha.net",
+            "hcaptcha.com",
+            "arkoselabs.com",
+            "funcaptcha.com"
+        )
+        return exactOrSubdomain.any { host == it || host.endsWith(".$it") } ||
+            GOOGLE_REGIONAL_ACCOUNTS_REGEX.matches(host)
     }
 
     private fun tryCaptureSpotifySession(url: String): Boolean {
@@ -218,6 +243,11 @@ class SpotifyLoginActivity : AppCompatActivity() {
             runCatching { SpotMelAudioBridge.nativeOnSpotifyAuthError("Inicio de sesión cancelado") }
         }
         finish()
+    }
+
+    companion object {
+        private val GOOGLE_REGIONAL_ACCOUNTS_REGEX =
+            Regex("^accounts\\.google\\.[a-z]{2,3}(\\.[a-z]{2})?$")
     }
 
     override fun onDestroy() {

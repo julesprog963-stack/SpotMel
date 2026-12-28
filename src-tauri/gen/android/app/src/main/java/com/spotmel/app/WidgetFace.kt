@@ -157,21 +157,31 @@ internal object WidgetFace {
             c.drawCircle(art.centerX(),art.centerY(),size*.12f,p)
         }
         c.restore()
-        val start = art.right+16
-        val end = w-68
-        fun label(value:String, bold:Boolean, baseline:Float) {
+        val start = art.right + 16f
+        val titleEnd = w - 68f
+        val artistEnd = if (mono) w - 138f else w - 68f
+        fun label(value: String, bold: Boolean, baseline: Float, maxRight: Float) {
+            val avail = (maxRight - start).coerceAtLeast(16f)
             p.typeface = face(ctx, id)
             p.color = ink
-            p.textSize = (if(bold) 40f else 31f) * scaleFor(id)
-            if (p.measureText(value)>end-start) p.textSize -= 5f
-            c.drawText(TextUtils.ellipsize(value,p,end-start,TextUtils.TruncateAt.END).toString(),start,baseline,p)
+            p.textSize = (if (bold) 39f else 30f) * scaleFor(id)
+            if (p.measureText(value) > avail) p.textSize = (p.textSize - 5f).coerceAtLeast(16f)
+            c.save()
+            c.clipRect(start, 0f, maxRight, h - 24f)
+            c.drawText(
+                TextUtils.ellipsize(value, p, avail, TextUtils.TruncateAt.END).toString(),
+                start,
+                baseline,
+                p
+            )
+            c.restore()
         }
         val title = state.title.ifBlank { "SpotMel" }
-        if (!scrolls(title, titlePaint(ctx, id,s), titleWidth(id,s))) label(title,true,h*.36f)
-        label(state.artist.ifBlank { "SpotMel" },false,h*.64f)
-        val liked = ctx.getDrawable(if(state.isLiked) R.drawable.ic_widget_heart_filled else R.drawable.ic_widget_heart_outline)!!.mutate()
+        if (!scrolls(title, titlePaint(ctx, id, s), titleWidth(id, s))) label(title, true, h * .34f, titleEnd)
+        label(state.artist.ifBlank { "SpotMel" }, false, h * .60f, artistEnd)
+        val liked = ctx.getDrawable(if (state.isLiked) R.drawable.ic_widget_heart_filled else R.drawable.ic_widget_heart_outline)!!.mutate()
         liked.setTint(if (state.isLiked) s.accent else ink)
-        liked.setBounds(w.toInt()-62,14,w.toInt()-12,64)
+        liked.setBounds(w.toInt() - 58, 12, w.toInt() - 14, 56)
         liked.draw(c)
         val barRight = if (mono) w - 140f else w - 18f
         val barTop = h - 23f
@@ -183,11 +193,11 @@ internal object WidgetFace {
         if (fillRight > start) {
             c.drawRoundRect(start, barTop, fillRight, barBottom, 5f, 5f, p)
         }
-        if(mono) for(i in 0..10) {
-            val left = w-125+i*10
-            val bars = if(state.isPlaying) 1+(i*7+state.progress/2)%5 else 1
+        if (mono) for (i in 0..10) {
+            val left = w - 125f + i * 10f
+            val bars = if (state.isPlaying) 1 + (i * 7 + state.progress / 2) % 4 else 1
             p.color = s.accent
-            for(j in 0 until bars) c.drawRect(left,h-19-j*9,left+7,h-12-j*9,p)
+            for (j in 0 until bars) c.drawRect(left, h - 19f - j * 8f, left + 7f, h - 13f - j * 8f, p)
         }
         return face
     }
