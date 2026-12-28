@@ -301,6 +301,7 @@ pub fn spawn_local_enrichment(
         };
 
         let mut updated_count = 0usize;
+        let mut pending_patches: Vec<Track> = Vec::new();
         for mut track in candidates {
             if db.load_app_settings().offline_mode {
                 break;
@@ -393,20 +394,20 @@ pub fn spawn_local_enrichment(
 
                         if album_is_folder_or_missing {
                             if let Some(mut m_album) = matched.album {
-                                m_album.cover_url = track.cover_url.clone().or(m_album.cover_url);
+                                // Keep album.cover_url empty when track.cover_url is already set to avoid duplicating base64 art.
+                                m_album.cover_url = if track.cover_url.is_some() {
+                                    None
+                                } else {
+                                    m_album.cover_url
+                                };
                                 track.album = Some(m_album);
                                 changed = true;
-                            } else if let Some(ref cover) = track.cover_url {
-                                if let Some(ref mut existing_al) = track.album {
-                                    if existing_al.cover_url.is_none() {
-                                        existing_al.cover_url = Some(cover.clone());
-                                        changed = true;
-                                    }
-                                } else {
+                            } else if track.album.is_none() {
+                                if track.cover_url.is_some() {
                                     track.album = Some(AlbumRef {
                                         id: String::new(),
                                         name: matched.title,
-                                        cover_url: Some(cover.clone()),
+                                        cover_url: None,
                                     });
                                     changed = true;
                                 }
@@ -418,8 +419,10 @@ pub fn spawn_local_enrichment(
                 if changed {
                     if db.upsert_local_track(&track).is_ok() {
                         updated_count += 1;
-                        if updated_count == 1 || updated_count % 5 == 0 {
-                            let _ = app.emit("local-tracks-updated", db.list_local_tracks());
+                        pending_patches.push(track.clone());
+                        if updated_count == 1 || pending_patches.len() >= 5 {
+                            let batch = std::mem::take(&mut pending_patches);
+                            let _ = app.emit("local-tracks-patched", batch);
                         }
                     }
                 }
@@ -432,8 +435,8 @@ pub fn spawn_local_enrichment(
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
 
-        if updated_count > 0 {
-            let _ = app.emit("local-tracks-updated", db.list_local_tracks());
+        if !pending_patches.is_empty() {
+            let _ = app.emit("local-tracks-patched", pending_patches);
         }
 
         // Backfill offline lyrics gently for already-completed downloads (for users upgrading from older versions)

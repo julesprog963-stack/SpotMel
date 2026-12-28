@@ -3416,3 +3416,52 @@
   justify-content: space-between;
   gap: 8px;
 }
+
+/* Disable expensive GPU backdrop blur passes on low/mid-spec devices and reduced-transparency prefs */
+html[data-low-spec="true"] .mobile-mini-player,
+html[data-low-spec="true"] .mobile-bottom-nav,
+html[data-low-spec="true"] .mobile-drawer-backdrop,
+html[data-low-spec="true"] .mobile-create-backdrop,
+html[data-low-spec="true"] .update-modal-backdrop,
+html[data-low-spec="true"] .spotmel-dialog::backdrop,
+html[data-low-spec="true"] .player-dismiss-backdrop,
+html[data-low-spec="true"] .quick-tile,
+html[data-low-spec="true"] .toast-banner,
+html[data-low-spec="true"] .profile-edit-panel,
+html[data-low-spec="true"] .profile-cloud-pill,
+html[data-low-spec="true"] .welcome-sig-badge,
+html[data-low-spec="true"] .welcome-choice-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-low-spec="true"] .mobile-mini-player {
+  background: color-mix(in srgb, var(--bg-elevated) 96%, black);
+}
+
+html[data-low-spec="true"] .mobile-bottom-nav {
+  background: color-mix(in srgb, var(--bg-canvas) 98%, black);
+}
+
+html[data-low-spec="true"] .quick-tile {
+  background: rgba(17, 19, 23, 0.94) !important;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .mobile-mini-player,
+  .mobile-bottom-nav,
+  .mobile-drawer-backdrop,
+  .mobile-create-backdrop,
+  .update-modal-backdrop,
+  .spotmel-dialog::backdrop,
+  .player-dismiss-backdrop,
+  .quick-tile,
+  .toast-banner,
+  .profile-edit-panel,
+  .profile-cloud-pill,
+  .welcome-sig-badge,
+  .welcome-choice-btn {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}

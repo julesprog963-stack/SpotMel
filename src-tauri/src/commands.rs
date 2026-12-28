@@ -1958,7 +1958,7 @@ pub async fn pick_local_music_dir(app: AppHandle) -> Result<Option<String>, Stri
 pub async fn scan_local_files(
     app: AppHandle,
     svc: State<'_, AppServices>,
-) -> Result<Vec<Track>, String> {
+) -> Result<crate::db::LocalLibraryPayload, String> {
     #[cfg(target_os = "android")]
     {
         let settings = svc.db.load_app_settings();
@@ -1972,23 +1972,26 @@ pub async fn scan_local_files(
     }
     let settings = svc.db.load_app_settings();
     let db = svc.db.clone();
+    let db_for_payload = svc.db.clone();
     let dirs = settings.local_music_dirs;
-    let tracks = tokio::task::spawn_blocking(move || scan_local_tracks_platform(&db, &dirs))
-        .await
-        .map_err(|e| e.to_string())??;
-    let _ = app.emit("local-tracks-updated", &tracks);
+    let payload = tokio::task::spawn_blocking(move || {
+        scan_local_tracks_platform(&db, &dirs)?;
+        Ok::<_, String>(db_for_payload.list_local_library_payload())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     crate::local_enrich::spawn_local_enrichment(
         app,
         svc.db.clone(),
         svc.http.clone(),
         svc.ytmusic.clone(),
     );
-    Ok(tracks)
+    Ok(payload)
 }
 
 #[tauri::command]
-pub fn list_local_files(svc: State<'_, AppServices>) -> Vec<Track> {
-    svc.db.list_local_tracks()
+pub fn list_local_files(svc: State<'_, AppServices>) -> crate::db::LocalLibraryPayload {
+    svc.db.list_local_library_payload()
 }
 
 #[tauri::command]

@@ -1873,8 +1873,9 @@ h3,
   }
 
   html[data-low-spec="true"] .player-dismiss-backdrop {
-    backdrop-filter: blur(5px) !important;
-    -webkit-backdrop-filter: blur(5px) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(6, 8, 12, 0.78) !important;
   }
 
   .swipe-queue-hint {

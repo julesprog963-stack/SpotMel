@@ -937,7 +937,8 @@ object SpotMelAudioBridge {
             JSONObject()
                 .put("id", al)
                 .put("name", al)
-                .put("coverUrl", coverUrl ?: JSONObject.NULL)
+                // Avoid duplicating base64 artwork inside album; UI reads track.coverUrl.
+                .put("coverUrl", JSONObject.NULL)
         }
         return JSONObject()
             .put("id", id)

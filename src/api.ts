@@ -25,6 +25,31 @@ import type {
   UpdateInfo,
 } from "./types";
 
+export interface LocalLibraryPayload {
+  tracks: Track[];
+  covers: Record<string, string>;
+}
+
+/** Resolve deduplicated `cvr:<hash>` artwork refs back into shared JS string references. */
+export function hydrateLocalLibrary(payload: LocalLibraryPayload): Track[] {
+  const { tracks, covers } = payload;
+  if (!covers || Object.keys(covers).length === 0) return tracks;
+  return tracks.map((t) => {
+    const resolvedCover = t.coverUrl ? (covers[t.coverUrl] ?? t.coverUrl) : null;
+    const resolvedAlbumCover = t.album?.coverUrl
+      ? (covers[t.album.coverUrl] ?? t.album.coverUrl)
+      : null;
+    const coverChanged = resolvedCover !== t.coverUrl;
+    const albumChanged = t.album != null && resolvedAlbumCover !== t.album.coverUrl;
+    if (!coverChanged && !albumChanged) return t;
+    return {
+      ...t,
+      coverUrl: resolvedCover,
+      album: albumChanged && t.album ? { ...t.album, coverUrl: resolvedAlbumCover } : t.album,
+    };
+  });
+}
+
 export const api = {
   checkEnvironment: () => invoke<EnvDiagnostics>("check_environment"),
   getSettings: () => invoke<AppSettings>("get_settings"),
@@ -180,8 +205,14 @@ export const api = {
       tracks,
     }),
   listSyncedCollections: () => invoke<string[]>("list_synced_collections"),
-  scanLocalFiles: () => invoke<Track[]>("scan_local_files"),
-  listLocalFiles: () => invoke<Track[]>("list_local_files"),
+  scanLocalFiles: () =>
+    invoke<{ tracks: Track[]; covers: Record<string, string> }>("scan_local_files").then(
+      hydrateLocalLibrary,
+    ),
+  listLocalFiles: () =>
+    invoke<{ tracks: Track[]; covers: Record<string, string> }>("list_local_files").then(
+      hydrateLocalLibrary,
+    ),
   requestLocalAudioPermission: () => invoke<boolean>("request_local_audio_permission"),
   pickLocalMusicDir: () => invoke<string | null>("pick_local_music_dir"),
   updateYtDlp: () => invoke<string>("update_yt_dlp"),

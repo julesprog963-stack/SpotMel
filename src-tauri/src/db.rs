@@ -6,9 +6,116 @@ use crate::models::{
     RankedArtistStat, RankedTrackStat, ShuffleMode, Track,
 };
 use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+const LOCAL_COVER_PREFIX: &str = "cvr:";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalLibraryPayload {
+    pub tracks: Vec<Track>,
+    pub covers: HashMap<String, String>,
+}
+
+fn hash_cover_ref(data_url: &str) -> String {
+    let digest = Sha256::digest(data_url.as_bytes());
+    let mut out = String::with_capacity(LOCAL_COVER_PREFIX.len() + 24);
+    out.push_str(LOCAL_COVER_PREFIX);
+    for b in &digest[..12] {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn strip_duplicate_album_cover(track: &mut Track) {
+    if track.cover_url.is_some() {
+        if let Some(ref mut al) = track.album {
+            if al.cover_url.is_some() && al.cover_url == track.cover_url {
+                al.cover_url = None;
+            }
+        }
+    }
+}
+
+fn store_local_cover_dedup(
+    conn: &Connection,
+    track: &mut Track,
+    inserted_covers: &mut HashSet<String>,
+) -> Result<(), String> {
+    strip_duplicate_album_cover(track);
+    if let Some(ref raw) = track.cover_url {
+        if raw.starts_with("data:") {
+            let cover_ref = hash_cover_ref(raw);
+            if inserted_covers.insert(cover_ref.clone()) {
+                let mut stmt = conn
+                    .prepare_cached(
+                        "INSERT OR IGNORE INTO local_covers (hash, data_url) VALUES (?1, ?2)",
+                    )
+                    .map_err(|e| e.to_string())?;
+                stmt.execute(params![&cover_ref, raw])
+                    .map_err(|e| e.to_string())?;
+            }
+            track.cover_url = Some(cover_ref);
+        }
+    }
+    if let Some(ref mut al) = track.album {
+        if let Some(ref raw) = al.cover_url {
+            if raw.starts_with("data:") {
+                let cover_ref = hash_cover_ref(raw);
+                if inserted_covers.insert(cover_ref.clone()) {
+                    let mut stmt = conn
+                        .prepare_cached(
+                            "INSERT OR IGNORE INTO local_covers (hash, data_url) VALUES (?1, ?2)",
+                        )
+                        .map_err(|e| e.to_string())?;
+                    stmt.execute(params![&cover_ref, raw])
+                        .map_err(|e| e.to_string())?;
+                }
+                al.cover_url = Some(cover_ref);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn load_covers_map(conn: &Connection, refs: &HashSet<String>) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if refs.is_empty() {
+        return map;
+    }
+    if let Ok(mut stmt) = conn.prepare_cached("SELECT data_url FROM local_covers WHERE hash = ?1") {
+        for r in refs {
+            if let Ok(Some(data_url)) = stmt.query_row(params![r], |row| row.get::<_, String>(0)).optional() {
+                map.insert(r.clone(), data_url);
+            }
+        }
+    }
+    map
+}
+
+fn collect_cover_refs(tracks: &[Track]) -> HashSet<String> {
+    let mut refs = HashSet::new();
+    for t in tracks {
+        if let Some(ref c) = t.cover_url {
+            if c.starts_with(LOCAL_COVER_PREFIX) {
+                refs.insert(c.clone());
+            }
+        }
+        if let Some(ref al) = t.album {
+            if let Some(ref c) = al.cover_url {
+                if c.starts_with(LOCAL_COVER_PREFIX) {
+                    refs.insert(c.clone());
+                }
+            }
+        }
+    }
+    refs
+}
 
 #[derive(Clone)]
 pub struct Database {
@@ -111,7 +218,13 @@ impl Database {
             CREATE TABLE IF NOT EXISTS local_tracks (
                 file_path TEXT PRIMARY KEY,
                 track_json TEXT NOT NULL,
-                modified_at INTEGER NOT NULL
+                modified_at INTEGER NOT NULL,
+                file_sig TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS local_covers (
+                hash TEXT PRIMARY KEY,
+                data_url TEXT NOT NULL
             );
 
             CREATE TABLE IF NOT EXISTS play_events (
@@ -136,6 +249,29 @@ impl Database {
             ",
         )
         .map_err(|e| e.to_string())?;
+
+        // Idempotent migration for existing installs without local_tracks.file_sig
+        let has_file_sig = conn
+            .prepare("PRAGMA table_info(local_tracks)")
+            .and_then(|mut stmt| {
+                let mut found = false;
+                let mut rows = stmt.query([])?;
+                while let Some(row) = rows.next()? {
+                    if row.get::<_, String>(1).ok().as_deref() == Some("file_sig") {
+                        found = true;
+                        break;
+                    }
+                }
+                Ok(found)
+            })
+            .unwrap_or(false);
+        if !has_file_sig {
+            conn.execute(
+                "ALTER TABLE local_tracks ADD COLUMN file_sig TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -1879,7 +2015,10 @@ impl Database {
         };
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = unix_now();
-        let json = serde_json::to_string(track).map_err(|e| e.to_string())?;
+        let mut stored = track.clone();
+        let mut inserted_covers = HashSet::new();
+        store_local_cover_dedup(&conn, &mut stored, &mut inserted_covers)?;
+        let json = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
         conn.execute(
             "INSERT INTO local_tracks (file_path, track_json, modified_at) VALUES (?1, ?2, ?3)
              ON CONFLICT(file_path) DO UPDATE SET track_json = excluded.track_json, modified_at = excluded.modified_at",
@@ -1889,17 +2028,60 @@ impl Database {
         Ok(())
     }
 
+    pub fn list_local_track_cache(&self) -> HashMap<String, (String, Track)> {
+        let Ok(conn) = self.conn.lock() else {
+            return HashMap::new();
+        };
+        let Ok(mut stmt) =
+            conn.prepare("SELECT file_path, file_sig, track_json FROM local_tracks")
+        else {
+            return HashMap::new();
+        };
+        let mut map = HashMap::new();
+        if let Ok(rows) = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        }) {
+            for row in rows.flatten() {
+                if !row.1.is_empty() {
+                    if let Ok(parsed) = serde_json::from_str::<Track>(&row.2) {
+                        map.insert(row.0, (row.1, parsed));
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    #[cfg(any(target_os = "android", test))]
     pub fn replace_local_tracks(&self, tracks: &[Track]) -> Result<(), String> {
+        let items: Vec<(Track, String)> = tracks.iter().map(|t| (t.clone(), String::new())).collect();
+        self.replace_local_tracks_with_sigs(&items)
+    }
+
+    pub fn replace_local_tracks_with_sigs(
+        &self,
+        items: &[(Track, String)],
+    ) -> Result<(), String> {
         let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let mut existing_by_path: HashMap<String, Track> = HashMap::new();
+        let mut existing_by_path: HashMap<String, (String, String, Track)> = HashMap::new();
         {
-            if let Ok(mut stmt) = conn.prepare("SELECT file_path, track_json FROM local_tracks") {
+            if let Ok(mut stmt) =
+                conn.prepare("SELECT file_path, track_json, file_sig FROM local_tracks")
+            {
                 if let Ok(rows) = stmt.query_map([], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
                 }) {
                     for row in rows.flatten() {
                         if let Ok(parsed) = serde_json::from_str::<Track>(&row.1) {
-                            existing_by_path.insert(row.0, parsed);
+                            existing_by_path.insert(row.0, (row.1, row.2, parsed));
                         }
                     }
                 }
@@ -1907,77 +2089,185 @@ impl Database {
         }
 
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM local_tracks", [])
-            .map_err(|e| e.to_string())?;
         let now = unix_now();
-        for t in tracks {
-            let Some(ref path) = t.local_path else {
-                continue;
-            };
-            let mut merged = t.clone();
-            if let Some(prev) = existing_by_path.get(path) {
-                if crate::lyrics::is_generic_artist(merged.primary_artist())
-                    && !prev.artists.is_empty()
-                    && !crate::lyrics::is_generic_artist(prev.primary_artist())
-                {
-                    merged.artists = prev.artists.clone();
-                }
-                let prev_is_offline_art = prev
-                    .cover_url
-                    .as_deref()
-                    .map(|u| u.starts_with("data:"))
-                    .unwrap_or(false);
-                if (merged.cover_url.is_none() || prev_is_offline_art) && prev.cover_url.is_some() {
-                    merged.cover_url = prev.cover_url.clone();
-                }
-                let merged_album_is_folder = merged
-                    .album
-                    .as_ref()
-                    .zip(merged.local_folder.as_deref())
-                    .map(|(al, folder)| al.name.eq_ignore_ascii_case(folder))
-                    .unwrap_or(false);
-                if (merged.album.is_none() || merged_album_is_folder) && prev.album.is_some() {
-                    let mut al = prev.album.clone().unwrap();
-                    if merged.cover_url.is_some() {
-                        al.cover_url = merged.cover_url.clone();
+        let mut kept_paths: HashSet<String> = HashSet::with_capacity(items.len());
+        let mut inserted_covers: HashSet<String> = HashSet::new();
+        let mut deleted_any = false;
+
+        {
+            let mut upsert_stmt = tx
+                .prepare_cached(
+                    "INSERT INTO local_tracks (file_path, track_json, modified_at, file_sig)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(file_path) DO UPDATE SET
+                       track_json = excluded.track_json,
+                       modified_at = excluded.modified_at,
+                       file_sig = excluded.file_sig",
+                )
+                .map_err(|e| e.to_string())?;
+
+            for (t, sig) in items {
+                let Some(ref path) = t.local_path else {
+                    continue;
+                };
+                kept_paths.insert(path.clone());
+                let mut merged = t.clone();
+                strip_duplicate_album_cover(&mut merged);
+
+                let mut prev_sig = "";
+                let mut prev_json = "";
+                if let Some((pj, ps, prev)) = existing_by_path.get(path) {
+                    prev_json = pj.as_str();
+                    prev_sig = ps.as_str();
+                    if crate::lyrics::is_generic_artist(merged.primary_artist())
+                        && !prev.artists.is_empty()
+                        && !crate::lyrics::is_generic_artist(prev.primary_artist())
+                    {
+                        merged.artists = prev.artists.clone();
                     }
-                    merged.album = Some(al);
+                    let prev_is_offline_art = prev
+                        .cover_url
+                        .as_deref()
+                        .map(|u| u.starts_with("data:") || u.starts_with(LOCAL_COVER_PREFIX))
+                        .unwrap_or(false);
+                    if (merged.cover_url.is_none() || prev_is_offline_art)
+                        && prev.cover_url.is_some()
+                    {
+                        merged.cover_url = prev.cover_url.clone();
+                    }
+                    let merged_album_is_folder = merged
+                        .album
+                        .as_ref()
+                        .zip(merged.local_folder.as_deref())
+                        .map(|(al, folder)| al.name.eq_ignore_ascii_case(folder))
+                        .unwrap_or(false);
+                    if (merged.album.is_none() || merged_album_is_folder) && prev.album.is_some() {
+                        let mut al = prev.album.clone().unwrap();
+                        al.cover_url = None;
+                        merged.album = Some(al);
+                    }
+                    if merged.duration_ms == 0 && prev.duration_ms > 0 {
+                        merged.duration_ms = prev.duration_ms;
+                    }
+                    if merged.title == *path && !prev.title.is_empty() {
+                        merged.title = prev.title.clone();
+                    }
                 }
-                if merged.duration_ms == 0 && prev.duration_ms > 0 {
-                    merged.duration_ms = prev.duration_ms;
-                }
-                if merged.title == *path && !prev.title.is_empty() {
-                    merged.title = prev.title.clone();
+
+                store_local_cover_dedup(&tx, &mut merged, &mut inserted_covers)?;
+                let effective_sig = if sig.is_empty() { prev_sig } else { sig.as_str() };
+                let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
+                if json != prev_json || effective_sig != prev_sig {
+                    upsert_stmt
+                        .execute(params![path, json, now, effective_sig])
+                        .map_err(|e| e.to_string())?;
                 }
             }
-            let json = serde_json::to_string(&merged).map_err(|e| e.to_string())?;
-            tx.execute(
-                "INSERT INTO local_tracks (file_path, track_json, modified_at) VALUES (?1, ?2, ?3)",
-                params![path, json, now],
-            )
-            .map_err(|e| e.to_string())?;
         }
+
+        {
+            let mut del_stmt = tx
+                .prepare_cached("DELETE FROM local_tracks WHERE file_path = ?1")
+                .map_err(|e| e.to_string())?;
+            for old_path in existing_by_path.keys() {
+                if !kept_paths.contains(old_path) {
+                    del_stmt.execute(params![old_path]).map_err(|e| e.to_string())?;
+                    deleted_any = true;
+                }
+            }
+        }
+
+        if deleted_any {
+            let mut still_used = HashSet::new();
+            if let Ok(mut stmt) = tx.prepare("SELECT track_json FROM local_tracks") {
+                if let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) {
+                    for raw in rows.flatten() {
+                        if let Ok(t) = serde_json::from_str::<Track>(&raw) {
+                            if let Some(ref c) = t.cover_url {
+                                if c.starts_with(LOCAL_COVER_PREFIX) {
+                                    still_used.insert(c.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let all_hashes: Vec<String> = tx
+                .prepare("SELECT hash FROM local_covers")
+                .and_then(|mut s| {
+                    let rows = s.query_map([], |r| r.get::<_, String>(0))?;
+                    Ok(rows.flatten().collect())
+                })
+                .unwrap_or_default();
+            let mut del_cover = tx
+                .prepare_cached("DELETE FROM local_covers WHERE hash = ?1")
+                .map_err(|e| e.to_string())?;
+            for h in all_hashes {
+                if !still_used.contains(&h) {
+                    let _ = del_cover.execute(params![h]);
+                }
+            }
+        }
+
         tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
 
-    pub fn list_local_tracks(&self) -> Vec<Track> {
+    pub fn list_local_library_payload(&self) -> LocalLibraryPayload {
         let Ok(conn) = self.conn.lock() else {
-            return vec![];
+            return LocalLibraryPayload {
+                tracks: vec![],
+                covers: HashMap::new(),
+            };
         };
         let Ok(mut stmt) =
             conn.prepare("SELECT track_json FROM local_tracks ORDER BY file_path ASC")
         else {
-            return vec![];
+            return LocalLibraryPayload {
+                tracks: vec![],
+                covers: HashMap::new(),
+            };
         };
-        let out = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+        let mut tracks: Vec<Track> = match stmt.query_map([], |row| row.get::<_, String>(0)) {
             Ok(iter) => iter
                 .filter_map(|r| r.ok())
                 .filter_map(|raw| serde_json::from_str::<Track>(&raw).ok())
                 .collect(),
             Err(_) => vec![],
         };
-        out
+        let refs = collect_cover_refs(&tracks);
+        let mut covers = load_covers_map(&conn, &refs);
+        // Also deduplicate any legacy inline data: covers from pre-v1.0.20 installs on the fly
+        for t in &mut tracks {
+            strip_duplicate_album_cover(t);
+            if let Some(ref c) = t.cover_url {
+                if c.starts_with("data:") {
+                    let r = hash_cover_ref(c);
+                    covers.entry(r.clone()).or_insert_with(|| c.clone());
+                    t.cover_url = Some(r);
+                }
+            }
+        }
+        LocalLibraryPayload { tracks, covers }
+    }
+
+    pub fn list_local_tracks(&self) -> Vec<Track> {
+        let mut payload = self.list_local_library_payload();
+        for t in &mut payload.tracks {
+            if let Some(ref c) = t.cover_url {
+                if let Some(data_url) = payload.covers.get(c) {
+                    t.cover_url = Some(data_url.clone());
+                }
+            }
+            if let Some(ref mut al) = t.album {
+                if let Some(ref c) = al.cover_url {
+                    if let Some(data_url) = payload.covers.get(c) {
+                        al.cover_url = Some(data_url.clone());
+                    }
+                }
+            }
+        }
+        payload.tracks
     }
 
     pub fn export_cloud_backup(
@@ -3454,6 +3744,69 @@ mod tests {
         assert_eq!(listed[0].album.as_ref().map(|a| a.name.as_str()), Some("Moctezuma"));
         assert_eq!(listed[0].cover_url.as_deref(), Some("data:image/jpeg;base64,ZmFrZQ=="));
         assert_eq!(listed[0].duration_ms, 215_000);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn local_covers_deduplicate_hydrate_and_prune_orphans() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_local_cover_dedup_{}_{}",
+            std::process::id(),
+            unix_now()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let db = Database::open(&base.join("db"), base.join("dl")).expect("open db");
+
+        let cover_a = format!("data:image/jpeg;base64,{}", "A".repeat(256));
+        let cover_b = format!("data:image/jpeg;base64,{}", "B".repeat(256));
+        let mk = |path: &str, title: &str, cover: &str| Track {
+            id: path.to_string(),
+            provider: MetadataProviderId::Local,
+            title: title.to_string(),
+            artists: vec![ArtistRef { id: String::new(), name: "Artist".to_string() }],
+            album: Some(AlbumRef {
+                id: "Album".to_string(),
+                name: "Album".to_string(),
+                cover_url: Some(cover.to_string()),
+            }),
+            duration_ms: 180_000,
+            cover_url: Some(cover.to_string()),
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: Some(path.to_string()),
+            local_folder: Some("Album".to_string()),
+            yt_video_id: None,
+        };
+
+        db.replace_local_tracks_with_sigs(&[
+            (mk("/m/1.flac", "T1", &cover_a), "10:1".to_string()),
+            (mk("/m/2.flac", "T2", &cover_a), "10:2".to_string()),
+            (mk("/m/3.flac", "T3", &cover_b), "10:3".to_string()),
+        ])
+        .unwrap();
+
+        let payload = db.list_local_library_payload();
+        assert_eq!(payload.tracks.len(), 3);
+        assert_eq!(payload.covers.len(), 2);
+        assert!(payload.tracks[0].cover_url.as_deref().unwrap().starts_with(LOCAL_COVER_PREFIX));
+        assert_eq!(payload.tracks[0].cover_url, payload.tracks[1].cover_url);
+        assert_ne!(payload.tracks[0].cover_url, payload.tracks[2].cover_url);
+        assert!(payload.tracks[0].album.as_ref().unwrap().cover_url.is_none());
+
+        let hydrated = db.list_local_tracks();
+        assert_eq!(hydrated[0].cover_url.as_deref(), Some(cover_a.as_str()));
+        assert_eq!(hydrated[2].cover_url.as_deref(), Some(cover_b.as_str()));
+
+        db.replace_local_tracks_with_sigs(&[
+            (mk("/m/1.flac", "T1", &cover_a), "10:1".to_string()),
+            (mk("/m/2.flac", "T2", &cover_a), "10:2".to_string()),
+        ])
+        .unwrap();
+        let payload_after = db.list_local_library_payload();
+        assert_eq!(payload_after.tracks.len(), 2);
+        assert_eq!(payload_after.covers.len(), 1);
 
         let _ = std::fs::remove_dir_all(&base);
     }

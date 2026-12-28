@@ -286,6 +286,28 @@ export default function App() {
           useSpotMelStore.setState({ localTracks: e.payload });
         }
       }),
+      listen<Track[]>("local-tracks-patched", (e) => {
+        if (!Array.isArray(e.payload) || e.payload.length === 0) return;
+        const patches = new Map<string, Track>();
+        for (const t of e.payload) {
+          patches.set(t.localPath ?? t.id, t);
+        }
+        useSpotMelStore.setState((state) => {
+          let changed = false;
+          const next = state.localTracks.map((t) => {
+            const p = patches.get(t.localPath ?? t.id);
+            if (!p) return t;
+            patches.delete(t.localPath ?? t.id);
+            changed = true;
+            return p;
+          });
+          if (patches.size > 0) {
+            changed = true;
+            for (const p of patches.values()) next.push(p);
+          }
+          return changed ? { localTracks: next } : state;
+        });
+      }),
       listen<string>("spotify-sp-dc", (e) => {
         if (e.payload) {
           const lang = useSpotMelStore.getState().language;

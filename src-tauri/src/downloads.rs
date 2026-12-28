@@ -816,9 +816,8 @@ impl DownloadManager {
 }
 
 pub fn scan_local_audio_dirs(db: &Database, dirs: &[String]) -> Result<Vec<Track>, String> {
-    let mut found = Vec::new();
+    let mut candidates: Vec<(String, PathBuf, String)> = Vec::new();
     let mut seen_paths = HashSet::new();
-    let mut folder_cover_cache: HashMap<PathBuf, Option<String>> = HashMap::new();
     let exts = [
         "mp3", "flac", "ogg", "opus", "m4a", "m4b", "mp4", "wav", "aac", "webm", "mpeg", "mpga",
         "3gp", "amr", "mka", "aif", "aiff", "wma",
@@ -828,23 +827,99 @@ pub fn scan_local_audio_dirs(db: &Database, dirs: &[String]) -> Result<Vec<Track
         if !root.exists() {
             continue;
         }
-        visit_audio_dir(
-            root,
-            &exts,
-            &mut found,
-            &mut seen_paths,
-            &mut folder_cover_cache,
-            0,
-        );
+        collect_audio_paths(root, &exts, &mut candidates, &mut seen_paths, 0);
     }
-    found.sort_by(|a, b| {
+
+    // Load cached (file_sig, track) so unchanged files skip lofty probing and cover encoding.
+    let cached = db.list_local_track_cache();
+    let mut resolved: Vec<(Track, String)> = Vec::with_capacity(candidates.len());
+    let mut to_parse: Vec<(String, PathBuf, String)> = Vec::new();
+
+    for (path_str, path, sig) in candidates {
+        if !sig.is_empty() {
+            if let Some((cached_sig, cached_track)) = cached.get(&path_str) {
+                if cached_sig == &sig {
+                    resolved.push((cached_track.clone(), sig));
+                    continue;
+                }
+            }
+        }
+        to_parse.push((path_str, path, sig));
+    }
+
+    if !to_parse.is_empty() {
+        let folder_cover_cache = std::sync::Mutex::new(HashMap::<PathBuf, Option<String>>::new());
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 4))
+            .unwrap_or(2)
+            .min(to_parse.len());
+
+        let parsed: Vec<(Track, String)> = if workers <= 1 || to_parse.len() < 16 {
+            to_parse
+                .into_iter()
+                .map(|(_ps, path, sig)| {
+                    let t = build_local_track_from_path(&path, &folder_cover_cache);
+                    (t, sig)
+                })
+                .collect()
+        } else {
+            let next_idx = std::sync::atomic::AtomicUsize::new(0);
+            let mut results: Vec<(Track, String)> = Vec::with_capacity(to_parse.len());
+            std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(workers);
+                for _ in 0..workers {
+                    let items = &to_parse;
+                    let idx_ref = &next_idx;
+                    let cache_ref = &folder_cover_cache;
+                    handles.push(scope.spawn(move || {
+                        let mut local_out = Vec::new();
+                        loop {
+                            let i = idx_ref.fetch_add(1, Ordering::Relaxed);
+                            if i >= items.len() {
+                                break;
+                            }
+                            let (_ps, path, sig) = &items[i];
+                            local_out.push((
+                                build_local_track_from_path(path, cache_ref),
+                                sig.clone(),
+                            ));
+                        }
+                        local_out
+                    }));
+                }
+                for h in handles {
+                    if let Ok(chunk) = h.join() {
+                        results.extend(chunk);
+                    }
+                }
+            });
+            results
+        };
+        resolved.extend(parsed);
+    }
+
+    resolved.sort_by(|(a, _), (b, _)| {
         let al = a.album.as_ref().map(|x| x.name.as_str()).unwrap_or("");
         let bl = b.album.as_ref().map(|x| x.name.as_str()).unwrap_or("");
         al.cmp(bl)
             .then_with(|| a.local_path.cmp(&b.local_path))
     });
-    db.replace_local_tracks(&found)?;
-    Ok(found)
+    db.replace_local_tracks_with_sigs(&resolved)?;
+    Ok(resolved.into_iter().map(|(t, _)| t).collect())
+}
+
+fn file_signature(path: &Path) -> String {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return String::new();
+    };
+    let size = meta.len();
+    let mtime_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("{size}:{mtime_ms}")
 }
 
 fn encode_cover_data_url(bytes: &[u8], mime: Option<&str>) -> Option<String> {
@@ -915,9 +990,14 @@ fn encode_cover_data_url(bytes: &[u8], mime: Option<&str>) -> Option<String> {
     None
 }
 
-fn find_folder_cover(dir: &Path, cache: &mut HashMap<PathBuf, Option<String>>) -> Option<String> {
-    if let Some(cached) = cache.get(dir) {
-        return cached.clone();
+fn find_folder_cover(
+    dir: &Path,
+    cache: &std::sync::Mutex<HashMap<PathBuf, Option<String>>>,
+) -> Option<String> {
+    if let Ok(guard) = cache.lock() {
+        if let Some(cached) = guard.get(dir) {
+            return cached.clone();
+        }
     }
     let candidates = [
         ("cover.jpg", "image/jpeg"),
@@ -939,13 +1019,15 @@ fn find_folder_cover(dir: &Path, cache: &mut HashMap<PathBuf, Option<String>>) -
             }
         }
     }
-    cache.insert(dir.to_path_buf(), found.clone());
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(dir.to_path_buf(), found.clone());
+    }
     found
 }
 
 fn build_local_track_from_path(
     path: &Path,
-    folder_cover_cache: &mut HashMap<PathBuf, Option<String>>,
+    folder_cover_cache: &std::sync::Mutex<HashMap<PathBuf, Option<String>>>,
 ) -> Track {
     let stem = path
         .file_stem()
@@ -1006,7 +1088,8 @@ fn build_local_track_from_path(
         album: album_name.map(|name| crate::models::AlbumRef {
             id: name.clone(),
             name,
-            cover_url: cover_url.clone(),
+            // Avoid duplicating large base64 cover strings inside album; UI reads track.coverUrl.
+            cover_url: None,
         }),
         duration_ms,
         cover_url,
@@ -1019,12 +1102,11 @@ fn build_local_track_from_path(
     }
 }
 
-fn visit_audio_dir(
+fn collect_audio_paths(
     dir: &Path,
     exts: &[&str],
-    out: &mut Vec<Track>,
+    out: &mut Vec<(String, PathBuf, String)>,
     seen_paths: &mut HashSet<String>,
-    folder_cover_cache: &mut HashMap<PathBuf, Option<String>>,
     depth: usize,
 ) {
     if depth > 6 {
@@ -1036,7 +1118,7 @@ fn visit_audio_dir(
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
-            visit_audio_dir(&path, exts, out, seen_paths, folder_cover_cache, depth + 1);
+            collect_audio_paths(&path, exts, out, seen_paths, depth + 1);
             continue;
         }
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
@@ -1046,10 +1128,11 @@ fn visit_audio_dir(
             continue;
         }
         let path_str = path.to_string_lossy().to_string();
-        if !seen_paths.insert(path_str) {
+        if !seen_paths.insert(path_str.clone()) {
             continue;
         }
-        out.push(build_local_track_from_path(&path, folder_cover_cache));
+        let sig = file_signature(&path);
+        out.push((path_str, path, sig));
     }
 }
 
@@ -1118,6 +1201,82 @@ mod tests {
                 && t.artists[0].name == "Porter"
                 && t.local_folder.as_deref() == Some("AlbumX")));
         assert_eq!(db.list_local_tracks().len(), 3);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_local_scan_3000_tracks() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_bench_3k_{}_{}",
+            std::process::id(),
+            unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        // 100 album folders x 30 tracks = 3,000 tracks, each folder with a distinct ~20 KB cover.jpg
+        let mut dir_list = Vec::new();
+        for a in 0..100 {
+            let dir = base.join("music").join(format!("Album_{a:03}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let mut fake_cover = vec![0xABu8; 20 * 1024];
+            fake_cover[0] = a as u8;
+            fake_cover[1] = (a as u8).wrapping_mul(37);
+            std::fs::write(dir.join("cover.jpg"), &fake_cover).unwrap();
+            for t in 0..30 {
+                std::fs::write(
+                    dir.join(format!("Artist_{a:03} - Track_{t:02}.flac")),
+                    b"not a real flac payload",
+                )
+                .unwrap();
+            }
+            if a == 0 {
+                dir_list.push(base.join("music").to_string_lossy().to_string());
+            }
+        }
+
+        let db = Database::open(&base.join("db"), base.join("dl")).expect("open db");
+
+        let t0 = std::time::Instant::now();
+        let cold = scan_local_audio_dirs(&db, &dir_list).expect("cold scan");
+        let cold_ms = t0.elapsed().as_millis();
+
+        let t1 = std::time::Instant::now();
+        let warm = scan_local_audio_dirs(&db, &dir_list).expect("warm scan");
+        let warm_ms = t1.elapsed().as_millis();
+
+        let t2 = std::time::Instant::now();
+        let payload = db.list_local_library_payload();
+        let list_ms = t2.elapsed().as_millis();
+
+        let t3 = std::time::Instant::now();
+        let json = serde_json::to_string(&payload).expect("serialize");
+        let ser_ms = t3.elapsed().as_millis();
+
+        let t4 = std::time::Instant::now();
+        let _parsed: serde_json::Value = serde_json::from_str(&json).expect("deserialize");
+        let de_ms = t4.elapsed().as_millis();
+
+        let db_file = base.join("db").join("spotmel.db");
+        let wal_file = base.join("db").join("spotmel.db-wal");
+        let db_bytes = std::fs::metadata(&db_file).map(|m| m.len()).unwrap_or(0)
+            + std::fs::metadata(&wal_file).map(|m| m.len()).unwrap_or(0);
+
+        println!(
+            "BENCH 3000 tracks | cold_scan={}ms ({}) | warm_scan={}ms ({}) | db_list={}ms | ipc_json_bytes={} ({:.1} MB) | covers={} | ser={}ms | de={}ms | db_bytes={} ({:.1} MB)",
+            cold_ms,
+            cold.len(),
+            warm_ms,
+            warm.len(),
+            list_ms,
+            json.len(),
+            json.len() as f64 / (1024.0 * 1024.0),
+            payload.covers.len(),
+            ser_ms,
+            de_ms,
+            db_bytes,
+            db_bytes as f64 / (1024.0 * 1024.0),
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
