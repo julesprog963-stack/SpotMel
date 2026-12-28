@@ -4,20 +4,35 @@ type Props = ImgHTMLAttributes<HTMLImageElement> & { src: string };
 
 // Persist resampled blob URLs across opens so reopening a chassis from minimized never stutters or flashes blank.
 const resampledCache = new Map<string, string>();
-const MAX_CACHE_ENTRIES = 24;
+const latestUrlBySrc = new Map<string, string>();
+const MAX_CACHE_ENTRIES = 6;
 
-function rememberResampled(key: string, url: string) {
+function getResampled(key: string): string | undefined {
+  const url = resampledCache.get(key);
+  if (!url) return undefined;
+  resampledCache.delete(key);
+  resampledCache.set(key, url);
+  return url;
+}
+
+function rememberResampled(src: string, key: string, url: string) {
   if (resampledCache.has(key)) {
     resampledCache.delete(key);
   } else if (resampledCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = resampledCache.keys().next().value;
     if (oldestKey) {
       const oldestUrl = resampledCache.get(oldestKey);
-      if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+      if (oldestUrl) {
+        for (const [k, v] of latestUrlBySrc.entries()) {
+          if (v === oldestUrl) latestUrlBySrc.delete(k);
+        }
+        URL.revokeObjectURL(oldestUrl);
+      }
       resampledCache.delete(oldestKey);
     }
   }
   resampledCache.set(key, url);
+  latestUrlBySrc.set(src, url);
 }
 
 // Enhance local detail once at source resolution. Skip the transparent outline
@@ -52,6 +67,7 @@ function sharpen(source: HTMLImageElement) {
 // Only the displayed skin needs a high-quality resample at physical pixel size.
 export function SkinImage({ src, ...props }: Props) {
   const image = useRef<HTMLImageElement>(null);
+  const initialSrc = latestUrlBySrc.get(src) ?? src;
 
   useEffect(() => {
     const element = image.current;
@@ -78,8 +94,9 @@ export function SkinImage({ src, ...props }: Props) {
       lastWidth = width;
       const request = ++generation;
       const cacheKey = `${src}::${width}`;
-      const hit = resampledCache.get(cacheKey);
+      const hit = getResampled(cacheKey);
       if (hit) {
+        latestUrlBySrc.set(src, hit);
         await applyDecoded(element, hit, request);
         return;
       }
@@ -103,7 +120,7 @@ export function SkinImage({ src, ...props }: Props) {
       canvas.toBlob(blob => {
         if (!blob || request !== generation) return;
         const url = URL.createObjectURL(blob);
-        rememberResampled(cacheKey, url);
+        rememberResampled(src, cacheKey, url);
         void applyDecoded(element, url, request).catch(() => {});
       }, "image/png");
     }
@@ -120,5 +137,5 @@ export function SkinImage({ src, ...props }: Props) {
     };
   }, [src]);
 
-  return <img key={src} ref={image} src={src} {...props} />;
+  return <img ref={image} src={initialSrc} {...props} />;
 }

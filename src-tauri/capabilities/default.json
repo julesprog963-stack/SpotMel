@@ -4,6 +4,7 @@
   "description": "Default capabilities for SpotMel",
   "windows": ["main"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "notification:allow-is-permission-granted"
   ]
 }

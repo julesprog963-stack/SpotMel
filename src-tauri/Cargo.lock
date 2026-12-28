@@ -3770,7 +3770,7 @@ dependencies = [
 
 [[package]]
 name = "spotmel"
-version = "1.0.19"
+version = "1.0.20"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

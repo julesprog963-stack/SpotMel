@@ -123,13 +123,14 @@ impl AudioResolver {
 
         // YT Music's MX/es songs index can hide official studio tracks for certain
         // query orders/international releases (e.g. ABBA - Dancing Queen). Fall back
-        // to US/en when no strong studio match was found yet.
+        // to accent-folded US/en when no strong studio match was found yet.
         if !scored.iter().any(|c| c.confidence >= 0.85) {
-            let intl_q = if !artist_title_q.is_empty() {
+            let intl_raw = if !artist_title_q.is_empty() {
                 artist_title_q
             } else {
                 format!("{base_title} {first_artist}").trim().to_string()
             };
+            let intl_q = strip_diacritics(&intl_raw);
             if !intl_q.is_empty() {
                 if let Ok(results) = self.ytmusic.search_songs_with_locale(&intl_q, "US", "en").await {
                     for r in results {
@@ -687,6 +688,30 @@ pub fn is_youtube_id(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+fn strip_diacritics(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+            'Á' | 'À' | 'Ä' | 'Â' | 'Ã' | 'Å' => 'A',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'É' | 'È' | 'Ë' | 'Ê' => 'E',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'Í' | 'Ì' | 'Ï' | 'Î' => 'I',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'Ó' | 'Ò' | 'Ö' | 'Ô' | 'Õ' => 'O',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'Ú' | 'Ù' | 'Ü' | 'Û' => 'U',
+            'ñ' => 'n',
+            'Ñ' => 'N',
+            'ç' => 'c',
+            'Ç' => 'C',
+            'ý' | 'ÿ' => 'y',
+            'Ý' => 'Y',
+            other => other,
+        })
+        .collect()
+}
+
 fn normalize(s: &str) -> String {
     s.to_lowercase()
         .chars()
@@ -976,5 +1001,41 @@ mod tests {
             user_pinned: false,
         };
         assert!(cached_match_still_valid(&perales, &perales_cached));
+    }
+
+    #[test]
+    fn strip_diacritics_folds_spanish_accents() {
+        assert_eq!(strip_diacritics("José José Almohada"), "Jose Jose Almohada");
+        assert_eq!(strip_diacritics("¿Y Cómo Es Él? Niño"), "¿Y Como Es El? Nino");
+    }
+
+    #[test]
+    fn almohada_rejects_gian_marco_and_picks_jose_jose() {
+        let target = mk_track(
+            "69cgiu9Ifd9Sh0FMWZsASJ",
+            MetadataProviderId::Spotify,
+            "Almohada",
+            "José José",
+            211_866,
+        );
+        let gian_marco = mk_track(
+            "9C1S-GZi2_Y",
+            MetadataProviderId::Ytmusic,
+            "Almohada",
+            "Gian Marco",
+            231_000,
+        );
+        let jose_jose = mk_track(
+            "i_91p6iBY_4",
+            MetadataProviderId::Ytmusic,
+            "Almohada",
+            "José José",
+            212_000,
+        );
+        let s_cover = score_candidate(&target, &gian_marco);
+        let s_orig = score_candidate(&target, &jose_jose);
+        assert!(s_cover.confidence < 0.45, "cover got {}", s_cover.confidence);
+        assert!(!cached_match_still_valid(&target, &s_cover));
+        assert!(s_orig.confidence >= 0.9, "orig got {}", s_orig.confidence);
     }
 }
