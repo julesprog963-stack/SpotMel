@@ -66,6 +66,9 @@ android {
                   exclude("build/**")
                 }.files.toTypedArray()
             )
+            packaging {
+                jniLibs.useLegacyPackaging = true
+            }
         }
     }
     compileOptions {

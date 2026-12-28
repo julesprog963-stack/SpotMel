@@ -16,10 +16,9 @@
 
 ## Pendientes para `v1.0.21`
 
-- **Optimizar tamaño del APK sin quitar funciones** (desde los `41.6 MB` de `v1.0.20`):
-  - `packaging { jniLibs { useLegacyPackaging = true } }` en `src-tauri/gen/android/app/build.gradle.kts` para comprimir los `33.81 MB` de `.so` (`libspotmel_lib.so`, `libtranslate_jni.so`, `liblanguage_id_l2c_jni.so`) dentro del APK.
-  - Convertir los 6 fondos `.jpg` (`rooftop`, `lighthouse`, `mountains`, `lake`, `station`, `rain` ≈ `2.9 MB`) a **WebP**.
-  - Evaluar subconjunto latino/símbolos de `AdwaitaMono` (2 × `1.4 MB`; conservar `dotgothic16.ttf` completa si se usan glifos CJK) y `opt-level = "z"` + `lto = "fat"` en `src-tauri/Cargo.toml`.
+- **Optimizar tamaño del APK sin quitar funciones** — **hecho (`41.6 MB → 22.7 MB`, `-45.5%`):**
+  - `packaging { jniLibs.useLegacyPackaging = true }` en `release` (`build.gradle.kts`), los 6 fondos `.jpg` convertidos a WebP (`2,841.5 KB → 216.9 KB`, `-92.4%`) y `opt-level = "z"` + `lto = "fat"` en `Cargo.toml` (`libspotmel_lib.so`: `17.23 MB → 13.63 MB` raw / `8.87 MB` en APK; `libtranslate_jni.so`: `15.60 MB → 6.47 MB` en APK).
+  - Opcional pendiente: evaluar subconjunto latino/símbolos de `AdwaitaMono` (2 × `1.4 MB`, requiere `pyftsubset`/`fonttools`).
 - Crossfade real superpuesto (doble instancia ExoPlayer + `mpv`).
 - Verificación OAuth de Google Drive (`spotmel.me`) — esperando respuesta de Google Trust & Safety.
 - Prueba física en el Moto G55 5G (escaneo 3k+, memoria de `local_covers`, caché `SkinImage = 6` y modo `data-low-spec`).

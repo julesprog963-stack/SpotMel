@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import lakeImg from "../../assets/scenes/lake.jpg";
-import rainImg from "../../assets/scenes/rain.jpg";
-import mountainsImg from "../../assets/scenes/mountains.jpg";
-import stationImg from "../../assets/scenes/station.jpg";
-import lighthouseImg from "../../assets/scenes/lighthouse.jpg";
-import rooftopImg from "../../assets/scenes/rooftop.jpg";
+import lakeImg from "../../assets/scenes/lake.webp";
+import rainImg from "../../assets/scenes/rain.webp";
+import mountainsImg from "../../assets/scenes/mountains.webp";
+import stationImg from "../../assets/scenes/station.webp";
+import lighthouseImg from "../../assets/scenes/lighthouse.webp";
+import rooftopImg from "../../assets/scenes/rooftop.webp";
 
 import clubLaserImg from "../../assets/scenes/club_laser.webp";
 import clubDjImg from "../../assets/scenes/club_dj.webp";
