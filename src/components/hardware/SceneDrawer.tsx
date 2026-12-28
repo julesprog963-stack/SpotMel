@@ -94,17 +94,18 @@ export function SceneDrawer() {
       triggerHaptic(12);
       setActiveTab("custom");
       showToast(t("scene.uploadSuccess", { count }));
-    } catch {
-      showToast(t("scene.uploadError"));
+    } catch (err) {
+      const msg = err instanceof Error && err.message.trim() ? err.message : "";
+      showToast(msg && /20 MB|tiempo agotado|bloqueado|espacio|leer|decodificar/i.test(msg) ? msg : t("scene.uploadError"));
     } finally {
       setUploading(false);
     }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    void processFiles(files);
+    const files = e.currentTarget.files ? Array.from(e.currentTarget.files) : [];
     e.currentTarget.value = "";
+    void processFiles(files);
   };
 
   const handleDrop = (e: DragEvent<HTMLButtonElement>) => {

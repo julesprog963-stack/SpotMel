@@ -29,11 +29,50 @@ const DB_VERSION = 2;
 const BG_STORE = "backgrounds";
 const GROUP_STORE = "groups";
 const MAX_DIMENSION = 1440;
-const MAX_PASSTHROUGH_BYTES = 6 * 1024 * 1024;
+const MAX_GIF_BYTES = 20 * 1024 * 1024;
+const IO_TIMEOUT_MS = 15_000;
 const ALLOWED_EXTENSIONS = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
 
-function openMediaDb(): Promise<IDBDatabase> {
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} (tiempo agotado)`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+export function isGifSignature(bytes: Uint8Array): boolean {
+  if (bytes.length < 6) return false;
+  return (
+    bytes[0] === 0x47 && // G
+    bytes[1] === 0x49 && // I
+    bytes[2] === 0x46 && // F
+    bytes[3] === 0x38 && // 8
+    (bytes[4] === 0x37 || bytes[4] === 0x39) && // 7 or 9
+    bytes[5] === 0x61 // a
+  );
+}
+
+function isGifFile(file: File, bytes: Uint8Array): boolean {
+  return (
+    file.type.toLowerCase() === "image/gif" ||
+    /\.gif$/i.test(file.name) ||
+    isGifSignature(bytes)
+  );
+}
+
+function openMediaDb(): Promise<IDBDatabase> {
+  const openPromise = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
       reject(new Error("IndexedDB no disponible"));
       return;
@@ -50,7 +89,9 @@ function openMediaDb(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error ?? new Error("No se pudo abrir IndexedDB"));
+    req.onblocked = () => reject(new Error("Almacenamiento temporalmente bloqueado"));
   });
+  return withTimeout(openPromise, IO_TIMEOUT_MS, "No se pudo abrir el almacenamiento");
 }
 
 function cleanDisplayName(filename: string): string {
@@ -86,20 +127,42 @@ function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number):
   });
 }
 
-async function optimizeImageFile(file: File): Promise<{ blob: Blob; mime: string }> {
-  if (file.type === "image/gif" && file.size <= MAX_PASSTHROUGH_BYTES) {
-    return { blob: file, mime: "image/gif" };
+export async function optimizeImageFile(file: File): Promise<{ blob: Blob; mime: string }> {
+  // Materialize bytes up front so Android content:// File handles never stall
+  // canvas encoding or IndexedDB serialization after the picker returns.
+  const buffer = await withTimeout(
+    file.arrayBuffer(),
+    IO_TIMEOUT_MS,
+    "No se pudo leer el archivo",
+  );
+  const bytes = new Uint8Array(buffer);
+
+  if (isGifFile(file, bytes)) {
+    if (bytes.byteLength > MAX_GIF_BYTES) {
+      throw new Error("El GIF supera el límite de 20 MB.");
+    }
+    return {
+      blob: new Blob([bytes], { type: "image/gif" }),
+      mime: "image/gif",
+    };
   }
 
-  const img = await readAsImage(file);
+  const safeMime = file.type.startsWith("image/") ? file.type : "image/png";
+  const inMemoryBlob = new Blob([bytes], { type: safeMime });
+
+  const img = await withTimeout(
+    readAsImage(inMemoryBlob),
+    IO_TIMEOUT_MS,
+    "No se pudo decodificar la imagen",
+  );
   const srcW = img.naturalWidth || img.width;
   const srcH = img.naturalHeight || img.height;
   if (!srcW || !srcH) {
     throw new Error("Dimensiones de imagen inválidas");
   }
 
-  if (Math.max(srcW, srcH) <= MAX_DIMENSION && file.size <= 450 * 1024 && file.type.startsWith("image/")) {
-    return { blob: file, mime: file.type };
+  if (Math.max(srcW, srcH) <= MAX_DIMENSION && bytes.byteLength <= 450 * 1024) {
+    return { blob: inMemoryBlob, mime: safeMime };
   }
 
   const scale = Math.min(1, MAX_DIMENSION / Math.max(srcW, srcH));
@@ -111,21 +174,29 @@ async function optimizeImageFile(file: File): Promise<{ blob: Blob; mime: string
   canvas.height = outH;
   const ctx = canvas.getContext("2d");
   if (!ctx) {
-    return { blob: file, mime: file.type || "image/png" };
+    return { blob: inMemoryBlob, mime: safeMime };
   }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, outW, outH);
 
-  const webpBlob = await canvasToBlob(canvas, "image/webp", 0.86);
+  const webpBlob = await withTimeout(
+    canvasToBlob(canvas, "image/webp", 0.86),
+    IO_TIMEOUT_MS,
+    "No se pudo optimizar la imagen",
+  ).catch(() => null);
   if (webpBlob && webpBlob.size > 0) {
     return { blob: webpBlob, mime: "image/webp" };
   }
-  const jpgBlob = await canvasToBlob(canvas, "image/jpeg", 0.88);
+  const jpgBlob = await withTimeout(
+    canvasToBlob(canvas, "image/jpeg", 0.88),
+    IO_TIMEOUT_MS,
+    "No se pudo optimizar la imagen",
+  ).catch(() => null);
   if (jpgBlob && jpgBlob.size > 0) {
     return { blob: jpgBlob, mime: "image/jpeg" };
   }
-  return { blob: file, mime: file.type || "image/png" };
+  return { blob: inMemoryBlob, mime: safeMime };
 }
 
 export async function loadCustomBackgroundData(): Promise<{
@@ -254,15 +325,20 @@ export async function saveCustomBackgroundFiles(
 
   const db = await openMediaDb();
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(BG_STORE, "readwrite");
-      const store = tx.objectStore(BG_STORE);
-      for (const rec of prepared) {
-        store.put(rec);
-      }
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error ?? new Error("Error guardando fondo"));
-    });
+    await withTimeout(
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(BG_STORE, "readwrite");
+        const store = tx.objectStore(BG_STORE);
+        for (const rec of prepared) {
+          store.put(rec);
+        }
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error("Error guardando fondo"));
+        tx.onabort = () => reject(tx.error ?? new Error("Guardado cancelado (¿sin espacio?)"));
+      }),
+      IO_TIMEOUT_MS,
+      "Error guardando fondo",
+    );
   } finally {
     db.close();
   }
