@@ -23,7 +23,10 @@
 - Crossfade real superpuesto (doble instancia ExoPlayer + `mpv`).
 - Verificación OAuth de Google Drive (`spotmel.me`) — esperando respuesta de Google Trust & Safety.
 - Prueba física en el Moto G55 5G (escaneo 3k+, memoria de `local_covers`, caché `SkinImage = 6` y modo `data-low-spec`).
-- Opcionales menores: marca de reintento único en `track_matches` para matches no fijados con diferencia `> 60s` (p. ej. *When You're Gone* `4:57` vs `3:52`), respaldo `www.youtube.com` (`WEB`) si YT Music vuelve a fallar en `MX/es` y `US/en`, y marquee alternativo en widgets compatible con One UI.
+- **Resiliencia de fuentes externas (sin servidor propio):**
+  - Añadir fallback a búsqueda `www.youtube.com` (`WEB`) detrás de YouTube Music `WEB_REMIX` (`MX/es` → `US/en` sin tildes → `search()` sin filtro).
+  - Crear workflow "canary" semanal/diario en GitHub Actions (`schedule`) que valide ~5 pistas fijas (*Dancing Queen*, *Almohada*, *Getting Better*, *La Media Vuelta*, etc.) contra YT Music, YouTube `WEB`, Spotify y `LRCLIB`, y avise automáticamente si cambia alguna respuesta.
+- Opcionales menores: marca de reintento único en `track_matches` para matches no fijados con diferencia `> 60s` (p. ej. *When You're Gone* `4:57` vs `3:52`), y marquee alternativo en widgets compatible con One UI.
 
 ## Pendientes para `v1.1.0`
 
