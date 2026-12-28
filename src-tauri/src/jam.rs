@@ -107,7 +107,7 @@ impl JamCoordinator {
         self.stop_guest_poll().await;
         self.guest_tokens.lock().await.clear();
         *self.my_guest_token.lock().await = None;
-        let code = generate_room_code();
+        let code = generate_room_code()?;
         let ip = local_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
         let connect_url = format!("http://{ip}:{JAM_PORT}");
         self.ensure_host_server().await?;
@@ -318,7 +318,17 @@ impl JamCoordinator {
         st.clone()
     }
 
-    pub async fn broadcast_host_state(&self, payload: JamSyncPayload) {
+    pub async fn broadcast_host_state(&self, mut payload: JamSyncPayload) {
+        payload.session_token = None;
+        payload.current_track = payload.current_track.and_then(sanitize_jam_track);
+        payload.next_in_queue = payload
+            .next_in_queue
+            .into_iter()
+            .filter_map(|mut item| {
+                item.track = sanitize_jam_track(item.track)?;
+                Some(item)
+            })
+            .collect();
         {
             let mut latest = self.latest_payload.lock().await;
             *latest = Some(payload.clone());
@@ -450,10 +460,27 @@ impl JamCoordinator {
                                         let n = sanitize_display_text(&name, 48);
                                         if n.is_empty() { "Invitado".to_string() } else { n }
                                     };
-                                    let token = generate_session_token();
+                                    let token = match generate_session_token() {
+                                        Ok(t) => t,
+                                        Err(_) => {
+                                            let _ = write_http_json(&mut socket, 500, "{\"error\":\"No se pudo generar token de sesión\"}").await;
+                                            return;
+                                        }
+                                    };
                                     {
                                         let mut tokens = guest_tokens.lock().await;
-                                        tokens.retain(|_, pid| pid != &clean_id);
+                                        if tokens.values().any(|pid| pid == &clean_id) {
+                                            let caller_owns = bearer_token
+                                                .as_deref()
+                                                .and_then(|bt| tokens.get(bt))
+                                                .map(|pid| pid == &clean_id)
+                                                .unwrap_or(false);
+                                            if !caller_owns {
+                                                let _ = write_http_json(&mut socket, 409, "{\"error\":\"ID de participante ya en uso\"}").await;
+                                                return;
+                                            }
+                                            tokens.retain(|_, pid| pid != &clean_id);
+                                        }
                                         tokens.insert(token.clone(), clean_id.clone());
                                     }
                                     {
@@ -491,7 +518,7 @@ impl JamCoordinator {
                                                 p.participants = st.participants.clone();
                                             }
                                         }
-                                        JamActionRequest::Suggest { tracks, added_by } => {
+                                        JamActionRequest::Suggest { tracks, added_by: _ } => {
                                             let clean_tracks: Vec<Track> = tracks
                                                 .into_iter()
                                                 .take(MAX_SUGGEST_TRACKS)
@@ -499,8 +526,13 @@ impl JamCoordinator {
                                                 .collect();
                                             if !clean_tracks.is_empty() {
                                                 let clean_added = {
-                                                    let s = sanitize_display_text(&added_by, 48);
-                                                    if s.is_empty() { "Invitado".to_string() } else { s }
+                                                    let st = state.lock().await;
+                                                    st.participants
+                                                        .iter()
+                                                        .find(|p| p.id == pid)
+                                                        .map(|p| sanitize_display_text(&p.name, 48))
+                                                        .filter(|s| !s.is_empty())
+                                                        .unwrap_or_else(|| "Invitado".to_string())
                                                 };
                                                 if let Some(ref s) = *sink.lock().await {
                                                     let _ = s.send(JamActionRequest::Suggest {
@@ -605,7 +637,10 @@ async fn read_http_request_with_limit(socket: &mut tokio::net::TcpStream) -> Opt
                             }
                         })
                         .unwrap_or(0);
-                    let total = hdr_end + 4 + content_len;
+                    if content_len > MAX_HTTP_REQ_BYTES {
+                        return None;
+                    }
+                    let total = hdr_end.checked_add(4)?.checked_add(content_len)?;
                     if total > MAX_HTTP_REQ_BYTES {
                         return None;
                     }
@@ -694,6 +729,7 @@ pub fn sanitize_jam_track(mut track: Track) -> Option<Track> {
         return None;
     }
     track.local_path = None;
+    track.local_folder = None;
     track.yt_video_id = sanitize_yt_id(track.yt_video_id);
     track.cover_url = sanitize_https_url(track.cover_url);
     track.external_uri = sanitize_https_url(track.external_uri);
@@ -705,14 +741,16 @@ pub fn sanitize_jam_track(mut track: Track) -> Option<Track> {
     if let Some(ref mut alb) = track.album {
         alb.id = sanitize_display_text(&alb.id, 128);
         alb.name = sanitize_display_text(&alb.name, 160);
+        alb.cover_url = sanitize_https_url(alb.cover_url.take());
     }
     Some(track)
 }
 
-fn generate_session_token() -> String {
+fn generate_session_token() -> Result<String, String> {
     let mut bytes = [0u8; 16];
-    let _ = getrandom::getrandom(&mut bytes);
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("No se pudo generar token de sesión: {e}"))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn generate_participant_suffix() -> Result<String, String> {
@@ -721,14 +759,15 @@ fn generate_participant_suffix() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn generate_room_code() -> String {
+fn generate_room_code() -> Result<String, String> {
     const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut bytes = [0u8; 6];
-    let _ = getrandom::getrandom(&mut bytes);
-    bytes
+    getrandom::getrandom(&mut bytes)
+        .map_err(|e| format!("No se pudo generar código de sala: {e}"))?;
+    Ok(bytes
         .iter()
         .map(|b| CHARS[(*b as usize) % CHARS.len()] as char)
-        .collect()
+        .collect())
 }
 
 fn local_lan_ip() -> Option<String> {
@@ -879,6 +918,44 @@ mod tests {
         assert_eq!(guest_ids.len(), 2);
         assert_ne!(guest_ids[0], guest_ids[1], "guest IDs must never collide");
         assert!(guest_ids.iter().all(|id| id.starts_with("guest_") && id.len() == 22));
+
+        // Unauthenticated re-Join with victim's participant_id must return 409 and preserve victim token
+        let hijack = http
+            .post(format!("http://127.0.0.1:43892/jam/action?code={code}"))
+            .json(&JamActionRequest::Join {
+                participant_id: guest_ids[0].to_string(),
+                name: "Hijacker".to_string(),
+            })
+            .send()
+            .await
+            .expect("hijack request");
+        assert_eq!(hijack.status(), reqwest::StatusCode::CONFLICT);
+
+        // broadcast_host_state must strip local_path/local_folder and Local tracks
+        let mut dl_track = sample_track(MetadataProviderId::Spotify);
+        dl_track.local_path = Some("/home/secret/song.m4a".to_string());
+        dl_track.local_folder = Some("SecretFolder".to_string());
+        host.broadcast_host_state(JamSyncPayload {
+            room_code: code.clone(),
+            participants: snap.participants.clone(),
+            current_track: Some(dl_track),
+            playing: true,
+            position_ms: 0,
+            server_time_ms: 1,
+            next_in_queue: vec![crate::models::QueueItem {
+                uid: "u1".to_string(),
+                track: sample_track(MetadataProviderId::Local),
+                queued_by: Some("Host".to_string()),
+                is_smart_rec: false,
+            }],
+            session_token: None,
+        })
+        .await;
+        let synced = host.latest_payload.lock().await.clone().expect("payload");
+        let ct = synced.current_track.expect("sanitized track");
+        assert!(ct.local_path.is_none());
+        assert!(ct.local_folder.is_none());
+        assert!(synced.next_in_queue.is_empty());
 
         // Clean up guests and host: stop_host_server must release port 43892
         let _ = guest1.leave().await;

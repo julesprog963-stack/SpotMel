@@ -623,7 +623,7 @@ impl SpotifyClient {
     async fn api_get(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
         let token = self.valid_token().await?;
         let url = if path.starts_with("http") {
-            path.to_string()
+            validate_spotify_api_url(path)?
         } else {
             format!("{SPOTIFY_API}{path}")
         };
@@ -2606,4 +2606,32 @@ fn parse_spotify_embed_track_html(clean_id: &str, html: &str) -> Option<Track> {
         local_folder: None,
         yt_video_id: None,
     })
+}
+
+fn validate_spotify_api_url(raw: &str) -> Result<String, String> {
+    let parsed = url::Url::parse(raw.trim())
+        .map_err(|_| "URL de API de Spotify inválida.".to_string())?;
+    if parsed.scheme() != "https"
+        || parsed.host_str() != Some("api.spotify.com")
+        || parsed.port().is_some()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("URL de API de Spotify fuera de origen permitido.".to_string());
+    }
+    Ok(parsed.to_string())
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn validate_spotify_api_url_blocks_non_spotify_and_cleartext() {
+        assert!(validate_spotify_api_url("https://api.spotify.com/v1/me/tracks?offset=50").is_ok());
+        assert!(validate_spotify_api_url("http://api.spotify.com/v1/me/tracks").is_err());
+        assert!(validate_spotify_api_url("https://evil.example/api.spotify.com").is_err());
+        assert!(validate_spotify_api_url("https://user@api.spotify.com/v1/me").is_err());
+        assert!(validate_spotify_api_url("https://api.spotify.com:8443/v1/me").is_err());
+    }
 }

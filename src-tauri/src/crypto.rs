@@ -56,12 +56,25 @@ impl SecretStore {
         let mut key = [0u8; 32];
         getrandom::getrandom(&mut key)
             .map_err(|e| format!("No se pudo generar clave aleatoria: {e}"))?;
-        std::fs::write(&key_path, &key)
-            .map_err(|e| format!("No se pudo guardar clave local de cifrado: {e}"))?;
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600));
+            use std::io::Write;
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&key_path)
+                .map_err(|e| format!("No se pudo crear clave local de cifrado: {e}"))?;
+            file.write_all(&key)
+                .map_err(|e| format!("No se pudo guardar clave local de cifrado: {e}"))?;
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
+                .map_err(|e| format!("No se pudo asegurar permisos de clave local: {e}"))?;
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(&key_path, &key)
+                .map_err(|e| format!("No se pudo guardar clave local de cifrado: {e}"))?;
         }
         Ok(Self { key })
     }
@@ -161,6 +174,17 @@ mod tests {
         let (plain, is_legacy) = store.decrypt("old_unencrypted_cookie").expect("legacy");
         assert_eq!(plain, "old_unencrypted_cookie");
         assert!(is_legacy);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_key_file_with_0600_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("crypto_perms");
+        let _store = SecretStore::open_or_create(&dir).expect("create store");
+        let meta = std::fs::metadata(dir.join(KEY_FILE_NAME)).expect("key metadata");
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

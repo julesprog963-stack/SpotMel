@@ -665,6 +665,11 @@ impl Database {
     }
 
     pub fn delete_download(&self, track_key: &str) -> Result<(), String> {
+        let download_dir = self
+            .get_setting("download_dir")
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.default_download_dir.clone());
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let path: Option<String> = conn
             .query_row(
@@ -675,8 +680,11 @@ impl Database {
             .optional()
             .map_err(|e| e.to_string())?;
         if let Some(p) = path {
-            let _ = std::fs::remove_file(&p);
-            let _ = std::fs::remove_file(format!("{p}.part"));
+            let candidate = Path::new(&p);
+            if is_path_inside_dir(candidate, &download_dir) {
+                let _ = std::fs::remove_file(candidate);
+                let _ = std::fs::remove_file(format!("{p}.part"));
+            }
         }
         conn.execute("DELETE FROM downloads WHERE track_key = ?1", params![track_key])
             .map_err(|e| e.to_string())?;
@@ -2904,6 +2912,22 @@ fn normalize_lookup_text(input: &str) -> String {
     out.trim().to_string()
 }
 
+fn is_path_inside_dir(path: &Path, dir: &Path) -> bool {
+    let Ok(canon_dir) = std::fs::canonicalize(dir) else {
+        return false;
+    };
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    let Ok(canon_path) = std::fs::canonicalize(path) else {
+        return false;
+    };
+    canon_path.starts_with(&canon_dir) && canon_path != canon_dir
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3430,6 +3454,47 @@ mod tests {
         assert_eq!(listed[0].album.as_ref().map(|a| a.name.as_str()), Some("Moctezuma"));
         assert_eq!(listed[0].cover_url.as_deref(), Some("data:image/jpeg;base64,ZmFrZQ=="));
         assert_eq!(listed[0].duration_ms, 215_000);
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn delete_download_never_removes_files_outside_download_dir() {
+        let base = std::env::temp_dir().join(format!("spotmel_dl_safe_{}", unix_now()));
+        let app_dir = base.join("app");
+        let dl_dir = base.join("downloads");
+        let outside_dir = base.join("outside");
+        std::fs::create_dir_all(&dl_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        let outside_file = outside_dir.join("precious.mp3");
+        std::fs::write(&outside_file, b"keep-me").unwrap();
+        let inside_file = dl_dir.join("track.m4a");
+        std::fs::write(&inside_file, b"delete-me").unwrap();
+
+        let db = Database::open(&app_dir, dl_dir.clone()).unwrap();
+        let make_entry = |key: &str, path: &Path| crate::models::DownloadEntry {
+            track_key: key.to_string(),
+            provider: MetadataProviderId::Spotify,
+            track_id: key.to_string(),
+            title: "T".to_string(),
+            artist: "A".to_string(),
+            album: None,
+            cover_url: None,
+            duration_ms: 180_000,
+            file_path: path.to_string_lossy().to_string(),
+            format: "m4a".to_string(),
+            file_size: 7,
+            status: "completed".to_string(),
+            progress: 1.0,
+            created_at: unix_now(),
+        };
+        db.upsert_download(&make_entry("ext:1", &outside_file)).unwrap();
+        db.upsert_download(&make_entry("int:1", &inside_file)).unwrap();
+
+        db.delete_download("ext:1").unwrap();
+        assert!(outside_file.exists(), "outside file must never be deleted");
+        db.delete_download("int:1").unwrap();
+        assert!(!inside_file.exists(), "inside download file should be deleted");
 
         let _ = std::fs::remove_dir_all(&base);
     }

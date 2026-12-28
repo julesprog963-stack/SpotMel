@@ -2643,13 +2643,36 @@ pub fn share_track_native(
     }
 }
 
+fn is_valid_spotify_id(raw: &str) -> bool {
+    let s = raw.trim();
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn validate_open_spotify_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 || trimmed.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    let parsed = url::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    if parsed.host_str() != Some("open.spotify.com") {
+        return None;
+    }
+    if parsed.port().is_some() || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
+    }
+    Some(parsed.to_string())
+}
+
 async fn resolve_spotify_url_for_track(svc: &AppServices, track: &Track) -> String {
-    if track.provider == MetadataProviderId::Spotify && !track.id.trim().is_empty() {
+    if track.provider == MetadataProviderId::Spotify && is_valid_spotify_id(&track.id) {
         return format!("https://open.spotify.com/track/{}", track.id.trim());
     }
     if let Some(ref ext) = track.external_uri {
-        if ext.contains("open.spotify.com/") {
-            return ext.clone();
+        if let Some(valid) = validate_open_spotify_url(ext) {
+            return valid;
         }
     }
     let query = format!("{} {}", track.title, track.primary_artist())
@@ -2658,7 +2681,7 @@ async fn resolve_spotify_url_for_track(svc: &AppServices, track: &Track) -> Stri
     if !query.is_empty() {
         if let Ok(res) = svc.spotify.search(&query).await {
             if let Some(found) = res.tracks.first() {
-                if !found.id.trim().is_empty() {
+                if is_valid_spotify_id(&found.id) {
                     return format!("https://open.spotify.com/track/{}", found.id.trim());
                 }
             }
@@ -2856,4 +2879,21 @@ pub async fn restore_from_google_drive(
     let _ = app.emit("cloud-backup-restored", &summary);
     let _ = app.emit("google-sync-updated", &status);
     Ok(summary)
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn validate_open_spotify_url_blocks_spoofed_schemes_and_hosts() {
+        assert!(validate_open_spotify_url("https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC").is_some());
+        assert!(validate_open_spotify_url("http://open.spotify.com/track/abc").is_none());
+        assert!(validate_open_spotify_url("file:///etc/passwd?open.spotify.com/").is_none());
+        assert!(validate_open_spotify_url("https://evil.example/?u=open.spotify.com/track/1").is_none());
+        assert!(validate_open_spotify_url("https://user@open.spotify.com/track/1").is_none());
+        assert!(validate_open_spotify_url("https://open.spotify.com:8443/track/1").is_none());
+        assert!(is_valid_spotify_id("4uLU6hMCjMI75M1A2tKUQC"));
+        assert!(!is_valid_spotify_id("../evil?x=1"));
+    }
 }

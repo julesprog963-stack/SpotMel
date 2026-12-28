@@ -320,7 +320,16 @@ object SpotMelAudioBridge {
     @JvmStatic
     fun openInSpotify(url: String): Boolean {
         val ctx = appContext ?: return false
-        val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull() ?: return false
+        val trimmed = url.trim()
+        if (trimmed.isEmpty() || trimmed.length > 512 || trimmed.any { it.isISOControl() || it.isWhitespace() || it == '\\' }) {
+            return false
+        }
+        val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+        val scheme = parsed.scheme?.lowercase() ?: return false
+        val host = parsed.host?.lowercase()
+        val isSpotifyHttps = scheme == "https" && host == "open.spotify.com" && parsed.port == -1 && parsed.userInfo.isNullOrEmpty()
+        val isSpotifyScheme = scheme == "spotify"
+        if (!isSpotifyHttps && !isSpotifyScheme) return false
         val pm = ctx.packageManager
 
         for (pkg in listOf("com.spotify.music", "com.spotify.lite")) {
@@ -335,6 +344,9 @@ object SpotMelAudioBridge {
                 }.getOrDefault(false)
             }
         }
+
+        // Only open non-Spotify browser fallback for verified https://open.spotify.com links
+        if (!isSpotifyHttps) return false
 
         // Fallback: launch a non-SpotMel viewer (browser) so we never loop back into SpotMel
         return runCatching {

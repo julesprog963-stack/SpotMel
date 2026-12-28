@@ -218,74 +218,111 @@ impl GoogleDriveClient {
         let listener = TcpListener::bind("127.0.0.1:43893")
             .await
             .map_err(|e| format!("No se pudo iniciar listener OAuth local (puerto 43893): {e}"))?;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(240);
 
-        let (mut socket, _) = tokio::time::timeout(
-            std::time::Duration::from_secs(240),
-            listener.accept(),
-        )
-        .await
-        .map_err(|_| "Tiempo agotado esperando la autorización de Google.".to_string())?
-        .map_err(|e| format!("Error recibiendo callback de Google: {e}"))?;
-
-        let mut buf = vec![0u8; 4096];
-        let n = socket
-            .read(&mut buf)
-            .await
-            .map_err(|e| format!("No se pudo leer respuesta de callback: {e}"))?;
-        let req_str = String::from_utf8_lossy(&buf[..n]);
-        let path = req_str
-            .lines()
-            .next()
-            .and_then(|l| l.split_whitespace().nth(1))
-            .unwrap_or("/");
-
-        let parsed = url::Url::parse(&format!("http://127.0.0.1:43893{path}"))
-            .map_err(|e| format!("Callback OAuth inválido: {e}"))?;
-
-        let mut code: Option<String> = None;
-        let mut state: Option<String> = None;
-        let mut err: Option<String> = None;
-        for (k, v) in parsed.query_pairs() {
-            match k.as_ref() {
-                "code" => code = Some(v.to_string()),
-                "state" => state = Some(v.to_string()),
-                "error" => err = Some(v.to_string()),
-                _ => {}
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err("Tiempo agotado esperando la autorización de Google.".to_string());
             }
-        }
+            let (mut socket, _) = tokio::time::timeout(remaining, listener.accept())
+                .await
+                .map_err(|_| "Tiempo agotado esperando la autorización de Google.".to_string())?
+                .map_err(|e| format!("Error recibiendo callback de Google: {e}"))?;
 
-        let (status_line, body) = if let Some(ref e) = err {
-            (
-                "HTTP/1.1 400 Bad Request",
-                format!(
-                    "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:24px'><h2>Autorización cancelada</h2><p>{e}</p></body></html>"
-                ),
+            let mut buf = vec![0u8; 4096];
+            let Ok(Ok(n)) = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                socket.read(&mut buf),
             )
-        } else if state.as_deref() != Some(expected_state) || code.is_none() {
-            (
-                "HTTP/1.1 400 Bad Request",
-                "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:24px'><h2>Estado OAuth inválido</h2><p>Vuelve a intentarlo desde SpotMel.</p></body></html>".to_string(),
-            )
-        } else {
-            (
+            .await
+            else {
+                continue;
+            };
+            if n == 0 {
+                continue;
+            }
+            let req_str = String::from_utf8_lossy(&buf[..n]);
+            let path = req_str
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("/");
+
+            if !path.starts_with('/') {
+                continue;
+            }
+            let Ok(parsed) = url::Url::parse(&format!("http://127.0.0.1:43893{path}")) else {
+                let _ = write_oauth_html(
+                    &mut socket,
+                    "HTTP/1.1 400 Bad Request",
+                    "<h2>Callback inválido</h2><p>Vuelve a intentarlo desde SpotMel.</p>",
+                )
+                .await;
+                continue;
+            };
+            // Ignore browser noise such as /favicon.ico without aborting the OAuth flow.
+            if parsed.path() != "/callback" {
+                let _ = write_oauth_html(&mut socket, "HTTP/1.1 404 Not Found", "<p>Not found</p>")
+                    .await;
+                continue;
+            }
+
+            let mut code: Option<String> = None;
+            let mut state: Option<String> = None;
+            let mut err: Option<String> = None;
+            for (k, v) in parsed.query_pairs() {
+                match k.as_ref() {
+                    "code" => code = Some(v.to_string()),
+                    "state" => state = Some(v.to_string()),
+                    "error" => err = Some(v.to_string()),
+                    _ => {}
+                }
+            }
+
+            let state_ok = state
+                .as_deref()
+                .map(|s| crate::jam::constant_time_eq(s.as_bytes(), expected_state.as_bytes()))
+                .unwrap_or(false);
+
+            // Always verify OAuth state BEFORE honoring ?error= so unauthenticated tabs cannot abort login.
+            if !state_ok {
+                let _ = write_oauth_html(
+                    &mut socket,
+                    "HTTP/1.1 400 Bad Request",
+                    "<h2>Estado OAuth inválido</h2><p>Vuelve a intentarlo desde SpotMel.</p>",
+                )
+                .await;
+                continue;
+            }
+            if let Some(e) = err {
+                let safe_err = escape_html(&e);
+                let _ = write_oauth_html(
+                    &mut socket,
+                    "HTTP/1.1 400 Bad Request",
+                    &format!("<h2>Autorización cancelada</h2><p>{safe_err}</p>"),
+                )
+                .await;
+                return Err(format!("Autorización de Google cancelada: {e}"));
+            }
+            if code.is_none() {
+                let _ = write_oauth_html(
+                    &mut socket,
+                    "HTTP/1.1 400 Bad Request",
+                    "<h2>Callback incompleto</h2><p>Vuelve a intentarlo desde SpotMel.</p>",
+                )
+                .await;
+                continue;
+            }
+
+            let _ = write_oauth_html(
+                &mut socket,
                 "HTTP/1.1 200 OK",
-                "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:24px'><h2>Google Drive conectado</h2><p>Ya puedes cerrar esta pestaña y volver a SpotMel.</p></body></html>".to_string(),
+                "<h2>Google Drive conectado</h2><p>Ya puedes cerrar esta pestaña y volver a SpotMel.</p>",
             )
-        };
-
-        let resp = format!(
-            "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = socket.write_all(resp.as_bytes()).await;
-
-        if let Some(e) = err {
-            return Err(format!("Autorización de Google cancelada: {e}"));
+            .await;
+            return code.ok_or_else(|| "Google no devolvió un código de autorización.".to_string());
         }
-        if state.as_deref() != Some(expected_state) {
-            return Err("Validación de estado OAuth de Google fallida.".to_string());
-        }
-        code.ok_or_else(|| "Google no devolvió un código de autorización.".to_string())
     }
 
     pub async fn exchange_desktop_code(
@@ -718,4 +755,49 @@ fn pkce_pair() -> Result<(String, String), String> {
     let digest = Sha256::digest(verifier.as_bytes());
     let challenge = URL_SAFE_NO_PAD.encode(digest);
     Ok((verifier, challenge))
+}
+
+fn escape_html(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+async fn write_oauth_html(
+    socket: &mut tokio::net::TcpStream,
+    status_line: &str,
+    inner_html: &str,
+) -> std::io::Result<()> {
+    let body = format!(
+        "<html><body style='font-family:sans-serif;background:#111;color:#eee;padding:24px'>{inner_html}</body></html>"
+    );
+    let resp = format!(
+        "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    socket.write_all(resp.as_bytes()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_html_blocks_script_injection() {
+        let escaped = escape_html("<script>alert(\"x\" & 'y')</script>");
+        assert_eq!(
+            escaped,
+            "&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;"
+        );
+        assert!(!escaped.contains("<script"));
+    }
 }

@@ -486,14 +486,11 @@ impl DownloadManager {
         download_dir: &Path,
         safe_name: &str,
     ) -> Result<(), String> {
-        if let Some(ref local) = track.local_path {
-            if Path::new(local).exists() {
-                entry.file_path = local.clone();
-                entry.status = "completed".to_string();
-                entry.progress = 1.0;
-                self.db.upsert_download(entry)?;
-                self.emit_item(app, entry, true);
-                return Ok(());
+        if track.provider == MetadataProviderId::Local {
+            if let Some(ref local) = track.local_path {
+                if Path::new(local).exists() {
+                    return Err("Las pistas locales ya están disponibles en tu dispositivo.".to_string());
+                }
             }
         }
 
@@ -540,9 +537,10 @@ impl DownloadManager {
                 if !stream_url.starts_with("http") {
                     continue;
                 }
-                let final_path = download_dir.join(format!("{safe_name}.{ext}"));
-                let part_path = download_dir.join(format!("{safe_name}.{ext}.part"));
-                entry.format = ext.clone();
+                let safe_ext = sanitize_audio_ext(&ext);
+                let final_path = download_dir.join(format!("{safe_name}.{safe_ext}"));
+                let part_path = download_dir.join(format!("{safe_name}.{safe_ext}.part"));
+                entry.format = safe_ext.to_string();
                 entry.file_path = final_path.to_string_lossy().to_string();
 
                 let attempt_res = self
@@ -1160,5 +1158,30 @@ mod tests {
             .expect("worker must not deadlock from lost notify")
             .expect("worker join");
         assert_eq!(processed.load(Ordering::SeqCst), 50);
+    }
+
+    #[test]
+    fn sanitize_audio_ext_rejects_traversal_and_unsafe_extensions() {
+        assert_eq!(sanitize_audio_ext("opus"), "opus");
+        assert_eq!(sanitize_audio_ext(" M4A "), "m4a");
+        assert_eq!(sanitize_audio_ext("m4a/../../evil"), "m4a");
+        assert_eq!(sanitize_audio_ext("sh"), "m4a");
+        assert_eq!(sanitize_audio_ext("desktop"), "m4a");
+        assert_eq!(sanitize_audio_ext("opus\0"), "m4a");
+    }
+}
+
+pub(crate) fn sanitize_audio_ext(ext: &str) -> &'static str {
+    match ext.trim().to_ascii_lowercase().as_str() {
+        "m4a" => "m4a",
+        "webm" => "webm",
+        "opus" => "opus",
+        "ogg" => "ogg",
+        "mp3" => "mp3",
+        "mp4" => "mp4",
+        "flac" => "flac",
+        "wav" => "wav",
+        "aac" => "aac",
+        _ => "m4a",
     }
 }
