@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -101,6 +103,17 @@ object SpotMelAudioBridge {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var exoPlayer: ExoPlayer? = null
+    private var secondaryPlayer: ExoPlayer? = null
+    private var fadingOutPlayer: ExoPlayer? = null
+    private var pendingCrossfadePlayer: ExoPlayer? = null
+    private var pendingCrossfadeMs = 0L
+    private var fadeGen = 0L
+    private var fadeRunnable: Runnable? = null
+    private var isCrossfading = false
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var hasAudioFocus = false
+    private var pausedByTransientFocus = false
+    private var duckFactor = 1f
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var equalizer: Equalizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
@@ -110,6 +123,95 @@ object SpotMelAudioBridge {
     private var isMuted = false
     @Volatile
     private var suppressPausedDuringLoad = false
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        mainHandler.post {
+            when (change) {
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    hasAudioFocus = true
+                    duckFactor = 1f
+                    if (!isCrossfading) {
+                        exoPlayer?.volume = effectiveVolume()
+                    }
+                    if (pausedByTransientFocus) {
+                        pausedByTransientFocus = false
+                        exoPlayer?.play()
+                        if (isCrossfading) fadingOutPlayer?.play()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    duckFactor = 0.25f
+                    if (!isCrossfading) {
+                        exoPlayer?.volume = effectiveVolume()
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    val activeWasPlaying = exoPlayer?.isPlaying == true || fadingOutPlayer?.isPlaying == true
+                    pausedByTransientFocus = activeWasPlaying
+                    exoPlayer?.pause()
+                    fadingOutPlayer?.pause()
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    hasAudioFocus = false
+                    pausedByTransientFocus = false
+                    cancelCrossfadeOnMain(stopOutgoing = true)
+                    exoPlayer?.pause()
+                }
+            }
+        }
+    }
+
+    private fun effectiveVolume(): Float = if (isMuted) 0f else (savedVolume * duckFactor).coerceIn(0f, 1f)
+
+    private fun requestAudioFocusIfNeeded(context: Context): Boolean {
+        if (hasAudioFocus) return true
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return true
+        val req = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener(audioFocusListener, mainHandler)
+            .build()
+            .also { audioFocusRequest = it }
+        val res = am.requestAudioFocus(req)
+        hasAudioFocus = res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        return hasAudioFocus
+    }
+
+    private fun abandonAudioFocus(context: Context) {
+        if (!hasAudioFocus && audioFocusRequest == null) return
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioFocusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+        hasAudioFocus = false
+        pausedByTransientFocus = false
+        duckFactor = 1f
+    }
+
+    private fun cancelCrossfadeOnMain(stopOutgoing: Boolean) {
+        fadeGen++
+        fadeRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeRunnable = null
+        isCrossfading = false
+        pendingCrossfadePlayer?.let { pending ->
+            if (pending !== exoPlayer) {
+                pending.stop()
+            }
+        }
+        pendingCrossfadePlayer = null
+        pendingCrossfadeMs = 0L
+        if (stopOutgoing) {
+            fadingOutPlayer?.let { out ->
+                if (out !== exoPlayer) {
+                    out.stop()
+                }
+            }
+            fadingOutPlayer = null
+        }
+        exoPlayer?.volume = effectiveVolume()
+    }
 
     private val positionTicker = object : Runnable {
         override fun run() {
@@ -413,9 +515,7 @@ object SpotMelAudioBridge {
         }
     }
 
-    private fun ensurePlayerOnMain(context: Context): ExoPlayer {
-        exoPlayer?.let { return it }
-
+    private fun buildExoPlayer(context: Context): ExoPlayer {
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(STREAM_USER_AGENT)
             .setAllowCrossProtocolRedirects(true)
@@ -423,6 +523,7 @@ object SpotMelAudioBridge {
             .setReadTimeoutMs(20_000)
         val dataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpFactory)
 
+        // Manage audio focus centrally so overlapping crossfade decks never fight for focus.
         val player = ExoPlayer.Builder(context.applicationContext)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -431,7 +532,7 @@ object SpotMelAudioBridge {
                     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .setUsage(C.USAGE_MEDIA)
                     .build(),
-                true
+                false
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -441,9 +542,14 @@ object SpotMelAudioBridge {
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
             .build()
 
-        player.volume = if (isMuted) 0f else savedVolume
+        player.volume = effectiveVolume()
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && player === pendingCrossfadePlayer) {
+                    beginCrossfadeRampOnMain(player)
+                    return
+                }
+                if (player !== exoPlayer) return
                 if (isPlaying) {
                     suppressPausedDuringLoad = false
                     safeEmitEvent("paused", 0L, "")
@@ -467,6 +573,11 @@ object SpotMelAudioBridge {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && player === pendingCrossfadePlayer) {
+                    beginCrossfadeRampOnMain(player)
+                    return
+                }
+                if (player !== exoPlayer) return
                 when (playbackState) {
                     Player.STATE_READY -> {
                         suppressPausedDuringLoad = false
@@ -496,14 +607,22 @@ object SpotMelAudioBridge {
                 newPosition: Player.PositionInfo,
                 reason: Int
             ) {
+                if (player !== exoPlayer) return
                 safeEmitEvent("position", newPosition.positionMs.coerceAtLeast(0L), "")
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                if (player !== exoPlayer) return
                 setupAudioEffects(audioSessionId)
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (player === pendingCrossfadePlayer) {
+                    cancelCrossfadeOnMain(stopOutgoing = true)
+                    exoPlayer?.stop()
+                } else if (player !== exoPlayer) {
+                    return
+                }
                 suppressPausedDuringLoad = false
                 mainHandler.removeCallbacks(positionTicker)
                 val cause = error.cause
@@ -515,10 +634,98 @@ object SpotMelAudioBridge {
                 safeEmitEvent("error", 0L, detail)
             }
         })
+        return player
+    }
 
+    private fun ensurePlayerOnMain(context: Context): ExoPlayer {
+        exoPlayer?.let { return it }
+        val player = buildExoPlayer(context)
         exoPlayer = player
         setupAudioEffects(player.audioSessionId)
         return player
+    }
+
+    private fun ensureStandbyPlayerOnMain(context: Context): ExoPlayer {
+        val active = exoPlayer
+        val existing = secondaryPlayer
+        if (existing != null && existing !== active) {
+            return existing
+        }
+        val standby = buildExoPlayer(context)
+        secondaryPlayer = standby
+        return standby
+    }
+
+    private fun beginCrossfadeRampOnMain(incoming: ExoPlayer) {
+        if (pendingCrossfadePlayer !== incoming) return
+        val outgoing = exoPlayer
+        val requestedMs = pendingCrossfadeMs.coerceAtLeast(250L)
+        pendingCrossfadePlayer = null
+        pendingCrossfadeMs = 0L
+
+        if (outgoing == null || outgoing === incoming) {
+            incoming.volume = effectiveVolume()
+            return
+        }
+
+        // Swap decks so MediaSession, EQ, position ticks, pause, and seek follow the new track.
+        secondaryPlayer = outgoing
+        exoPlayer = incoming
+        fadingOutPlayer = outgoing
+        isCrossfading = true
+        suppressPausedDuringLoad = false
+
+        setupAudioEffects(incoming.audioSessionId)
+        SpotMelPlaybackService.refreshMediaSessionPlayer()
+
+        val dur = incoming.duration
+        if (dur > 0 && dur != C.TIME_UNSET) {
+            safeEmitEvent("duration", dur, "")
+        }
+        safeEmitEvent("position", incoming.currentPosition.coerceAtLeast(0L), "")
+        safeEmitEvent("paused", 0L, "")
+        mainHandler.removeCallbacks(positionTicker)
+        mainHandler.post(positionTicker)
+
+        val outRemaining = if (outgoing.duration > 0 && outgoing.duration != C.TIME_UNSET) {
+            (outgoing.duration - outgoing.currentPosition).coerceAtLeast(1000L)
+        } else {
+            requestedMs
+        }
+        val fadeMs = minOf(requestedMs, outRemaining).coerceAtLeast(400L)
+        val steps = 24
+        val stepMs = (fadeMs / steps).coerceAtLeast(25L)
+        val myFade = ++fadeGen
+        var step = 0
+
+        val tick = object : Runnable {
+            override fun run() {
+                if (fadeGen != myFade) return
+                if (!incoming.isPlaying && !incoming.playWhenReady) {
+                    // Paused mid-crossfade: wait without advancing the ramp.
+                    mainHandler.postDelayed(this, stepMs)
+                    return
+                }
+                step += 1
+                val progress = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
+                val theta = progress * (Math.PI / 2.0)
+                val baseVol = effectiveVolume()
+                incoming.volume = (baseVol * kotlin.math.sin(theta).toFloat()).coerceIn(0f, 1f)
+                outgoing.volume = (baseVol * kotlin.math.cos(theta).toFloat()).coerceIn(0f, 1f)
+                if (step < steps) {
+                    mainHandler.postDelayed(this, stepMs)
+                } else {
+                    incoming.volume = baseVol
+                    outgoing.stop()
+                    if (fadingOutPlayer === outgoing) fadingOutPlayer = null
+                    isCrossfading = false
+                    fadeRunnable = null
+                }
+            }
+        }
+        fadeRunnable = tick
+        incoming.volume = 0f
+        mainHandler.postDelayed(tick, stepMs)
     }
 
     private fun setupAudioEffects(sessionId: Int) {
@@ -665,6 +872,44 @@ object SpotMelAudioBridge {
         loadTrack(url, title, artist, album, artworkUrl, 0L)
     }
 
+    private fun buildMediaItem(
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: String
+    ): MediaItem {
+        val uri = if (url.startsWith("/")) {
+            Uri.fromFile(File(url))
+        } else {
+            Uri.parse(url)
+        }
+        val meta = MediaMetadata.Builder()
+            .setTitle(title.ifBlank { "SpotMel" })
+            .setArtist(artist.ifBlank { "Artista desconocido" })
+            .apply {
+                if (album.isNotBlank()) setAlbumTitle(album)
+                if (artworkUrl.startsWith("data:image/")) {
+                    val comma = artworkUrl.indexOf(',')
+                    if (comma > 0) {
+                        runCatching {
+                            val raw = Base64.decode(artworkUrl.substring(comma + 1), Base64.DEFAULT)
+                            if (raw.isNotEmpty()) {
+                                setArtworkData(raw, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            }
+                        }
+                    }
+                } else if (artworkUrl.isNotBlank()) {
+                    setArtworkUri(Uri.parse(artworkUrl))
+                }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setUri(uri)
+            .setMediaMetadata(meta)
+            .build()
+    }
+
     @JvmStatic
     fun loadTrack(
         url: String,
@@ -676,42 +921,47 @@ object SpotMelAudioBridge {
     ) {
         val ctx = appContext ?: return
         mainHandler.post {
+            cancelCrossfadeOnMain(stopOutgoing = true)
             mainHandler.removeCallbacks(positionTicker)
             suppressPausedDuringLoad = true
             val player = ensurePlayerOnMain(ctx)
             ensureMediaServiceBound(ctx)
-            val uri = if (url.startsWith("/")) {
-                Uri.fromFile(File(url))
-            } else {
-                Uri.parse(url)
-            }
-            val meta = MediaMetadata.Builder()
-                .setTitle(title.ifBlank { "SpotMel" })
-                .setArtist(artist.ifBlank { "Artista desconocido" })
-                .apply {
-                    if (album.isNotBlank()) setAlbumTitle(album)
-                    if (artworkUrl.startsWith("data:image/")) {
-                        val comma = artworkUrl.indexOf(',')
-                        if (comma > 0) {
-                            runCatching {
-                                val raw = Base64.decode(artworkUrl.substring(comma + 1), Base64.DEFAULT)
-                                if (raw.isNotEmpty()) {
-                                    setArtworkData(raw, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                                }
-                            }
-                        }
-                    } else if (artworkUrl.isNotBlank()) {
-                        setArtworkUri(Uri.parse(artworkUrl))
-                    }
-                }
-                .build()
-            val item = MediaItem.Builder()
-                .setUri(uri)
-                .setMediaMetadata(meta)
-                .build()
+            requestAudioFocusIfNeeded(ctx)
+            player.volume = effectiveVolume()
+            val item = buildMediaItem(url, title, artist, album, artworkUrl)
             player.setMediaItem(item, startPositionMs.coerceAtLeast(0L))
             player.prepare()
             player.play()
+        }
+    }
+
+    @JvmStatic
+    fun crossfadeToTrack(
+        url: String,
+        title: String,
+        artist: String,
+        album: String,
+        artworkUrl: String,
+        fadeMs: Long
+    ) {
+        val ctx = appContext ?: return
+        mainHandler.post {
+            val outgoing = exoPlayer
+            if (outgoing == null || !outgoing.isPlaying || fadeMs < 250L) {
+                loadTrack(url, title, artist, album, artworkUrl, 0L)
+                return@post
+            }
+            cancelCrossfadeOnMain(stopOutgoing = true)
+            ensureMediaServiceBound(ctx)
+            requestAudioFocusIfNeeded(ctx)
+            val incoming = ensureStandbyPlayerOnMain(ctx)
+            incoming.volume = 0f
+            pendingCrossfadePlayer = incoming
+            pendingCrossfadeMs = fadeMs
+            val item = buildMediaItem(url, title, artist, album, artworkUrl)
+            incoming.setMediaItem(item, 0L)
+            incoming.prepare()
+            incoming.playWhenReady = true
         }
     }
 
@@ -720,10 +970,16 @@ object SpotMelAudioBridge {
         mainHandler.post {
             val player = exoPlayer ?: return@post
             if (paused) {
+                pausedByTransientFocus = false
                 suppressPausedDuringLoad = false
                 player.pause()
+                fadingOutPlayer?.pause()
+                pendingCrossfadePlayer?.playWhenReady = false
             } else {
+                appContext?.let { requestAudioFocusIfNeeded(it) }
                 player.play()
+                if (isCrossfading) fadingOutPlayer?.play()
+                pendingCrossfadePlayer?.playWhenReady = true
             }
         }
     }
@@ -733,7 +989,10 @@ object SpotMelAudioBridge {
         mainHandler.post {
             suppressPausedDuringLoad = true
             mainHandler.removeCallbacks(positionTicker)
+            cancelCrossfadeOnMain(stopOutgoing = true)
             exoPlayer?.stop()
+            secondaryPlayer?.stop()
+            appContext?.let { abandonAudioFocus(it) }
         }
     }
 
@@ -756,7 +1015,9 @@ object SpotMelAudioBridge {
         val clamped = (volumePercent.coerceIn(0, 100)) / 100f
         savedVolume = clamped
         mainHandler.post {
-            exoPlayer?.volume = if (isMuted) 0f else clamped
+            if (!isCrossfading) {
+                exoPlayer?.volume = effectiveVolume()
+            }
         }
     }
 
@@ -764,7 +1025,12 @@ object SpotMelAudioBridge {
     fun setMuted(muted: Boolean) {
         isMuted = muted
         mainHandler.post {
-            exoPlayer?.volume = if (muted) 0f else savedVolume
+            if (muted) {
+                exoPlayer?.volume = 0f
+                fadingOutPlayer?.volume = 0f
+            } else if (!isCrossfading) {
+                exoPlayer?.volume = effectiveVolume()
+            }
         }
     }
 

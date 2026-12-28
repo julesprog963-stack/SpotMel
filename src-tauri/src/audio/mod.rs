@@ -22,6 +22,14 @@ pub enum AudioEvent {
     Error(String),
 }
 
+/// Equal-power crossfade gains `(fade_in, fade_out)` for normalized progress in `[0.0, 1.0]`.
+#[cfg(any(not(any(target_os = "android", target_os = "ios")), test))]
+pub fn crossfade_gains(progress: f32) -> (f32, f32) {
+    let t = progress.clamp(0.0, 1.0);
+    let theta = t * std::f32::consts::FRAC_PI_2;
+    (theta.sin(), theta.cos())
+}
+
 #[derive(Clone)]
 pub struct AudioEngine {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -74,6 +82,41 @@ impl AudioEngine {
         {
             let _ = (url, track, start_pos_ms);
             Ok(())
+        }
+    }
+
+    pub async fn crossfade_to_track(
+        &self,
+        url: &str,
+        track: &Track,
+        fade_ms: u64,
+    ) -> Result<(), String> {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            let _ = track;
+            self.inner.crossfade_to_url(url, fade_ms).await
+        }
+        #[cfg(target_os = "android")]
+        {
+            let title = track.title.clone();
+            let artist = track
+                .artists
+                .iter()
+                .map(|a| a.name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let album = track
+                .album
+                .as_ref()
+                .map(|a| a.name.clone())
+                .unwrap_or_default();
+            let artwork = track.cover_url.clone().unwrap_or_default();
+            android::crossfade_to_track(url, &title, &artist, &album, &artwork, fade_ms)
+        }
+        #[cfg(target_os = "ios")]
+        {
+            let _ = fade_ms;
+            self.load_track_at(url, track, 0).await
         }
     }
 
@@ -193,4 +236,22 @@ pub fn update_widget(
     is_liked: bool,
 ) {
     let _ = android::update_widget(title, artist, cover_url, is_playing, is_liked);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crossfade_gains_is_equal_power_and_bounded() {
+        let (in0, out0) = crossfade_gains(0.0);
+        assert!(in0.abs() < 1e-5 && (out0 - 1.0).abs() < 1e-5);
+        let (in1, out1) = crossfade_gains(1.0);
+        assert!((in1 - 1.0).abs() < 1e-5 && out1.abs() < 1e-5);
+        let (in_mid, out_mid) = crossfade_gains(0.5);
+        let power = in_mid * in_mid + out_mid * out_mid;
+        assert!((power - 1.0).abs() < 1e-5, "power={power}");
+        assert_eq!(crossfade_gains(-1.0), crossfade_gains(0.0));
+        assert_eq!(crossfade_gains(2.0), crossfade_gains(1.0));
+    }
 }

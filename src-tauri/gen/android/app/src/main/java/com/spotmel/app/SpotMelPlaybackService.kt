@@ -18,6 +18,7 @@ class SpotMelPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         ensureNotificationChannel()
 
         setMediaNotificationProvider(
@@ -88,6 +89,7 @@ class SpotMelPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()
@@ -113,5 +115,14 @@ class SpotMelPlaybackService : MediaSessionService() {
     companion object {
         private const val CHANNEL_ID = "spotmel_playback"
         private const val NOTIFICATION_ID = 43891
+
+        @Volatile
+        private var instance: SpotMelPlaybackService? = null
+
+        fun refreshMediaSessionPlayer() {
+            val svc = instance ?: return
+            val session = svc.mediaSession ?: return
+            session.player = SpotMelAudioBridge.mediaSessionPlayer(svc.applicationContext)
+        }
     }
 }

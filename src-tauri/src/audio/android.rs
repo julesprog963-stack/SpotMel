@@ -492,6 +492,38 @@ pub fn load_track(
     })
 }
 
+pub fn crossfade_to_track(
+    url: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    artwork_url: &str,
+    fade_ms: u64,
+) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        let j_url = env.new_string(url).map_err(|e| e.to_string())?;
+        let j_title = env.new_string(title).map_err(|e| e.to_string())?;
+        let j_artist = env.new_string(artist).map_err(|e| e.to_string())?;
+        let j_album = env.new_string(album).map_err(|e| e.to_string())?;
+        let j_art = env.new_string(artwork_url).map_err(|e| e.to_string())?;
+        env.call_static_method(
+            cls,
+            "crossfadeToTrack",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V",
+            &[
+                JValue::Object(&j_url),
+                JValue::Object(&j_title),
+                JValue::Object(&j_artist),
+                JValue::Object(&j_album),
+                JValue::Object(&j_art),
+                JValue::Long(fade_ms as jlong),
+            ],
+        )
+        .map_err(|e| format!("JNI crossfadeToTrack: {e}"))?;
+        Ok(())
+    })
+}
+
 pub fn set_paused(paused: bool) -> Result<(), String> {
     with_bridge(|env, cls| {
         env.call_static_method(

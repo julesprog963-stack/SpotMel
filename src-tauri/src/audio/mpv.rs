@@ -1,19 +1,31 @@
-use crate::audio::AudioEvent;
+use crate::audio::{crossfade_gains, AudioEvent};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
 
-#[derive(Clone)]
-pub struct MpvController {
+struct MpvSlot {
     writer: Arc<AsyncMutex<Option<OwnedWriteHalf>>>,
     _child: Arc<Mutex<Option<Child>>>,
     socket_path: PathBuf,
     _socket_dir: Arc<SocketDirGuard>,
+}
+
+#[derive(Clone)]
+pub struct MpvController {
+    slots: [Arc<AsyncMutex<Option<MpvSlot>>>; 2],
+    active: Arc<AtomicUsize>,
+    fade_gen: Arc<AtomicU64>,
+    fading: Arc<AtomicBool>,
+    is_paused: Arc<AtomicBool>,
+    saved_volume: Arc<AtomicU8>,
+    is_muted: Arc<AtomicBool>,
+    last_af: Arc<Mutex<String>>,
     event_tx: mpsc::UnboundedSender<AudioEvent>,
 }
 
@@ -51,55 +63,82 @@ fn create_private_socket_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+fn spawn_mpv_slot() -> Result<MpvSlot, String> {
+    let socket_dir = SocketDirGuard(create_private_socket_dir()?);
+    let socket_path = socket_dir.0.join("ipc.sock");
+
+    let child = Command::new("mpv")
+        .args([
+            "--no-video",
+            "--idle=yes",
+            "--really-quiet",
+            "--audio-display=no",
+            "--gapless-audio=yes",
+            "--cache=yes",
+            "--demuxer-max-bytes=32MiB",
+            "--demuxer-max-back-bytes=8MiB",
+            &format!("--input-ipc-server={}", socket_path.to_string_lossy()),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("No se pudo iniciar mpv: {e}"))?;
+
+    Ok(MpvSlot {
+        writer: Arc::new(AsyncMutex::new(None)),
+        _child: Arc::new(Mutex::new(Some(child))),
+        socket_path,
+        _socket_dir: Arc::new(socket_dir),
+    })
+}
+
 impl MpvController {
     pub fn start(event_tx: mpsc::UnboundedSender<AudioEvent>) -> Result<Self, String> {
-        let socket_dir = SocketDirGuard(create_private_socket_dir()?);
-        let socket_path = socket_dir.0.join("ipc.sock");
-
-        let child = Command::new("mpv")
-            .args([
-                "--no-video",
-                "--idle=yes",
-                "--really-quiet",
-                "--audio-display=no",
-                "--gapless-audio=yes",
-                "--cache=yes",
-                "--demuxer-max-bytes=32MiB",
-                "--demuxer-max-back-bytes=8MiB",
-                &format!("--input-ipc-server={}", socket_path.to_string_lossy()),
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("No se pudo iniciar mpv: {e}"))?;
-
+        let primary = spawn_mpv_slot()?;
         let ctrl = Self {
-            writer: Arc::new(AsyncMutex::new(None)),
-            _child: Arc::new(Mutex::new(Some(child))),
-            socket_path: socket_path.clone(),
-            _socket_dir: Arc::new(socket_dir),
-            event_tx: event_tx.clone(),
+            slots: [
+                Arc::new(AsyncMutex::new(Some(primary))),
+                Arc::new(AsyncMutex::new(None)),
+            ],
+            active: Arc::new(AtomicUsize::new(0)),
+            fade_gen: Arc::new(AtomicU64::new(0)),
+            fading: Arc::new(AtomicBool::new(false)),
+            is_paused: Arc::new(AtomicBool::new(false)),
+            saved_volume: Arc::new(AtomicU8::new(85)),
+            is_muted: Arc::new(AtomicBool::new(false)),
+            last_af: Arc::new(Mutex::new(String::new())),
+            event_tx,
         };
 
         let ctrl_clone = ctrl.clone();
         tauri::async_runtime::spawn(async move {
-            ctrl_clone.connect_and_listen().await;
+            let _ = ctrl_clone.ensure_slot_connected(0).await;
         });
 
         Ok(ctrl)
     }
 
-    async fn ensure_connected(&self) -> Result<(), String> {
+    async fn ensure_slot_connected(&self, slot_idx: usize) -> Result<(), String> {
+        let (writer_ref, socket_path) = {
+            let mut slot_guard = self.slots[slot_idx].lock().await;
+            if slot_guard.is_none() {
+                *slot_guard = Some(spawn_mpv_slot()?);
+            }
+            let slot = slot_guard.as_ref().ok_or_else(|| "Slot mpv no disponible".to_string())?;
+            (slot.writer.clone(), slot.socket_path.clone())
+        };
+
         {
-            let guard = self.writer.lock().await;
+            let guard = writer_ref.lock().await;
             if guard.is_some() {
                 return Ok(());
             }
         }
+
         for _ in 0..30 {
-            if self.socket_path.exists() {
-                if let Ok(stream) = UnixStream::connect(&self.socket_path).await {
+            if socket_path.exists() {
+                if let Ok(stream) = UnixStream::connect(&socket_path).await {
                     let (read_half, mut write_half) = stream.into_split();
                     for (id, prop) in [(1, "time-pos"), (2, "duration"), (3, "pause")] {
                         let cmd = format!(
@@ -107,12 +146,24 @@ impl MpvController {
                         );
                         let _ = write_half.write_all(cmd.as_bytes()).await;
                     }
+                    let af_val = self
+                        .last_af
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    if !af_val.is_empty() {
+                        let cmd = format!(
+                            "{}\n",
+                            json!({ "command": ["set_property", "af", af_val] })
+                        );
+                        let _ = write_half.write_all(cmd.as_bytes()).await;
+                    }
                     let _ = write_half.flush().await;
                     {
-                        let mut guard = self.writer.lock().await;
+                        let mut guard = writer_ref.lock().await;
                         *guard = Some(write_half);
                     }
-                    self.spawn_reader(read_half);
+                    self.spawn_reader(slot_idx, read_half);
                     return Ok(());
                 }
             }
@@ -121,15 +172,16 @@ impl MpvController {
         Err("No se pudo conectar al socket IPC de mpv".to_string())
     }
 
-    async fn connect_and_listen(&self) {
-        let _ = self.ensure_connected().await;
-    }
-
-    fn spawn_reader(&self, read_half: tokio::net::unix::OwnedReadHalf) {
+    fn spawn_reader(&self, slot_idx: usize, read_half: tokio::net::unix::OwnedReadHalf) {
         let tx = self.event_tx.clone();
+        let active = self.active.clone();
+        let is_paused = self.is_paused.clone();
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(read_half).lines();
             while let Ok(Some(line)) = lines.next_line().await {
+                if active.load(Ordering::Relaxed) != slot_idx {
+                    continue;
+                }
                 let Ok(val) = serde_json::from_str::<Value>(&line) else {
                     continue;
                 };
@@ -153,6 +205,7 @@ impl MpvController {
                             }
                             "pause" => {
                                 if let Some(p) = val["data"].as_bool() {
+                                    is_paused.store(p, Ordering::Relaxed);
                                     let _ = tx.send(AudioEvent::Paused(p));
                                 }
                             }
@@ -176,11 +229,18 @@ impl MpvController {
         });
     }
 
-    async fn send_cmd(&self, payload: Value) -> Result<(), String> {
-        self.ensure_connected().await?;
+    async fn send_cmd_slot(&self, slot_idx: usize, payload: Value) -> Result<(), String> {
+        self.ensure_slot_connected(slot_idx).await?;
+        let writer_ref = {
+            let slot_guard = self.slots[slot_idx].lock().await;
+            slot_guard
+                .as_ref()
+                .map(|s| s.writer.clone())
+                .ok_or_else(|| "Socket mpv no inicializado".to_string())?
+        };
         let mut line = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
         line.push('\n');
-        let mut guard = self.writer.lock().await;
+        let mut guard = writer_ref.lock().await;
         if let Some(ref mut writer) = *guard {
             writer
                 .write_all(line.as_bytes())
@@ -193,23 +253,162 @@ impl MpvController {
         }
     }
 
+    async fn send_cmd_if_spawned(&self, slot_idx: usize, payload: Value) {
+        let is_spawned = self.slots[slot_idx].lock().await.is_some();
+        if is_spawned {
+            let _ = self.send_cmd_slot(slot_idx, payload).await;
+        }
+    }
+
+    async fn send_cmd(&self, payload: Value) -> Result<(), String> {
+        self.send_cmd_slot(self.active.load(Ordering::Relaxed), payload)
+            .await
+    }
+
+    fn effective_volume(&self) -> f64 {
+        if self.is_muted.load(Ordering::Relaxed) {
+            0.0
+        } else {
+            self.saved_volume.load(Ordering::Relaxed).min(100) as f64
+        }
+    }
+
+    fn cancel_fade(&self) {
+        self.fade_gen.fetch_add(1, Ordering::Relaxed);
+        self.fading.store(false, Ordering::Relaxed);
+    }
+
     pub async fn load_url(&self, url: &str, start_pos_ms: u64) -> Result<(), String> {
-        self.send_cmd(json!({ "command": ["loadfile", url, "replace"] }))
+        self.cancel_fade();
+        let active_idx = self.active.load(Ordering::Relaxed);
+        let other_idx = 1 - active_idx;
+        self.send_cmd_if_spawned(other_idx, json!({ "command": ["stop"] }))
+            .await;
+
+        let vol = self.effective_volume();
+        let muted = self.is_muted.load(Ordering::Relaxed);
+        let _ = self
+            .send_cmd_slot(active_idx, json!({ "command": ["set_property", "mute", muted] }))
+            .await;
+        let _ = self
+            .send_cmd_slot(active_idx, json!({ "command": ["set_property", "volume", vol] }))
+            .await;
+        self.send_cmd_slot(active_idx, json!({ "command": ["loadfile", url, "replace"] }))
             .await?;
         if start_pos_ms > 0 {
-            let _ = self.seek_ms(start_pos_ms).await;
+            let secs = start_pos_ms as f64 / 1000.0;
+            let _ = self
+                .send_cmd_slot(active_idx, json!({ "command": ["seek", secs, "absolute"] }))
+                .await;
         }
-        self.send_cmd(json!({ "command": ["set_property", "pause", false] }))
+        self.is_paused.store(false, Ordering::Relaxed);
+        self.send_cmd_slot(active_idx, json!({ "command": ["set_property", "pause", false] }))
             .await
+    }
+
+    pub async fn crossfade_to_url(&self, url: &str, fade_ms: u64) -> Result<(), String> {
+        if fade_ms < 250 {
+            return self.load_url(url, 0).await;
+        }
+        let my_fade = self.fade_gen.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let outgoing_idx = self.active.load(Ordering::Relaxed);
+        let incoming_idx = 1 - outgoing_idx;
+
+        if let Err(err) = self.ensure_slot_connected(incoming_idx).await {
+            eprintln!("No se pudo iniciar segundo mpv para crossfade ({err}); usando cambio directo");
+            return self.load_url(url, 0).await;
+        }
+
+        let muted = self.is_muted.load(Ordering::Relaxed);
+        let _ = self
+            .send_cmd_slot(incoming_idx, json!({ "command": ["set_property", "mute", muted] }))
+            .await;
+        let _ = self
+            .send_cmd_slot(incoming_idx, json!({ "command": ["set_property", "volume", 0.0] }))
+            .await;
+        if let Err(err) = self
+            .send_cmd_slot(incoming_idx, json!({ "command": ["loadfile", url, "replace"] }))
+            .await
+        {
+            return Err(err);
+        }
+        let _ = self
+            .send_cmd_slot(incoming_idx, json!({ "command": ["set_property", "pause", false] }))
+            .await;
+
+        self.active.store(incoming_idx, Ordering::Relaxed);
+        self.fading.store(true, Ordering::Relaxed);
+        self.is_paused.store(false, Ordering::Relaxed);
+
+        let ctrl = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let steps: u32 = 24;
+            let step_ms = (fade_ms / steps as u64).max(30);
+            let mut step: u32 = 0;
+            while step < steps {
+                tokio::time::sleep(std::time::Duration::from_millis(step_ms)).await;
+                if ctrl.fade_gen.load(Ordering::Relaxed) != my_fade {
+                    return;
+                }
+                if ctrl.is_paused.load(Ordering::Relaxed) {
+                    continue;
+                }
+                step += 1;
+                let (g_in, g_out) = crossfade_gains(step as f32 / steps as f32);
+                let base_vol = ctrl.effective_volume();
+                let _ = ctrl
+                    .send_cmd_slot(
+                        incoming_idx,
+                        json!({ "command": ["set_property", "volume", base_vol * g_in as f64] }),
+                    )
+                    .await;
+                let _ = ctrl
+                    .send_cmd_slot(
+                        outgoing_idx,
+                        json!({ "command": ["set_property", "volume", base_vol * g_out as f64] }),
+                    )
+                    .await;
+            }
+            if ctrl.fade_gen.load(Ordering::Relaxed) == my_fade {
+                let final_vol = ctrl.effective_volume();
+                let _ = ctrl
+                    .send_cmd_slot(
+                        incoming_idx,
+                        json!({ "command": ["set_property", "volume", final_vol] }),
+                    )
+                    .await;
+                ctrl.send_cmd_if_spawned(outgoing_idx, json!({ "command": ["stop"] }))
+                    .await;
+                ctrl.fading.store(false, Ordering::Relaxed);
+            }
+        });
+
+        Ok(())
     }
 
     pub async fn set_paused(&self, paused: bool) -> Result<(), String> {
-        self.send_cmd(json!({ "command": ["set_property", "pause", paused] }))
-            .await
+        self.is_paused.store(paused, Ordering::Relaxed);
+        let active_idx = self.active.load(Ordering::Relaxed);
+        let res = self
+            .send_cmd_slot(active_idx, json!({ "command": ["set_property", "pause", paused] }))
+            .await;
+        if self.fading.load(Ordering::Relaxed) {
+            self.send_cmd_if_spawned(
+                1 - active_idx,
+                json!({ "command": ["set_property", "pause", paused] }),
+            )
+            .await;
+        }
+        res
     }
 
     pub async fn stop(&self) -> Result<(), String> {
-        self.send_cmd(json!({ "command": ["stop"] })).await
+        self.cancel_fade();
+        self.send_cmd_if_spawned(0, json!({ "command": ["stop"] }))
+            .await;
+        self.send_cmd_if_spawned(1, json!({ "command": ["stop"] }))
+            .await;
+        Ok(())
     }
 
     pub async fn seek_ms(&self, position_ms: u64) -> Result<(), String> {
@@ -219,14 +418,23 @@ impl MpvController {
     }
 
     pub async fn set_volume(&self, volume: u8) -> Result<(), String> {
-        let clamped = volume.min(100) as f64;
-        self.send_cmd(json!({ "command": ["set_property", "volume", clamped] }))
-            .await
+        let clamped = volume.min(100);
+        self.saved_volume.store(clamped, Ordering::Relaxed);
+        if !self.fading.load(Ordering::Relaxed) {
+            let eff = self.effective_volume();
+            self.send_cmd(json!({ "command": ["set_property", "volume", eff] }))
+                .await?;
+        }
+        Ok(())
     }
 
     pub async fn set_muted(&self, muted: bool) -> Result<(), String> {
-        self.send_cmd(json!({ "command": ["set_property", "mute", muted] }))
-            .await
+        self.is_muted.store(muted, Ordering::Relaxed);
+        for idx in [0, 1] {
+            self.send_cmd_if_spawned(idx, json!({ "command": ["set_property", "mute", muted] }))
+                .await;
+        }
+        Ok(())
     }
 
     pub async fn apply_audio_filters(&self, eq_bands: &[f32], normalize: bool) -> Result<(), String> {
@@ -250,8 +458,19 @@ impl MpvController {
             filters.push("lavfi=[loudnorm=I=-14:TP=-1.5:LRA=11]".to_string());
         }
         let af_value = filters.join(",");
-        self.send_cmd(json!({ "command": ["set_property", "af", af_value] }))
-            .await
+        if let Ok(mut g) = self.last_af.lock() {
+            *g = af_value.clone();
+        }
+        let active_idx = self.active.load(Ordering::Relaxed);
+        let res = self
+            .send_cmd_slot(active_idx, json!({ "command": ["set_property", "af", af_value.clone()] }))
+            .await;
+        self.send_cmd_if_spawned(
+            1 - active_idx,
+            json!({ "command": ["set_property", "af", af_value] }),
+        )
+        .await;
+        res
     }
 }
 

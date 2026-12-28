@@ -61,6 +61,7 @@ struct InnerState {
     sleep_until_ms: Option<u64>,
     sleep_after_track: bool,
     playback_gen: u64,
+    crossfaded_from_gen: u64,
     retry_count_in_gen: u8,
     play_recorded_gen: u64,
     listened_ms_in_gen: u64,
@@ -119,6 +120,7 @@ impl PlayerCoordinator {
             sleep_until_ms: None,
             sleep_after_track: false,
             playback_gen: 0,
+            crossfaded_from_gen: 0,
             retry_count_in_gen: 0,
             play_recorded_gen: 0,
             listened_ms_in_gen: 0,
@@ -997,7 +999,7 @@ impl PlayerCoordinator {
     async fn handle_audio_event(&self, ev: AudioEvent) {
         match ev {
             AudioEvent::PositionMs(pos) => {
-                let (should_prefetch, sleep_expired, promoted_playing, persist_pos, track_to_record) = {
+                let (should_prefetch, sleep_expired, promoted_playing, persist_pos, track_to_record, crossfade_plan) = {
                     let mut st = self.inner.lock().await;
                     if st.status == PlaybackStatus::Playing && pos > st.last_tick_pos_ms {
                         let delta = pos - st.last_tick_pos_ms;
@@ -1035,21 +1037,85 @@ impl PlayerCoordinator {
                         st.sleep_until_ms = None;
                     }
                     let remaining = st.duration_ms.saturating_sub(pos);
+                    let fade_ms = if st.duration_ms > 20_000 && remaining <= 30_000 {
+                        (self.db.load_app_settings().crossfade_secs as u64).min(12) * 1000
+                    } else {
+                        0
+                    };
+                    let prefetch_lead = fade_ms.saturating_add(18_000).max(20_000);
                     let prefetch = st.duration_ms > 25_000
-                        && remaining <= 20_000
+                        && remaining <= prefetch_lead
                         && st.prefetched.is_none()
                         && st.prefetching_key.is_none();
+                    let has_upcoming = !st.next_in_queue.is_empty()
+                        || !st.context_queue.is_empty()
+                        || (st.repeat_mode == RepeatMode::Context && !st.original_context.is_empty());
+                    let crossfade_plan = if should_trigger_crossfade(
+                        fade_ms,
+                        st.status,
+                        st.duration_ms,
+                        remaining,
+                        st.listened_ms_in_gen,
+                        st.sleep_after_track,
+                        st.repeat_mode,
+                        st.crossfaded_from_gen,
+                        st.playback_gen,
+                        has_upcoming,
+                    ) {
+                        st.crossfaded_from_gen = st.playback_gen;
+                        let repeat_mode = st.repeat_mode;
+                        let outgoing_rec = if st.play_recorded_gen != st.playback_gen
+                            && st.listened_ms_in_gen >= 3_000
+                        {
+                            st.play_recorded_gen = st.playback_gen;
+                            st.current_track.clone()
+                        } else {
+                            None
+                        };
+                        self.pop_next_track_locked(&mut st, repeat_mode).map(|next_track| {
+                            st.playback_gen = st.playback_gen.wrapping_add(1);
+                            st.retry_count_in_gen = 0;
+                            st.listened_ms_in_gen = 0;
+                            st.last_tick_pos_ms = 0;
+                            st.position_ms = 0;
+                            st.last_pos_persist_ms = 0;
+                            st.duration_ms = next_track.duration_ms;
+                            st.error = None;
+                            st.audio_loaded = true;
+                            st.status = PlaybackStatus::Playing;
+                            self.persist_queue(&st);
+                            let eff_fade = fade_ms.min(remaining.max(1_000));
+                            (next_track, st.playback_gen, eff_fade, outgoing_rec)
+                        })
+                    } else {
+                        None
+                    };
                     let persist = if st.audio_loaded && pos.abs_diff(st.last_pos_persist_ms) >= 4000 {
                         st.last_pos_persist_ms = pos;
                         true
                     } else {
                         false
                     };
-                    (prefetch, expired, promoted, persist, track_to_record)
+                    (prefetch, expired, promoted, persist, track_to_record, crossfade_plan)
                 };
                 if let Some(track) = track_to_record {
                     self.db.record_play(&track.key());
                     self.db.record_play_event(&track);
+                }
+                if let Some((next_track, my_gen, eff_fade, outgoing_rec)) = crossfade_plan {
+                    if let Some(prev) = outgoing_rec {
+                        self.db.record_play(&prev.key());
+                        self.db.record_play_event(&prev);
+                    }
+                    let _ = self.db.set_setting("last_position_ms", "0");
+                    self.emit_state().await;
+                    let coord = self.clone();
+                    tauri::async_runtime::spawn(async move {
+                        coord
+                            .finish_track_playback_with_fade(next_track, my_gen, 0, Some(eff_fade))
+                            .await;
+                    });
+                    return;
                 }
                 if persist_pos {
                     let _ = self.db.set_setting("last_position_ms", &pos.to_string());
@@ -1064,7 +1130,10 @@ impl PlayerCoordinator {
                     self.emit_state().await;
                 }
                 if should_prefetch {
-                    self.prefetch_upcoming().await;
+                    let coord = self.clone();
+                    tauri::async_runtime::spawn(async move {
+                        coord.prefetch_upcoming().await;
+                    });
                 }
                 #[cfg(target_os = "android")]
                 let should_emit_pos = crate::audio::android::is_foreground();
@@ -1213,41 +1282,7 @@ impl PlayerCoordinator {
 
         let next_track = {
             let mut st = self.inner.lock().await;
-            if let Some(item) = (!st.next_in_queue.is_empty()).then(|| st.next_in_queue.remove(0)) {
-                if let Some(cur) = st.current_track.take() {
-                    push_history(&mut st.history, cur);
-                }
-                st.current_track = Some(item.track.clone());
-                self.persist_queue(&st);
-                Some(item.track)
-            } else if let Some(item) =
-                (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0))
-            {
-                if let Some(cur) = st.current_track.take() {
-                    push_history(&mut st.history, cur);
-                }
-                st.current_track = Some(item.track.clone());
-                self.persist_queue(&st);
-                Some(item.track)
-            } else if repeat_mode == RepeatMode::Context && !st.original_context.is_empty() {
-                if let Some(cur) = st.current_track.take() {
-                    push_history(&mut st.history, cur);
-                }
-                let base = st.original_context.clone();
-                let mode = st.shuffle_mode;
-                let seed = fresh_shuffle_seed();
-                st.shuffle_seed = seed;
-                st.context_queue = self.build_context_queue(base, mode, seed);
-                if let Some(first) = (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0)) {
-                    st.current_track = Some(first.track.clone());
-                    self.persist_queue(&st);
-                    Some(first.track)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
+            self.pop_next_track_locked(&mut st, repeat_mode)
         };
 
         if let Some(track) = next_track {
@@ -1292,6 +1327,44 @@ impl PlayerCoordinator {
         let _ = self.audio.stop().await;
         self.emit_state().await;
         Ok(())
+    }
+
+    fn pop_next_track_locked(&self, st: &mut InnerState, repeat_mode: RepeatMode) -> Option<Track> {
+        if let Some(item) = (!st.next_in_queue.is_empty()).then(|| st.next_in_queue.remove(0)) {
+            if let Some(cur) = st.current_track.take() {
+                push_history(&mut st.history, cur);
+            }
+            st.current_track = Some(item.track.clone());
+            self.persist_queue(st);
+            Some(item.track)
+        } else if let Some(item) =
+            (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0))
+        {
+            if let Some(cur) = st.current_track.take() {
+                push_history(&mut st.history, cur);
+            }
+            st.current_track = Some(item.track.clone());
+            self.persist_queue(st);
+            Some(item.track)
+        } else if repeat_mode == RepeatMode::Context && !st.original_context.is_empty() {
+            if let Some(cur) = st.current_track.take() {
+                push_history(&mut st.history, cur);
+            }
+            let base = st.original_context.clone();
+            let mode = st.shuffle_mode;
+            let seed = fresh_shuffle_seed();
+            st.shuffle_seed = seed;
+            st.context_queue = self.build_context_queue(base, mode, seed);
+            if let Some(first) = (!st.context_queue.is_empty()).then(|| st.context_queue.remove(0)) {
+                st.current_track = Some(first.track.clone());
+                self.persist_queue(st);
+                Some(first.track)
+            } else {
+                None
+            }
+        } else {
+            None
+        }
     }
 
     async fn resolve_video_id_only(&self, track: &Track) -> Result<String, String> {
@@ -1360,12 +1433,20 @@ impl PlayerCoordinator {
 
         let coord = self.clone();
         tauri::async_runtime::spawn(async move {
-            coord.finish_track_playback(track, my_gen, start_pos_ms).await;
+            coord
+                .finish_track_playback_with_fade(track, my_gen, start_pos_ms, None)
+                .await;
         });
         Ok(())
     }
 
-    async fn finish_track_playback(&self, track: Track, my_gen: u64, start_pos_ms: u64) {
+    async fn finish_track_playback_with_fade(
+        &self,
+        track: Track,
+        my_gen: u64,
+        start_pos_ms: u64,
+        crossfade_ms: Option<u64>,
+    ) {
         let key = track.key();
         let prefetched_url = {
             let mut st = self.inner.lock().await;
@@ -1391,12 +1472,13 @@ impl PlayerCoordinator {
 
         match resolved {
             Ok((target, match_cand)) => {
-                let settings = self.db.load_app_settings();
-                if settings.crossfade_secs > 0 {
-                    let cur_vol = self.inner.lock().await.volume;
-                    let _ = self.audio.set_volume((cur_vol / 3).max(5)).await;
-                }
-                if let Err(err) = self.audio.load_track_at(&target, &track, start_pos_ms).await {
+                let load_res = match crossfade_ms {
+                    Some(fade_ms) if fade_ms >= 250 && start_pos_ms == 0 => {
+                        self.audio.crossfade_to_track(&target, &track, fade_ms).await
+                    }
+                    _ => self.audio.load_track_at(&target, &track, start_pos_ms).await,
+                };
+                if let Err(err) = load_res {
                     let mut st = self.inner.lock().await;
                     if st.playback_gen != my_gen {
                         return;
@@ -1406,34 +1488,6 @@ impl PlayerCoordinator {
                     drop(st);
                     self.emit_state().await;
                     return;
-                }
-                if settings.crossfade_secs > 0 {
-                    let audio = self.audio.clone();
-                    let fade_ms = (settings.crossfade_secs as u64).min(12) * 1000;
-                    let inner_ref = self.inner.clone();
-                    tauri::async_runtime::spawn(async move {
-                        let steps: u64 = 16;
-                        for i in 1..=steps {
-                            tokio::time::sleep(std::time::Duration::from_millis(fade_ms / steps))
-                                .await;
-                            let st = inner_ref.lock().await;
-                            if st.playback_gen != my_gen || st.status != PlaybackStatus::Playing {
-                                break;
-                            }
-                            let target_vol = st.volume;
-                            drop(st);
-                            let v = ((target_vol as f32)
-                                * (0.20 + 0.80 * (i as f32 / steps as f32)))
-                                .round() as u8;
-                            let _ = audio.set_volume(v.min(100)).await;
-                        }
-                        let st = inner_ref.lock().await;
-                        if st.playback_gen == my_gen {
-                            let target_vol = st.volume;
-                            drop(st);
-                            let _ = audio.set_volume(target_vol.min(100)).await;
-                        }
-                    });
                 }
                 {
                     let mut st = self.inner.lock().await;
@@ -1887,6 +1941,31 @@ pub fn compute_context_queue_tracks(
     tracks
 }
 
+#[allow(clippy::too_many_arguments)]
+fn should_trigger_crossfade(
+    fade_ms: u64,
+    status: PlaybackStatus,
+    duration_ms: u64,
+    remaining_ms: u64,
+    listened_ms_in_gen: u64,
+    sleep_after_track: bool,
+    repeat_mode: RepeatMode,
+    crossfaded_from_gen: u64,
+    playback_gen: u64,
+    has_upcoming: bool,
+) -> bool {
+    fade_ms >= 250
+        && status == PlaybackStatus::Playing
+        && duration_ms > fade_ms.saturating_add(10_000)
+        && remaining_ms > 0
+        && remaining_ms <= fade_ms
+        && listened_ms_in_gen >= 5_000
+        && !sleep_after_track
+        && repeat_mode != RepeatMode::Track
+        && crossfaded_from_gen != playback_gen
+        && has_upcoming
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1957,5 +2036,41 @@ mod tests {
         // All 8 unplayed tracks must appear before any recently played track
         assert!(q[..8].iter().all(|t| t.id.parse::<u32>().unwrap() >= 4));
         assert!(q[8..].iter().all(|t| t.id.parse::<u32>().unwrap() < 4));
+    }
+
+    #[test]
+    fn crossfade_trigger_respects_guards_and_window() {
+        assert!(should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 5_500, 120_000, false, RepeatMode::Off, 0, 1, true
+        ));
+        // Off
+        assert!(!should_trigger_crossfade(
+            0, PlaybackStatus::Playing, 180_000, 5_500, 120_000, false, RepeatMode::Off, 0, 1, true
+        ));
+        // Too early
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 8_000, 120_000, false, RepeatMode::Off, 0, 1, true
+        ));
+        // Already triggered for this generation
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 4_000, 120_000, false, RepeatMode::Off, 1, 1, true
+        ));
+        // Brand-new track guard prevents late tick from outgoing deck chaining a second fade
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 4_000, 0, false, RepeatMode::Off, 0, 2, true
+        ));
+        // Sleep timer or Repeat One or short clip or empty queue
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 4_000, 120_000, true, RepeatMode::Off, 0, 1, true
+        ));
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 4_000, 120_000, false, RepeatMode::Track, 0, 1, true
+        ));
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 12_000, 4_000, 8_000, false, RepeatMode::Off, 0, 1, true
+        ));
+        assert!(!should_trigger_crossfade(
+            6_000, PlaybackStatus::Playing, 180_000, 4_000, 120_000, false, RepeatMode::Off, 0, 1, false
+        ));
     }
 }
