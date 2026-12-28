@@ -21,7 +21,10 @@
   - Convertir los 6 fondos `.jpg` (`rooftop`, `lighthouse`, `mountains`, `lake`, `station`, `rain` ≈ `2.9 MB`) a **WebP**.
   - Evaluar subconjunto latino/símbolos de `AdwaitaMono` (2 × `1.4 MB`; conservar `dotgothic16.ttf` completa si se usan glifos CJK) y `opt-level = "z"` + `lto = "fat"` en `src-tauri/Cargo.toml`.
 - Crossfade real superpuesto (doble instancia ExoPlayer + `mpv`).
-- SpotMel Connect v1 (incluyendo TLS / pinning en Jam LAN y sacar tokens de eventos globales en Android).
 - Verificación OAuth de Google Drive (`spotmel.me`) — esperando respuesta de Google Trust & Safety.
 - Prueba física en el Moto G55 5G (escaneo 3k+, memoria de `local_covers`, caché `SkinImage = 6` y modo `data-low-spec`).
 - Opcionales menores: marca de reintento único en `track_matches` para matches no fijados con diferencia `> 60s` (p. ej. *When You're Gone* `4:57` vs `3:52`), respaldo `www.youtube.com` (`WEB`) si YT Music vuelve a fallar en `MX/es` y `US/en`, y marquee alternativo en widgets compatible con One UI.
+
+## Pendientes para `v1.1.0`
+
+- **SpotMel Connect v1** (incluyendo TLS / pinning en Jam LAN y sacar tokens de eventos globales en Android).
