@@ -2109,6 +2109,8 @@ h3,
   inset: 0;
   z-index: 2;
   pointer-events: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 /* Orthographic Blender pass. The printed controls stay on the original shell. */
@@ -2547,6 +2549,7 @@ h3,
   max-height: 38cqh;
   max-width: 38cqh;
   transform: none !important;
+  transition: none;
 }
 
 .hw-oled-body[data-layout="hero"] .hw-oled-meta {

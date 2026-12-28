@@ -847,6 +847,7 @@
     border-radius: 6px;
     padding: 0 14px;
     height: 46px;
+    scroll-margin-top: calc(18px + max(env(safe-area-inset-top, 0px), var(--spotmel-inset-top, 0px)));
   }
 
   .search-white-form input {
@@ -2481,7 +2482,7 @@
     .app-shell {
       grid-template-rows: 1fr auto auto;
       padding: 0;
-      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--spotmel-inset-bottom, 0px));
       gap: 0;
       background: var(--bg-canvas);
     }
@@ -2496,7 +2497,8 @@
       background:
         radial-gradient(120% 42% at 50% 0%, var(--ambient-top) 0%, transparent 72%),
         var(--bg-canvas);
-      padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 148px;
+      padding: calc(14px + max(env(safe-area-inset-top, 0px), var(--spotmel-inset-top, 0px))) 16px 148px;
+      scroll-padding-top: calc(18px + max(env(safe-area-inset-top, 0px), var(--spotmel-inset-top, 0px)));
       scroll-behavior: smooth;
     }
 
@@ -2558,6 +2560,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      padding-top: 4px;
     }
 
     .mobile-header-left {

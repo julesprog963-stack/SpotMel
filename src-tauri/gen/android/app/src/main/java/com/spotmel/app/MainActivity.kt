@@ -36,6 +36,8 @@ import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
 
 class MainActivity : TauriActivity() {
@@ -243,10 +245,39 @@ class MainActivity : TauriActivity() {
     super.onDestroy()
   }
 
+  private var lastInsetTopDp: Int = 0
+  private var lastInsetBottomDp: Int = 0
+
+  private fun applySafeAreaCssVars(view: WebView) {
+    val topDp = lastInsetTopDp
+    val bottomDp = lastInsetBottomDp
+    view.evaluateJavascript(
+      "document.documentElement.style.setProperty('--spotmel-inset-top','${topDp}px');" +
+        "document.documentElement.style.setProperty('--spotmel-inset-bottom','${bottomDp}px');",
+      null
+    )
+  }
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     activeWebView = webView
     webView.setBackgroundColor(Color.parseColor("#08090C"))
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      val bars = insets.getInsets(
+        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout()
+      )
+      val nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
+      val density = view.resources.displayMetrics.density.coerceAtLeast(1f)
+      val topDp = kotlin.math.ceil(bars.top / density).toInt()
+      val bottomDp = kotlin.math.ceil(nav.bottom / density).toInt()
+      if (topDp != lastInsetTopDp || bottomDp != lastInsetBottomDp) {
+        lastInsetTopDp = topDp
+        lastInsetBottomDp = bottomDp
+        applySafeAreaCssVars(webView)
+      }
+      insets
+    }
+    ViewCompat.requestApplyInsets(webView)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       runCatching {
         webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -287,6 +318,7 @@ class MainActivity : TauriActivity() {
 
     override fun onPageFinished(view: WebView, url: String) {
       delegate.onPageFinished(view, url)
+      applySafeAreaCssVars(view)
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

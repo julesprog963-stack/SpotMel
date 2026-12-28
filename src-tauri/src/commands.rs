@@ -859,15 +859,17 @@ fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
     let mut older_local: Vec<Track> = Vec::new();
 
     // Only place local-only likes liked *after* the latest Spotify like ahead of Spotify's list;
-    // older local-only likes sit below so newly liked Spotify tracks (e.g. Rincón Yucateco)
-    // always appear at the top instead of getting buried beneath an older unsynced track.
+    // older local-only likes sit below so newly liked Spotify tracks always appear at the top.
+    // On upgrades from v1.0.18 where spotify_liked_cache exists but spotify_liked_head_at is
+    // still 0, keep Spotify's cached list first until the next sync writes the baseline timestamp.
+    let treat_all_local_as_older = !cached.is_empty() && spotify_head_at == 0;
     for (t, liked_at) in local_likes {
         let k = t.key();
         let sig = track_canonical_signature(&t);
         if cached_keys.contains(&k) || (t.provider != MetadataProviderId::Local && cached_sigs.contains(&sig)) {
             continue;
         }
-        if spotify_head_at > 0 && liked_at <= spotify_head_at {
+        if treat_all_local_as_older || (spotify_head_at > 0 && liked_at <= spotify_head_at) {
             older_local.push(t);
             continue;
         }
@@ -995,6 +997,31 @@ async fn build_spotmel_home_feed(
                         .any(|s| s.title.eq_ignore_ascii_case(&sec.title))
                     {
                         sections.push(sec);
+                    }
+                }
+            }
+            // Public discovery fallback for clean unauthenticated installs when browse_home() returns empty.
+            if sections.is_empty() {
+                const FALLBACK_SECTIONS: &[(&str, &str)] = &[
+                    ("Éxitos populares", "top hits global"),
+                    ("Pop latino y urbano", "pop latino éxitos"),
+                    ("Rock clásico", "classic rock hits"),
+                ];
+                let mut fallback_seen: HashSet<String> = HashSet::new();
+                for (title, query) in FALLBACK_SECTIONS {
+                    if let Ok(tracks) = ytmusic.search_songs(query).await {
+                        let items: Vec<BrowseCard> = tracks
+                            .into_iter()
+                            .filter(|t| fallback_seen.insert(t.key()))
+                            .take(12)
+                            .map(BrowseCard::Track)
+                            .collect();
+                        if !items.is_empty() {
+                            sections.push(BrowseSection {
+                                title: (*title).to_string(),
+                                items,
+                            });
+                        }
                     }
                 }
             }
@@ -1417,7 +1444,8 @@ pub async fn get_liked_songs(
                         if let Ok(raw) = serde_json::to_string(&sp) {
                             let _ = db.set_setting("spotify_liked_cache", &raw);
                         }
-                        if new_head != prev_head {
+                        let missing_head_at = db.get_setting("spotify_liked_head_at").is_none();
+                        if new_head != prev_head || missing_head_at {
                             let _ = db.set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
                         }
                         let merged = collect_all_liked_tracks(&db);
@@ -1438,6 +1466,9 @@ pub async fn get_liked_songs(
                 if let Ok(raw) = serde_json::to_string(&sp) {
                     let _ = svc.db.set_setting("spotify_liked_cache", &raw);
                 }
+                let _ = svc
+                    .db
+                    .set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
                 return Ok(collect_all_liked_tracks(&svc.db));
             }
         }
@@ -2311,6 +2342,59 @@ mod tests {
         let liked = collect_all_liked_tracks(&db);
         assert_eq!(liked[0].id, "sp_ry");
         assert_eq!(liked[1].id, "local_mv");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn upgrade_with_missing_spotify_head_at_keeps_spotify_list_first() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_liked_upgrade_{}_{}",
+            std::process::id(),
+            crate::db::unix_now_ms()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let db = Database::open(&base.join("db"), base.join("dl")).unwrap();
+        let old_local = Track {
+            id: "local_old".to_string(),
+            provider: MetadataProviderId::Local,
+            title: "Local Old".to_string(),
+            artists: vec![ArtistRef { id: String::new(), name: "A".to_string() }],
+            album: None,
+            duration_ms: 180_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: Some("/music/old.mp3".to_string()),
+            local_folder: None,
+            yt_video_id: None,
+        };
+        let sp_top = Track {
+            id: "sp_top".to_string(),
+            provider: MetadataProviderId::Spotify,
+            title: "Spotify Top".to_string(),
+            artists: vec![ArtistRef { id: String::new(), name: "B".to_string() }],
+            album: None,
+            duration_ms: 200_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        };
+        db.toggle_local_like(&old_local).unwrap();
+        db.set_setting(
+            "spotify_liked_cache",
+            &serde_json::to_string(&vec![sp_top]).unwrap(),
+        )
+        .unwrap();
+
+        let liked = collect_all_liked_tracks(&db);
+        assert_eq!(liked[0].id, "sp_top");
+        assert_eq!(liked[1].id, "local_old");
 
         let _ = std::fs::remove_dir_all(&base);
     }

@@ -1,6 +1,28 @@
 import { useEffect, useRef, type ImgHTMLAttributes } from "react";
 
-type Props = ImgHTMLAttributes<HTMLImageElement> & { src: string };
+type Props = ImgHTMLAttributes<HTMLImageElement> & {
+  src: string;
+  /** Defer heavy offscreen resampling so hidden layers do not contend with slide-up transitions. */
+  defer?: boolean;
+};
+
+// Persist resampled blob URLs across opens so reopening a chassis from minimized never stutters or flashes blank.
+const resampledCache = new Map<string, string>();
+const MAX_CACHE_ENTRIES = 24;
+
+function rememberResampled(key: string, url: string) {
+  if (resampledCache.has(key)) {
+    resampledCache.delete(key);
+  } else if (resampledCache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = resampledCache.keys().next().value;
+    if (oldestKey) {
+      const oldestUrl = resampledCache.get(oldestKey);
+      if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+      resampledCache.delete(oldestKey);
+    }
+  }
+  resampledCache.set(key, url);
+}
 
 // Enhance local detail once at source resolution. Skip the transparent outline
 // and clamp the correction to avoid halos around lettering and chrome.
@@ -32,22 +54,40 @@ function sharpen(source: HTMLImageElement) {
 
 // Keep the native image for fast first paint, small previews and older WebViews.
 // Only the displayed skin needs a high-quality resample at physical pixel size.
-export function SkinImage({ src, ...props }: Props) {
+export function SkinImage({ src, defer = false, ...props }: Props) {
   const image = useRef<HTMLImageElement>(null);
 
   useEffect(() => {
     const element = image.current;
-    if (!element || !window.createImageBitmap || !window.ResizeObserver) return;
+    if (!element) return;
+    if (document.documentElement.dataset.lowSpec === "true") return;
+    if (!window.createImageBitmap || !window.ResizeObserver) return;
+
     let generation = 0;
     let lastWidth = 0;
-    let objectUrl: string | undefined;
+    let deferTimer: number | null = null;
     const original = new Image();
     original.src = src;
+
+    async function applyDecoded(target: HTMLImageElement, url: string, reqId: number) {
+      if (target.src === url) return;
+      const pre = new Image();
+      pre.src = url;
+      await pre.decode();
+      if (reqId !== generation) return;
+      target.src = url;
+    }
 
     async function render(width: number) {
       if (!element || width <= 0 || width === lastWidth) return;
       lastWidth = width;
       const request = ++generation;
+      const cacheKey = `${src}::${width}`;
+      const hit = resampledCache.get(cacheKey);
+      if (hit) {
+        await applyDecoded(element, hit, request);
+        return;
+      }
       await original.decode();
       if (request !== generation || width <= original.naturalWidth) return;
       const height = Math.round(width * original.naturalHeight / original.naturalWidth);
@@ -67,24 +107,33 @@ export function SkinImage({ src, ...props }: Props) {
       if (!context) return;
       canvas.toBlob(blob => {
         if (!blob || request !== generation) return;
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-        objectUrl = URL.createObjectURL(blob);
-        element.src = objectUrl;
+        const url = URL.createObjectURL(blob);
+        rememberResampled(cacheKey, url);
+        void applyDecoded(element, url, request).catch(() => {});
       }, "image/png");
     }
 
     const observer = new ResizeObserver(([entry]) => {
       const width = Math.min(1440, Math.round(entry.contentRect.width * window.devicePixelRatio));
       // Local asset decoding may be unavailable under a restrictive WebView.
-      void render(width).catch(() => {});
+      const hit = resampledCache.get(`${src}::${width}`);
+      if (hit || !defer) {
+        void render(width).catch(() => {});
+        return;
+      }
+      if (deferTimer !== null) window.clearTimeout(deferTimer);
+      deferTimer = window.setTimeout(() => {
+        deferTimer = null;
+        void render(width).catch(() => {});
+      }, 360);
     });
     observer.observe(element);
     return () => {
       generation++;
+      if (deferTimer !== null) window.clearTimeout(deferTimer);
       observer.disconnect();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [src]);
+  }, [src, defer]);
 
-  return <img key={src} ref={image} src={src} {...props} />;
+  return <img key={src} ref={image} src={src} decoding="sync" {...props} />;
 }

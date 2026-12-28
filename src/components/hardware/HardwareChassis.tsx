@@ -222,6 +222,7 @@ export function HardwareChassis({
 
           <SkinImage
             src={artworkLikedUrl}
+            defer={!showLikedArtwork}
             alt=""
             aria-hidden="true"
             className="hw-device-artwork hw-device-artwork-liked"
