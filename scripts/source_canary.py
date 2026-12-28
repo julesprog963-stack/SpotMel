@@ -22,13 +22,31 @@ CANARY_TRACKS = [
     ("The Beatles", "Getting Better", "3LtOmWpTXLhilL5odoKysR"),
     ("Luis Miguel", "La Media Vuelta", "1lKI9y1DL6QnYTZguVmACX"),
     ("David Bowie", "Modern Love", "3gxEZXUjrNbl3TlSrTGbR5"),
+    ("The Cranberries", "When You're Gone", "2Qdnk7tbc4onLOIPd1eSNE"),
+    ("José Luis Perales", "¿Y Cómo Es Él?", "7aSxNjoVoAwNL7HDAKwGtC"),
+    ("Queen", "Bohemian Rhapsody", "4u7EnebtmKWzUH433cf5Qv"),
+    ("Pink Floyd", "Wish You Were Here", "6mFkJmJqdDVQ1REhVfGgd1"),
+    ("Radiohead", "Creep", "70LcF31zb1H0PyJoS1Sx1r"),
+    ("Daft Punk", "Instant Crush", "2cGxRwrMyEAp8dEbuZaVv6"),
+    ("Juan Gabriel", "Querida", "5ySxlyvySBhIEvoO2xx7uT"),
+    ("Caifanes", "Afuera", "3pJfnBjO3kjudEchcPEDxS"),
+    ("Juanes", "La Camisa Negra", "2EM9zpAc7PVeoAydmbfVIL"),
+    ("Molotov", "Hit Me", "5oYQ84f7jWY90pblm2XJAO"),
 ]
+
+METADATA_SAMPLE_INDICES = (0, 1, 6, 7, 12)
 
 
 def strip_accents(text: str) -> str:
     return "".join(
         ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
     ).lower()
+
+
+def norm_match(text: str) -> str:
+    folded = strip_accents(text)
+    cleaned = "".join(ch if ch.isalnum() else " " for ch in folded)
+    return " ".join(cleaned.split())
 
 
 def collect(node: object, key: str, out: list[dict]) -> None:
@@ -84,13 +102,13 @@ def check_ytm_us_en(artist: str, title: str) -> tuple[bool, str]:
     )
     items: list[dict] = []
     collect(data, "musicResponsiveListItemRenderer", items)
-    want_a = strip_accents(artist)
-    want_t = strip_accents(title)
+    want_a = norm_match(artist)
+    want_t = norm_match(title)
     for it in items:
         cols = it.get("flexColumns", [])
         c0 = "".join(r.get("text", "") for r in (cols[0].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", []) if len(cols) > 0 else []))
         c1 = "".join(r.get("text", "") for r in (cols[1].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", []) if len(cols) > 1 else []))
-        if want_t in strip_accents(c0) and want_a in strip_accents(c1):
+        if want_t in norm_match(c0) and want_a in norm_match(c1):
             return True, f"{c0} — {c1.split('•')[0].strip()}"
     return False, f"no matching official track in {len(items)} items"
 
@@ -113,12 +131,12 @@ def check_yt_web(artist: str, title: str) -> tuple[bool, str]:
     )
     vids: list[dict] = []
     collect(data, "videoRenderer", vids)
-    want_t = strip_accents(title)
-    want_a = strip_accents(artist)
+    want_t = norm_match(title)
+    want_a = norm_match(artist)
     for v in vids[:10]:
         vt = "".join(r.get("text", "") for r in v.get("title", {}).get("runs", []))
         owner = "".join(r.get("text", "") for r in v.get("ownerText", {}).get("runs", []))
-        if want_t in strip_accents(vt) and (want_a in strip_accents(owner) or want_a in strip_accents(vt)):
+        if want_t in norm_match(vt) and (want_a in norm_match(owner) or want_a in norm_match(vt)):
             return True, f"{v.get('videoId')}: {vt}"
     return False, f"no matching video in {len(vids)} items"
 
@@ -156,25 +174,28 @@ def main() -> int:
             if not ok:
                 failures.append(f"{label} failed for {artist} — {title}: {detail}")
 
-    for label, fn in [
-        ("Spotify oEmbed", lambda: check_spotify_oembed(CANARY_TRACKS[0][2])),
-        ("LRCLIB", lambda: check_lrclib(CANARY_TRACKS[0][0], CANARY_TRACKS[0][1])),
-    ]:
-        try:
-            ok, detail = fn()
-        except Exception as exc:  # noqa: BLE001
-            ok, detail = False, f"{type(exc).__name__}: {exc}"
-        status = "PASS" if ok else "FAIL"
-        print(f"[{status}] {label:14s} | {detail}")
-        if not ok:
-            failures.append(f"{label} failed: {detail}")
+    for idx in METADATA_SAMPLE_INDICES:
+        artist, title, spotify_id = CANARY_TRACKS[idx]
+        for label, fn in [
+            ("Spotify oEmbed", lambda sid=spotify_id: check_spotify_oembed(sid)),
+            ("LRCLIB", lambda a=artist, t=title: check_lrclib(a, t)),
+        ]:
+            try:
+                ok, detail = fn()
+            except Exception as exc:  # noqa: BLE001
+                ok, detail = False, f"{type(exc).__name__}: {exc}"
+            status = "PASS" if ok else "FAIL"
+            print(f"[{status}] {label:14s} | {artist} — {title}: {detail}")
+            if not ok:
+                failures.append(f"{label} failed for {artist} — {title}: {detail}")
 
+    total = len(CANARY_TRACKS) * 2 + len(METADATA_SAMPLE_INDICES) * 2
     if failures:
-        print("\nCanary failures detected:")
+        print(f"\nCanary failures detected ({len(failures)}/{total}):")
         for line in failures:
             print(f" - {line}")
         return 1
-    print("\nAll source canary checks passed.")
+    print(f"\nAll {total}/{total} source canary checks passed.")
     return 0
 
 
