@@ -127,6 +127,7 @@ pub struct DownloadManager {
     batch: Arc<Mutex<BatchProgress>>,
     last_emit_ms: Arc<AtomicI64>,
     last_item_emit_ms: Arc<AtomicI64>,
+    #[cfg(target_os = "android")]
     last_notif_ms: Arc<AtomicI64>,
 }
 
@@ -148,6 +149,7 @@ impl DownloadManager {
             batch: Arc::new(Mutex::new(BatchProgress::default())),
             last_emit_ms: Arc::new(AtomicI64::new(0)),
             last_item_emit_ms: Arc::new(AtomicI64::new(0)),
+            #[cfg(target_os = "android")]
             last_notif_ms: Arc::new(AtomicI64::new(0)),
         }
     }

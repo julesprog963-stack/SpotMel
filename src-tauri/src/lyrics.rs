@@ -524,6 +524,7 @@ fn is_translatable_line(raw: &str) -> bool {
     raw.chars().any(|c| c.is_alphanumeric())
 }
 
+#[cfg(any(target_os = "android", test))]
 fn unique_translatable_lines(lines: &[String]) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
@@ -539,6 +540,7 @@ fn unique_translatable_lines(lines: &[String]) -> Vec<String> {
     out
 }
 
+#[cfg(any(target_os = "android", test))]
 fn parse_on_device_translation_json(
     raw: &str,
     unique_lines: &[String],
