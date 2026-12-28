@@ -164,6 +164,24 @@ impl AudioResolver {
             }
         }
 
+        // Last-resort YouTube WEB fallback when WEB_REMIX did not produce any strong match
+        if !scored.iter().any(|c| c.confidence >= 0.75) {
+            let web_q = format!("{first_artist} {base_title}").trim().to_string();
+            if !web_q.is_empty() {
+                if let Ok(results) = self.ytmusic.search_youtube_web(&web_q).await {
+                    for r in results.into_iter().take(12) {
+                        if !seen_ids.insert(r.id.clone()) {
+                            continue;
+                        }
+                        let mut cand = score_candidate(track, &r);
+                        // Slightly below YT Music studio audio so official album tracks always win
+                        cand.confidence = (cand.confidence - 0.08).max(0.15);
+                        scored.push(cand);
+                    }
+                }
+            }
+        }
+
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         if scored.is_empty() {
             if let Ok(fallback) = search_yt_dlp_desktop(track) {

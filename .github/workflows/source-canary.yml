@@ -1,0 +1,53 @@
+name: Source Canary
+
+on:
+  schedule:
+    # Weekly check: Mondays 14:00 UTC
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: source-canary
+  cancel-in-progress: true
+
+jobs:
+  canary:
+    name: Check external music/metadata providers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run source canary checks
+        id: run_canary
+        run: |
+          set +e
+          python3 scripts/source_canary.py > canary.log 2>&1
+          code=$?
+          cat canary.log
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Report failure in GitHub Issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ISSUE_URL=$(gh issue list --state open --search 'in:title "[Canary] External source regression"' --json url --jq '.[0].url // empty')
+          BODY="$(printf 'Canary run %s detected external source regressions:\n\n```text\n%s\n```' "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" "$(cat canary.log)")"
+          if [ -n "$ISSUE_URL" ]; then
+            gh issue comment "$ISSUE_URL" --body "$BODY"
+          else
+            gh issue create \
+              --title "[Canary] External source regression" \
+              --body "$BODY"
+          fi

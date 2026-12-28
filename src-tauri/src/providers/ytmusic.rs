@@ -399,6 +399,42 @@ impl YtMusicClient {
             .collect())
     }
 
+    /// Fallback search against regular YouTube WEB innertube (no user cookies)
+    /// when YouTube Music WEB_REMIX fails to surface a matching studio track.
+    pub async fn search_youtube_web(&self, query: &str) -> Result<Vec<Track>, String> {
+        let body = json!({
+            "query": query,
+            "context": {
+                "client": {
+                    "clientName": "WEB",
+                    "clientVersion": "2.20250101.00.00",
+                    "hl": "es",
+                    "gl": "MX"
+                }
+            }
+        });
+        let resp = self
+            .http
+            .post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            )
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Error conectando con YouTube Web: {e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("YouTube Web ({})", resp.status()));
+        }
+        let data = resp.json::<Value>().await.map_err(|e| e.to_string())?;
+        let mut items = Vec::new();
+        collect_objects_by_key(&data, "videoRenderer", &mut items);
+        Ok(items.iter().filter_map(|v| parse_yt_web_video(v)).collect())
+    }
+
     pub async fn get_playlist(&self, raw_id: &str) -> Result<PlaylistDetail, String> {
         let clean_raw = raw_id.trim();
         let browse_id = if clean_raw == "LM" || clean_raw == "VLLM" || clean_raw == "FEmusic_liked_videos" {
@@ -803,6 +839,51 @@ fn parse_duration_ms(text: &str) -> Option<u64> {
     Some(secs * 1000)
 }
 
+fn parse_yt_web_video(item: &Value) -> Option<Track> {
+    let video_id = item["videoId"]
+        .as_str()
+        .filter(|s| s.len() == 11)?
+        .to_string();
+    let title = extract_runs_text(&item["title"])?;
+    let owner_run = item["ownerText"]["runs"]
+        .as_array()
+        .and_then(|arr| arr.first());
+    let owner_name = extract_runs_text(&item["ownerText"]).unwrap_or_default();
+    let owner_id = owner_run
+        .and_then(|r| r["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str())
+        .unwrap_or_default()
+        .to_string();
+    let artists = if owner_name.is_empty() {
+        Vec::new()
+    } else {
+        vec![ArtistRef {
+            id: owner_id,
+            name: owner_name,
+        }]
+    };
+    let duration_ms = item["lengthText"]["simpleText"]
+        .as_str()
+        .and_then(parse_duration_ms)
+        .unwrap_or(0);
+    let cover_url = extract_last_thumb(&item["thumbnail"]["thumbnails"])
+        .or_else(|| Some(format!("https://i.ytimg.com/vi/{video_id}/hqdefault.jpg")));
+    Some(Track {
+        id: video_id.clone(),
+        provider: MetadataProviderId::Ytmusic,
+        title,
+        artists,
+        album: None,
+        duration_ms,
+        cover_url,
+        isrc: None,
+        explicit: false,
+        external_uri: Some(format!("https://music.youtube.com/watch?v={video_id}")),
+        local_path: None,
+        local_folder: None,
+        yt_video_id: Some(video_id),
+    })
+}
+
 fn parse_card_shelf_track(card: &Value) -> Option<Track> {
     let video_id = card["onTap"]["watchEndpoint"]["videoId"]
         .as_str()
@@ -1137,5 +1218,28 @@ mod tests {
             sha1_hex(b"1700000000 test_sid https://music.youtube.com")
         );
         assert_eq!(hdr, expected);
+    }
+
+    #[test]
+    fn parse_yt_web_video_extracts_id_title_owner_duration_and_thumb() {
+        let sample = json!({
+            "videoId": "xFrGuyw1V8s",
+            "title": { "runs": [{ "text": "ABBA - Dancing Queen (Official Music Video)" }] },
+            "ownerText": {
+                "runs": [{
+                    "text": "ABBA",
+                    "navigationEndpoint": { "browseEndpoint": { "browseId": "UCuubAXN9AYgtcmSrD0frggQ" } }
+                }]
+            },
+            "lengthText": { "simpleText": "3:53" },
+            "thumbnail": { "thumbnails": [{ "url": "https://i.ytimg.com/vi/xFrGuyw1V8s/hqdefault.jpg" }] }
+        });
+        let track = parse_yt_web_video(&sample).expect("parse videoRenderer");
+        assert_eq!(track.id, "xFrGuyw1V8s");
+        assert_eq!(track.title, "ABBA - Dancing Queen (Official Music Video)");
+        assert_eq!(track.artists.len(), 1);
+        assert_eq!(track.artists[0].name, "ABBA");
+        assert_eq!(track.duration_ms, 233_000);
+        assert_eq!(track.cover_url.as_deref(), Some("https://i.ytimg.com/vi/xFrGuyw1V8s/hqdefault.jpg"));
     }
 }
