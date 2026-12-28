@@ -110,6 +110,16 @@ impl YtMusicClient {
     }
 
     async fn post(&self, endpoint: &str, payload: Value) -> Result<Value, String> {
+        self.post_with_locale(endpoint, payload, "MX", "es").await
+    }
+
+    async fn post_with_locale(
+        &self,
+        endpoint: &str,
+        payload: Value,
+        gl: &str,
+        hl: &str,
+    ) -> Result<Value, String> {
         let mut body = match payload {
             Value::Object(m) => m,
             _ => serde_json::Map::new(),
@@ -120,8 +130,8 @@ impl YtMusicClient {
                 "client": {
                     "clientName": YTM_CLIENT_NAME,
                     "clientVersion": YTM_CLIENT_VERSION,
-                    "hl": "es",
-                    "gl": "MX"
+                    "hl": hl,
+                    "gl": gl
                 }
             }),
         );
@@ -301,6 +311,16 @@ impl YtMusicClient {
         let mut list_items = Vec::new();
         collect_objects_by_key(&data, "musicResponsiveListItemRenderer", &mut list_items);
 
+        let mut card_shelves = Vec::new();
+        collect_objects_by_key(&data, "musicCardShelfRenderer", &mut card_shelves);
+        for card in card_shelves {
+            if let Some(track) = parse_card_shelf_track(card) {
+                if !tracks.iter().any(|existing: &Track| existing.id == track.id) {
+                    tracks.push(track);
+                }
+            }
+        }
+
         for item in list_items {
             let nav = &item["navigationEndpoint"];
             let browse_id = nav["browseEndpoint"]["browseId"].as_str().unwrap_or_default();
@@ -311,7 +331,9 @@ impl YtMusicClient {
 
             if item["overlay"].is_object() || nav["watchEndpoint"]["videoId"].is_string() {
                 if let Some(track) = parse_responsive_track(&item, None) {
-                    tracks.push(track);
+                    if !tracks.iter().any(|existing| existing.id == track.id) {
+                        tracks.push(track);
+                    }
                 }
             } else if page_type == "MUSIC_PAGE_TYPE_ALBUM" || browse_id.starts_with("MPREb_") {
                 if let Some(album) = parse_responsive_album(&item, browse_id) {
@@ -349,13 +371,24 @@ impl YtMusicClient {
     }
 
     pub async fn search_songs(&self, query: &str) -> Result<Vec<Track>, String> {
+        self.search_songs_with_locale(query, "MX", "es").await
+    }
+
+    pub async fn search_songs_with_locale(
+        &self,
+        query: &str,
+        gl: &str,
+        hl: &str,
+    ) -> Result<Vec<Track>, String> {
         let data = self
-            .post(
+            .post_with_locale(
                 "search",
                 json!({
                     "query": query,
                     "params": SONGS_PARAMS
                 }),
+                gl,
+                hl,
             )
             .await?;
         let mut items = Vec::new();
@@ -768,6 +801,68 @@ fn parse_duration_ms(text: &str) -> Option<u64> {
         _ => return None,
     };
     Some(secs * 1000)
+}
+
+fn parse_card_shelf_track(card: &Value) -> Option<Track> {
+    let video_id = card["onTap"]["watchEndpoint"]["videoId"]
+        .as_str()
+        .or_else(|| {
+            card["title"]["runs"]
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|r| r["navigationEndpoint"]["watchEndpoint"]["videoId"].as_str())
+        })?
+        .to_string();
+    let title = extract_runs_text(&card["title"])?;
+    let mut artists = Vec::new();
+    let mut album = None;
+    let mut duration_ms = 0u64;
+
+    for run in card["subtitle"]["runs"].as_array().into_iter().flatten() {
+        let trimmed = run["text"].as_str().unwrap_or("").trim();
+        if trimmed.is_empty() || trimmed == "•" || trimmed == "," || trimmed == "&" {
+            continue;
+        }
+        if let Some(ms) = parse_duration_ms(trimmed) {
+            duration_ms = ms;
+            continue;
+        }
+        let bid = run["navigationEndpoint"]["browseEndpoint"]["browseId"]
+            .as_str()
+            .unwrap_or_default();
+        if bid.starts_with("UC") {
+            artists.push(ArtistRef {
+                id: bid.to_string(),
+                name: trimmed.to_string(),
+            });
+        } else if bid.starts_with("MPREb_") && album.is_none() {
+            album = Some(AlbumRef {
+                id: bid.to_string(),
+                name: trimmed.to_string(),
+                cover_url: None,
+            });
+        }
+    }
+
+    let cover_url = extract_last_thumb(
+        &card["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"],
+    );
+
+    Some(Track {
+        id: video_id.clone(),
+        provider: MetadataProviderId::Ytmusic,
+        title,
+        artists,
+        album,
+        duration_ms,
+        cover_url,
+        isrc: None,
+        explicit: false,
+        external_uri: Some(format!("https://music.youtube.com/watch?v={video_id}")),
+        local_path: None,
+        local_folder: None,
+        yt_video_id: Some(video_id),
+    })
 }
 
 fn parse_responsive_track(item: &Value, default_album: Option<&AlbumRef>) -> Option<Track> {

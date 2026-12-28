@@ -45,7 +45,10 @@ impl AudioResolver {
         }
 
         if let Some(cached) = self.db.get_track_match(track.provider, &track.id) {
-            if cached.user_pinned || cached.confidence >= 0.45 {
+            if cached.user_pinned {
+                return Ok(cached);
+            }
+            if cached.confidence >= 0.45 && cached_match_still_valid(track, &cached) {
                 return Ok(cached);
             }
         }
@@ -85,6 +88,13 @@ impl AudioResolver {
             queries.push((format!("{clean} {first_artist}").trim().to_string(), true));
         }
         let base_title = if !clean.is_empty() { clean.as_str() } else { track.title.as_str() };
+        let artist_title_q = format!("{first_artist} {base_title}").trim().to_string();
+        if !first_artist.is_empty() && !artist_title_q.is_empty() {
+            queries.push((artist_title_q.clone(), true));
+        }
+        if !clean.is_empty() && clean != track.title && !first_artist.is_empty() {
+            queries.push((format!("{clean} {first_artist}").trim().to_string(), true));
+        }
         let audio_q = format!("{base_title} {first_artist} audio").trim().to_string();
         let lyrics_q = format!("{base_title} {first_artist} lyrics").trim().to_string();
 
@@ -105,8 +115,30 @@ impl AudioResolver {
                     scored.push(cand);
                 }
             }
-            if scored.iter().filter(|c| c.confidence >= 0.65).count() >= 3 {
+            // Only early-exit when we already have a near-exact studio match
+            if scored.iter().any(|c| c.confidence >= 0.90) && scored.len() >= 3 {
                 break;
+            }
+        }
+
+        // YT Music's MX/es songs index can hide official studio tracks for certain
+        // query orders/international releases (e.g. ABBA - Dancing Queen). Fall back
+        // to US/en when no strong studio match was found yet.
+        if !scored.iter().any(|c| c.confidence >= 0.85) {
+            let intl_q = if !artist_title_q.is_empty() {
+                artist_title_q
+            } else {
+                format!("{base_title} {first_artist}").trim().to_string()
+            };
+            if !intl_q.is_empty() {
+                if let Ok(results) = self.ytmusic.search_songs_with_locale(&intl_q, "US", "en").await {
+                    for r in results {
+                        if !seen_ids.insert(r.id.clone()) {
+                            continue;
+                        }
+                        scored.push(score_candidate(track, &r));
+                    }
+                }
             }
         }
 
@@ -115,7 +147,7 @@ impl AudioResolver {
             if fallback_q.is_empty() || !seen_queries.insert(fallback_q.clone()) {
                 continue;
             }
-            if scored.len() >= 8 {
+            if scored.iter().filter(|c| c.confidence >= 0.75).count() >= 3 {
                 break;
             }
             if let Ok(res) = self.ytmusic.search(&fallback_q).await {
@@ -327,6 +359,28 @@ pub fn update_yt_dlp_binary() -> Result<String, String> {
     }
 }
 
+fn cached_match_still_valid(target: &Track, cached: &AudioMatchCandidate) -> bool {
+    let dummy = Track {
+        id: cached.video_id.clone(),
+        provider: MetadataProviderId::Ytmusic,
+        title: cached.title.clone(),
+        artists: vec![crate::models::ArtistRef {
+            id: String::new(),
+            name: cached.uploader.clone(),
+        }],
+        album: None,
+        duration_ms: cached.duration_ms,
+        cover_url: cached.thumbnail_url.clone(),
+        isrc: None,
+        explicit: false,
+        external_uri: None,
+        local_path: None,
+        local_folder: None,
+        yt_video_id: Some(cached.video_id.clone()),
+    };
+    score_candidate(target, &dummy).confidence >= 0.45
+}
+
 fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
     let mut confidence = 0.0f32;
     let cand_title_raw = cand.title.to_ascii_lowercase();
@@ -334,7 +388,18 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
     let cand_core = normalize(&strip_edition_suffix(&cand.title));
     let cand_uploader = cand.primary_artist().to_string();
     let is_topic = cand_uploader.trim().to_ascii_lowercase().ends_with("- topic");
-    let uploader_norm = normalize(&cand_uploader.replace("- Topic", "").replace("- topic", ""));
+    let cand_artists_norm: Vec<String> = cand
+        .artists
+        .iter()
+        .map(|a| normalize(&a.name.replace("- Topic", "").replace("- topic", "")))
+        .filter(|s| !s.is_empty())
+        .collect();
+    let cand_artists_joined = cand_artists_norm.join(" ");
+    let cand_album_norm = cand
+        .album
+        .as_ref()
+        .map(|al| normalize(&al.name))
+        .unwrap_or_default();
 
     let target_full_norm = normalize(&target.title);
     let target_core = normalize(&strip_edition_suffix(&target.title));
@@ -344,6 +409,15 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
         .map(|a| normalize(&a.name))
         .filter(|s| !s.is_empty())
         .collect();
+    let target_album_norm = target
+        .album
+        .as_ref()
+        .map(|al| normalize(&al.name))
+        .unwrap_or_default();
+    let target_context_norm = format!(
+        "{target_full_norm} {} {target_album_norm}",
+        target_artists.join(" ")
+    );
 
     let target_tokens: Vec<&str> = target_core.split_whitespace().collect();
     let cand_tokens: HashSet<&str> = cand_core.split_whitespace().collect();
@@ -351,8 +425,8 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
 
     let title_exact = !target_core.is_empty() && cand_core == target_core;
     let title_contains = !target_core.is_empty()
-        && (cand_core.contains(&target_core)
-            || cand_title.contains(&target_core)
+        && (contains_phrase(&cand_core, &target_core)
+            || contains_phrase(&cand_title, &target_core)
             || (!target_tokens.is_empty()
                 && target_tokens.iter().all(|tok| cand_full_tokens.contains(tok))));
 
@@ -366,18 +440,40 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
         matched as f32 / target_tokens.len() as f32
     };
 
-    let uploader_match = !uploader_norm.is_empty()
-        && target_artists
-            .iter()
-            .any(|a| uploader_norm.contains(a) || a.contains(&uploader_norm));
-    let artist_in_title = target_artists.iter().any(|a| cand_title.contains(a));
-    let album_in_title = target
-        .album
-        .as_ref()
-        .map(|al| normalize(&al.name))
-        .filter(|s| !s.is_empty())
-        .map(|al| cand_title.contains(&al))
-        .unwrap_or(false);
+    let is_tribute_credit = [
+        "made famous by",
+        "originally performed by",
+        "in the style of",
+        "tribute to",
+        "karaoke",
+        "backing track",
+    ]
+    .iter()
+    .any(|phrase| {
+        (contains_phrase(&cand_artists_joined, phrase)
+            || contains_phrase(&cand_album_norm, phrase)
+            || contains_phrase(&cand_title, phrase))
+            && !contains_phrase(&target_context_norm, phrase)
+    });
+
+    let exact_uploader_match = !cand_artists_norm.is_empty()
+        && target_artists.iter().any(|t| {
+            cand_artists_norm.iter().any(|c| {
+                c == t
+                    || strip_leading_the(c) == strip_leading_the(t)
+                    || vevo_matches(c, t)
+            })
+        });
+    let uploader_match = !is_tribute_credit
+        && (exact_uploader_match
+            || (!cand_artists_norm.is_empty()
+                && target_artists
+                    .iter()
+                    .any(|t| cand_artists_norm.iter().any(|c| contains_phrase(c, t)))));
+    let artist_in_title = !is_tribute_credit
+        && target_artists.iter().any(|a| contains_phrase(&cand_title, a));
+    let album_in_title = !target_album_norm.is_empty()
+        && contains_phrase(&cand_title, &target_album_norm);
 
     if title_exact {
         confidence += 0.45;
@@ -393,13 +489,46 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
 
     if uploader_match {
         confidence += 0.30;
+    } else if !target_artists.is_empty() && !artist_in_title {
+        // Prevent random cover artists singing the same title from hitting 0.45.
+        confidence -= 0.30;
     }
+    if is_tribute_credit {
+        confidence -= 0.35;
+    } else if !exact_uploader_match && !cand_album_norm.is_empty() {
+        let cover_album = [
+            "tribute",
+            "karaoke",
+            "cover",
+            "covers",
+            "lounge",
+            "workout",
+            "lullaby",
+            "music box",
+            "8 bit",
+            "performs",
+            "plays",
+            "sings",
+        ]
+        .iter()
+        .any(|kw| {
+            contains_phrase(&cand_album_norm, kw) && !contains_phrase(&target_context_norm, kw)
+        });
+        if cover_album {
+            confidence -= 0.35;
+        }
+    }
+
     if cand.duration_ms > 0 && target.duration_ms > 0 {
         let diff = cand.duration_ms.abs_diff(target.duration_ms);
         if diff <= 10_000 {
             confidence += 0.20;
         } else if diff <= 30_000 {
             confidence += 0.10;
+        } else if diff > 120_000 {
+            confidence -= 0.40;
+        } else if diff > 60_000 {
+            confidence -= 0.20;
         }
     }
     if artist_in_title {
@@ -420,7 +549,7 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
             .trim();
         if !target_edition.is_empty() {
             for tok in target_edition.split_whitespace() {
-                let is_year = tok.len() == 4 && tok.bytes().all(|b| b.is_ascii_digit());
+                let is_year = is_four_digit_year(tok);
                 let is_qual = matches!(
                     tok,
                     "remaster" | "remastered" | "mix" | "remix" | "mono" | "stereo" | "live" | "acoustic" | "deluxe"
@@ -434,10 +563,61 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
     }
 
     // Penalize obvious non-studio variants unless requested in original title
-    let orig_lower = target.title.to_ascii_lowercase();
-    for penalty_word in ["slowed", "reverb", "nightcore", "8d audio", "karaoke", "instrumental", "live"] {
-        if cand_title.contains(penalty_word) && !orig_lower.contains(penalty_word) {
-            confidence -= 0.25;
+    for penalty_word in [
+        "slowed",
+        "reverb",
+        "nightcore",
+        "8d audio",
+        "karaoke",
+        "instrumental",
+        "live",
+        "en vivo",
+        "ao vivo",
+        "in concert",
+        "remix",
+        "remixed",
+        "mashup",
+        "extended",
+        "club mix",
+        "club extended",
+        "club remix",
+        "club edit",
+        "club version",
+        "workout",
+        "tribute",
+        "cover",
+        "covers",
+        "acoustic",
+        "acústico",
+        "acustico",
+        "saxophone",
+        "piano version",
+        "lullaby",
+        "music box",
+        "8 bit",
+        "sped up",
+        "speed up",
+        "orchestra",
+        "symphony",
+        "string quartet",
+        "bpm",
+    ] {
+        if contains_phrase(&cand_title, penalty_word)
+            && !contains_phrase(&target_full_norm, penalty_word)
+        {
+            confidence -= 0.30;
+        }
+    }
+    if has_unrequested_mix(&cand_title, &target_full_norm, uploader_match) {
+        confidence -= 0.30;
+    }
+    // Gentle nudge so official studio audio edges out music/lyric videos on ties.
+    for video_tag in ["official music video", "music video", "video oficial", "lyric video"] {
+        if contains_phrase(&cand_title, video_tag)
+            && !contains_phrase(&target_full_norm, video_tag)
+        {
+            confidence -= 0.03;
+            break;
         }
     }
 
@@ -451,6 +631,54 @@ fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
         is_topic_channel: is_topic,
         user_pinned: false,
     }
+}
+
+fn contains_phrase(haystack: &str, needle: &str) -> bool {
+    if haystack.is_empty() || needle.is_empty() {
+        return false;
+    }
+    let h: Vec<&str> = haystack.split_whitespace().collect();
+    let n: Vec<&str> = needle.split_whitespace().collect();
+    if n.len() > h.len() {
+        return false;
+    }
+    h.windows(n.len()).any(|w| w == n.as_slice())
+}
+
+fn strip_leading_the(s: &str) -> &str {
+    s.strip_prefix("the ").unwrap_or(s)
+}
+
+fn vevo_matches(cand_norm: &str, target_norm: &str) -> bool {
+    if let Some(prefix) = cand_norm.strip_suffix("vevo") {
+        let p = prefix.replace(' ', "");
+        let t = target_norm.replace(' ', "");
+        return !p.is_empty() && p == t;
+    }
+    false
+}
+
+fn is_four_digit_year(tok: &str) -> bool {
+    tok.len() == 4
+        && tok.bytes().all(|b| b.is_ascii_digit())
+        && tok.parse::<u16>().map(|y| (1900..=2099).contains(&y)).unwrap_or(false)
+}
+
+fn has_unrequested_mix(cand_title_norm: &str, target_full_norm: &str, uploader_match: bool) -> bool {
+    if contains_phrase(target_full_norm, "mix") {
+        return false;
+    }
+    let mut prev = "";
+    for tok in cand_title_norm.split_whitespace() {
+        if tok == "mix" {
+            // Allow official artist year mixes like "(2017 Mix)" or "(2022 Mix)".
+            if !(uploader_match && is_four_digit_year(prev)) {
+                return true;
+            }
+        }
+        prev = tok;
+    }
+    false
 }
 
 pub fn is_youtube_id(s: &str) -> bool {
@@ -612,5 +840,141 @@ mod tests {
         );
         let s = score_candidate(&target, &cand);
         assert!(s.confidence >= 0.9, "got {}", s.confidence);
+    }
+
+    #[test]
+    fn dancing_queen_rejects_abbacadabra_remix_and_covers_and_picks_abba() {
+        let target = mk_track(
+            "0GjEhVFGZW8afUYGChu3Rr",
+            MetadataProviderId::Spotify,
+            "Dancing Queen",
+            "ABBA",
+            230_400,
+        );
+        let almighty_mix = mk_track(
+            "Ty7XLWI0ihI",
+            MetadataProviderId::Ytmusic,
+            "Dancing Queen (Almighty Mix)",
+            "Abbacadabra",
+            413_000,
+        );
+        let mut erato_cover = mk_track(
+            "L_E_yJqPMKU",
+            MetadataProviderId::Ytmusic,
+            "Dancing Queen",
+            "Erato",
+            195_000,
+        );
+        erato_cover.album = Some(crate::models::AlbumRef {
+            id: "MPREb_test".to_string(),
+            name: "Covers".to_string(),
+            cover_url: None,
+        });
+        let abbamania_tribute = Track {
+            id: "sZJzwFlaqXQ".to_string(),
+            provider: MetadataProviderId::Ytmusic,
+            title: "Dancing queen".to_string(),
+            artists: vec![
+                ArtistRef { id: String::new(), name: "Abbamania".to_string() },
+                ArtistRef { id: String::new(), name: "Made famous by Abba".to_string() },
+            ],
+            album: None,
+            duration_ms: 201_000,
+            cover_url: None,
+            isrc: None,
+            explicit: false,
+            external_uri: None,
+            local_path: None,
+            local_folder: None,
+            yt_video_id: None,
+        };
+        let official_audio = mk_track(
+            "YkLLcIKhJ64",
+            MetadataProviderId::Ytmusic,
+            "Dancing Queen",
+            "ABBA",
+            231_000,
+        );
+        let official_mv = mk_track(
+            "xFrGuyw1V8s",
+            MetadataProviderId::Ytmusic,
+            "ABBA - Dancing Queen (Official Music Video)",
+            "AbbaVEVO",
+            233_000,
+        );
+
+        let s_almighty = score_candidate(&target, &almighty_mix);
+        let s_erato = score_candidate(&target, &erato_cover);
+        let s_tribute = score_candidate(&target, &abbamania_tribute);
+        let s_official = score_candidate(&target, &official_audio);
+        let s_mv = score_candidate(&target, &official_mv);
+
+        assert!(s_almighty.confidence < 0.2, "almighty got {}", s_almighty.confidence);
+        assert!(s_erato.confidence < 0.2, "erato got {}", s_erato.confidence);
+        assert!(s_tribute.confidence < 0.2, "tribute got {}", s_tribute.confidence);
+        assert!(s_official.confidence >= 0.9, "official got {}", s_official.confidence);
+        assert!(
+            s_official.confidence > s_mv.confidence,
+            "studio audio ({}) should beat mv ({})",
+            s_official.confidence,
+            s_mv.confidence
+        );
+        assert!(!cached_match_still_valid(&target, &s_almighty));
+        assert!(cached_match_still_valid(&target, &s_official));
+    }
+
+    #[test]
+    fn contains_phrase_prevents_substring_false_positives() {
+        assert!(!contains_phrase("abbacadabra", "abba"));
+        assert!(!contains_phrase("abbamania", "abba"));
+        assert!(contains_phrase("abba topic", "abba"));
+        assert!(!contains_phrase("alive", "live"));
+        assert!(!contains_phrase("undercover", "cover"));
+        assert!(vevo_matches("abbavevo", "abba"));
+        assert!(!vevo_matches("abbacadabra", "abba"));
+        assert!(!has_unrequested_mix("getting better 2017 mix", "getting better remastered 2009", true));
+        assert!(has_unrequested_mix("dancing queen almighty mix", "dancing queen", true));
+        assert!(has_unrequested_mix("dancing queen 2024 mix", "dancing queen", false));
+    }
+
+    #[test]
+    fn cached_valid_tracks_stay_valid() {
+        let cran = mk_track(
+            "2Qdnk7tbc4onLOIPd1eSNE",
+            MetadataProviderId::Spotify,
+            "When You're Gone",
+            "The Cranberries",
+            232_200,
+        );
+        let cran_cached = AudioMatchCandidate {
+            video_id: "xkbVRGxsd8E".to_string(),
+            title: "When You're Gone".to_string(),
+            uploader: "The Cranberries".to_string(),
+            duration_ms: 297_000,
+            thumbnail_url: None,
+            confidence: 0.65,
+            is_topic_channel: false,
+            user_pinned: false,
+        };
+        assert!(cached_match_still_valid(&cran, &cran_cached));
+
+        let perales = mk_track(
+            "7aSxNjoVoAwNL7HDAKwGtC",
+            MetadataProviderId::Spotify,
+            "¿Y Cómo Es Él?",
+            "José Luis Perales",
+            248_000,
+        );
+        let perales_cached = AudioMatchCandidate {
+            video_id: "f9sGyvLfQk4".to_string(),
+            title: "¿Y Cómo Es Él?".to_string(),
+            uploader: "José Luis Perales".to_string(),
+            duration_ms: 248_000,
+            thumbnail_url: None,
+            confidence: 0.95,
+            is_topic_channel: false,
+            user_pinned: false,
+        };
+        assert!(cached_match_still_valid(&perales, &perales_cached));
     }
 }
