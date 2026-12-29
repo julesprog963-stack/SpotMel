@@ -48,8 +48,9 @@
   - `src-tauri/src/state.rs` (2,076 lín.) partido en 7 submódulos bajo `src-tauri/src/state/`.
 - **Nivel 3 deuda técnica (`#7`–`#8`)** — **hecho**:
   - `src-tauri/src/downloads.rs` (1,359 lín.) partido en 5 submódulos bajo `src-tauri/src/downloads/`, `src-tauri/src/providers/ytmusic.rs` (1,245 lín.) en 5 submódulos bajo `src-tauri/src/providers/ytmusic/`, y `src/store/useSpotMelStore.ts` (1,224 lín.) en 5 módulos + composición bajo `src/store/` (`b7c47fa`).
-  - Segunda fuente de audio independiente (`PipedInvidiousAudioSource` en `src-tauri/src/providers/piped.rs`) integrada como etapa 5 en `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web → piped_invidious`), con failover multi-instancia (Piped → Invidious), timeout 3.5 s y tests offline con servidor HTTP mock.
-- **Pendientes por definir/construir para `v1.0.22`**: marquee alternativo en widgets (`#9`), `SpotMelAudioBridge.kt` (`#10`), CSS (`#11`), Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
+  - Segunda fuente de audio independiente (`PipedInvidiousAudioSource` en `src-tauri/src/providers/piped.rs`) integrada como etapa 5 en `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web → piped_invidious`), con failover multi-instancia (Piped → Invidious), timeout 3.5 s y tests offline con servidor HTTP mock (`8768d8b`).
+  - `SpotMelAudioBridge.kt` (1,789 lín.) partido en 6 módulos cohesivos (`ChunkedGoogDataSource`, `NewPipeExtractorBridge`, `AudioEffectsController`, `CrossfadeDeckController`, `AndroidLocalAudioScanner`, `AndroidPlatformBridge`) + fachada JNI delgada (`SpotMelAudioBridge.kt`), con suite JUnit `BridgeHelpersTest` que además valida por reflexión las 29 firmas JNI `@JvmStatic` usadas desde Rust.
+- **Pendientes por definir/construir para `v1.0.22`**: marquee alternativo en widgets (`#9`), CSS (`#11`), Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
 
 ## Pendientes para `v1.1.0`
 
