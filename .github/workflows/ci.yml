@@ -98,12 +98,19 @@ jobs:
         env:
           RUSTFLAGS: "-D warnings"
         run: |
-          mkdir -p dist
+          mkdir -p dist src-tauri/gen/android/app/src/main/java/com/spotmel/app/generated
+          export TAURI_ANDROID_PROJECT_PATH="$PWD/src-tauri/gen/android"
+          export TAURI_ANDROID_PACKAGE_UNESCAPED="com.spotmel.app"
+          export WRY_ANDROID_PACKAGE="com.spotmel.app"
+          export WRY_ANDROID_LIBRARY="spotmel_lib"
+          export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$PWD/src-tauri/gen/android/app/src/main/java/com/spotmel/app/generated"
           export CC_aarch64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           export CXX_aarch64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
           export AR_aarch64_linux_android="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           cargo check --locked --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android
+          test -f src-tauri/gen/android/tauri.settings.gradle
+          test -f src-tauri/gen/android/app/src/main/java/com/spotmel/app/generated/TauriActivity.kt
 
       - name: Run Android Kotlin JUnit tests
         run: |
