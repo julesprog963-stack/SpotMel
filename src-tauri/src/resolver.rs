@@ -44,11 +44,23 @@ impl AudioResolver {
             });
         }
 
-        if let Some(cached) = self.db.get_track_match(track.provider, &track.id) {
+        if let Some((cached, retry_done)) = self.db.get_track_match_with_retry_flag(track.provider, &track.id) {
             if cached.user_pinned {
                 return Ok(cached);
             }
             if cached.confidence >= 0.45 && cached_match_still_valid(track, &cached) {
+                if should_retry_duration_mismatch(track, &cached, retry_done) {
+                    let retry_best = self
+                        .search_candidates(track)
+                        .await
+                        .ok()
+                        .and_then(|cands| cands.into_iter().next());
+                    let winner = pick_duration_retry_winner(track, &cached, retry_best.as_ref());
+                    let _ = self
+                        .db
+                        .save_track_match_with_retry_flag(track.provider, &track.id, &winner, true);
+                    return Ok(winner);
+                }
                 return Ok(cached);
             }
         }
@@ -375,6 +387,50 @@ pub fn update_yt_dlp_binary() -> Result<String, String> {
         } else {
             Err(combined)
         }
+    }
+}
+
+fn has_large_duration_mismatch(target: &Track, cand: &AudioMatchCandidate) -> bool {
+    target.duration_ms > 0
+        && cand.duration_ms > 0
+        && cand.duration_ms.abs_diff(target.duration_ms) > 60_000
+}
+
+fn should_retry_duration_mismatch(
+    target: &Track,
+    cached: &AudioMatchCandidate,
+    retry_done: bool,
+) -> bool {
+    !retry_done && !cached.user_pinned && has_large_duration_mismatch(target, cached)
+}
+
+fn pick_duration_retry_winner(
+    target: &Track,
+    cached: &AudioMatchCandidate,
+    retry_best: Option<&AudioMatchCandidate>,
+) -> AudioMatchCandidate {
+    let Some(best) = retry_best else {
+        return cached.clone();
+    };
+    if best.confidence < 0.45 {
+        return cached.clone();
+    }
+    let old_diff = if target.duration_ms > 0 && cached.duration_ms > 0 {
+        cached.duration_ms.abs_diff(target.duration_ms)
+    } else {
+        u64::MAX
+    };
+    let new_diff = if target.duration_ms > 0 && best.duration_ms > 0 {
+        best.duration_ms.abs_diff(target.duration_ms)
+    } else {
+        u64::MAX
+    };
+    let strictly_closer_duration = new_diff.saturating_add(10_000) < old_diff;
+    let strictly_higher_conf = best.confidence > cached.confidence + 0.05;
+    if strictly_closer_duration || strictly_higher_conf {
+        best.clone()
+    } else {
+        cached.clone()
     }
 }
 
@@ -1055,5 +1111,57 @@ mod tests {
         assert!(s_cover.confidence < 0.45, "cover got {}", s_cover.confidence);
         assert!(!cached_match_still_valid(&target, &s_cover));
         assert!(s_orig.confidence >= 0.9, "orig got {}", s_orig.confidence);
+    }
+
+    #[test]
+    fn duration_mismatch_retry_runs_once_and_prefers_closer_duration() {
+        let target = mk_track(
+            "when_youre_gone",
+            MetadataProviderId::Spotify,
+            "When You're Gone",
+            "The Cranberries",
+            232_000,
+        );
+        let stale = AudioMatchCandidate {
+            video_id: "xkbVRGxsd8E".to_string(),
+            title: "When You're Gone".to_string(),
+            uploader: "The Cranberries - Topic".to_string(),
+            duration_ms: 297_000,
+            thumbnail_url: None,
+            confidence: 0.55,
+            is_topic_channel: true,
+            user_pinned: false,
+        };
+        assert!(should_retry_duration_mismatch(&target, &stale, false));
+        assert!(!should_retry_duration_mismatch(&target, &stale, true));
+        let mut pinned = stale.clone();
+        pinned.user_pinned = true;
+        assert!(!should_retry_duration_mismatch(&target, &pinned, false));
+
+        let closer = AudioMatchCandidate {
+            video_id: "exact123456".to_string(),
+            duration_ms: 233_000,
+            confidence: 0.72,
+            ..stale.clone()
+        };
+        assert_eq!(
+            pick_duration_retry_winner(&target, &stale, Some(&closer)).video_id,
+            "exact123456"
+        );
+        // Low-confidence replacement must not replace the existing valid cached match.
+        let low_conf = AudioMatchCandidate {
+            video_id: "bad99999999".to_string(),
+            duration_ms: 232_000,
+            confidence: 0.30,
+            ..stale.clone()
+        };
+        assert_eq!(
+            pick_duration_retry_winner(&target, &stale, Some(&low_conf)).video_id,
+            "xkbVRGxsd8E"
+        );
+        assert_eq!(
+            pick_duration_retry_winner(&target, &stale, None).video_id,
+            "xkbVRGxsd8E"
+        );
     }
 }

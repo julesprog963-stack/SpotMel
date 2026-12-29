@@ -1,14 +1,19 @@
 use crate::db::{unix_now, unix_now_ms, Database};
 use crate::models::{ArtistRef, DownloadEntry, MetadataProviderId, Track};
 use crate::resolver::AudioResolver;
+#[cfg(not(target_os = "android"))]
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures_util::StreamExt;
-use lofty::file::{AudioFile, TaggedFileExt};
+#[cfg(not(target_os = "android"))]
+use lofty::file::AudioFile;
+use lofty::file::TaggedFileExt;
 use lofty::picture::{MimeType, Picture, PictureType};
 use lofty::probe::Probe;
 use lofty::tag::{Accessor, ItemKey, Tag, TagExt};
 use reqwest::{Client, StatusCode};
-use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(not(target_os = "android"))]
+use std::collections::HashMap;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
@@ -815,6 +820,7 @@ impl DownloadManager {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 pub fn scan_local_audio_dirs(db: &Database, dirs: &[String]) -> Result<Vec<Track>, String> {
     let mut candidates: Vec<(String, PathBuf, String)> = Vec::new();
     let mut seen_paths = HashSet::new();
@@ -908,6 +914,7 @@ pub fn scan_local_audio_dirs(db: &Database, dirs: &[String]) -> Result<Vec<Track
     Ok(resolved.into_iter().map(|(t, _)| t).collect())
 }
 
+#[cfg(not(target_os = "android"))]
 fn file_signature(path: &Path) -> String {
     let Ok(meta) = std::fs::metadata(path) else {
         return String::new();
@@ -922,6 +929,7 @@ fn file_signature(path: &Path) -> String {
     format!("{size}:{mtime_ms}")
 }
 
+#[cfg(not(target_os = "android"))]
 fn encode_cover_data_url(bytes: &[u8], mime: Option<&str>) -> Option<String> {
     if bytes.is_empty() {
         return None;
@@ -990,6 +998,7 @@ fn encode_cover_data_url(bytes: &[u8], mime: Option<&str>) -> Option<String> {
     None
 }
 
+#[cfg(not(target_os = "android"))]
 fn find_folder_cover(
     dir: &Path,
     cache: &std::sync::Mutex<HashMap<PathBuf, Option<String>>>,
@@ -1025,6 +1034,7 @@ fn find_folder_cover(
     found
 }
 
+#[cfg(not(target_os = "android"))]
 fn build_local_track_from_path(
     path: &Path,
     folder_cover_cache: &std::sync::Mutex<HashMap<PathBuf, Option<String>>>,
@@ -1102,6 +1112,7 @@ fn build_local_track_from_path(
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn collect_audio_paths(
     dir: &Path,
     exts: &[&str],

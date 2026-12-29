@@ -1685,6 +1685,8 @@
   .spotmel-slider {
     -webkit-appearance: none;
     appearance: none;
+    box-sizing: border-box;
+    display: block;
     width: 100%;
     height: 5px;
     border-radius: 999px;
@@ -1827,9 +1829,9 @@
     color: var(--text-secondary);
   }
 
-  .field input,
+  .field input:not([type="range"]),
   .field select,
-  .field-inline input {
+  .field-inline input:not([type="range"]) {
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
@@ -2026,6 +2028,10 @@
   .crossfade-field {
     padding-top: 6px;
     border-top: 1px solid var(--border-subtle);
+  }
+
+  .crossfade-field .spotmel-slider {
+    margin: 8px 0 2px;
   }
 
   .toggle-row input[type="checkbox"].spotmel-switch {

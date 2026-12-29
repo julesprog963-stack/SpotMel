@@ -1,19 +1,26 @@
+#[cfg(not(target_os = "android"))]
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use reqwest::Client;
 use serde::Deserialize;
+#[cfg(not(target_os = "android"))]
 use sha2::{Digest, Sha256};
+#[cfg(not(target_os = "android"))]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+#[cfg(not(target_os = "android"))]
 use tokio::net::TcpListener;
 
 use crate::db::{unix_now, Database};
 use crate::models::{GoogleSyncStatus, SpotMelBackupPayload};
 
+#[cfg(not(target_os = "android"))]
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v3/userinfo";
 const GOOGLE_DRIVE_FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
 const GOOGLE_DRIVE_UPLOAD_URL: &str = "https://www.googleapis.com/upload/drive/v3/files";
+#[cfg(not(target_os = "android"))]
 const GOOGLE_DESKTOP_REDIRECT_URI: &str = "http://127.0.0.1:43893/callback";
+#[cfg(not(target_os = "android"))]
 const GOOGLE_SCOPES: &str = "https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
 const BACKUP_FILE_NAME: &str = "spotmel-backup-v1.json";
 
@@ -30,6 +37,7 @@ pub struct GoogleDriveClient {
 struct GoogleTokenResponse {
     access_token: String,
     expires_in: Option<i64>,
+    #[cfg(not(target_os = "android"))]
     refresh_token: Option<String>,
 }
 
@@ -181,6 +189,7 @@ impl GoogleDriveClient {
         self.read_cached_status()
     }
 
+    #[cfg(not(target_os = "android"))]
     pub fn start_desktop_oauth(&self) -> Result<(String, String, String), String> {
         let cid = self.client_id();
         if cid.is_empty() {
@@ -214,6 +223,7 @@ impl GoogleDriveClient {
         Ok((url.to_string(), verifier, state))
     }
 
+    #[cfg(not(target_os = "android"))]
     pub async fn wait_for_desktop_callback(&self, expected_state: &str) -> Result<String, String> {
         let listener = TcpListener::bind("127.0.0.1:43893")
             .await
@@ -325,6 +335,7 @@ impl GoogleDriveClient {
         }
     }
 
+    #[cfg(not(target_os = "android"))]
     pub async fn exchange_desktop_code(
         &self,
         code: &str,
@@ -744,12 +755,14 @@ impl GoogleDriveClient {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn random_b64(len: usize) -> Result<String, String> {
     let mut bytes = vec![0u8; len];
     getrandom::getrandom(&mut bytes).map_err(|e| format!("Error de entropía PKCE: {e}"))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+#[cfg(not(target_os = "android"))]
 fn pkce_pair() -> Result<(String, String), String> {
     let verifier = random_b64(48)?;
     let digest = Sha256::digest(verifier.as_bytes());
@@ -757,6 +770,7 @@ fn pkce_pair() -> Result<(String, String), String> {
     Ok((verifier, challenge))
 }
 
+#[cfg(not(target_os = "android"))]
 fn escape_html(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for ch in raw.chars() {
@@ -772,6 +786,7 @@ fn escape_html(raw: &str) -> String {
     out
 }
 
+#[cfg(not(target_os = "android"))]
 async fn write_oauth_html(
     socket: &mut tokio::net::TcpStream,
     status_line: &str,
@@ -787,7 +802,7 @@ async fn write_oauth_html(
     socket.write_all(resp.as_bytes()).await
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
 

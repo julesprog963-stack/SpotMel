@@ -28,7 +28,12 @@
 - **Resiliencia de fuentes externas (sin servidor propio)** — **hecho:**
   - Fallback a búsqueda `www.youtube.com` (`WEB`) en `ytmusic.rs` + `resolver.rs` cuando `WEB_REMIX` no supera `0.75`.
   - Workflow canary semanal (`schedule` lunes 14:00 UTC + `workflow_dispatch`) en `.github/workflows/source-canary.yml` ejecutando `scripts/source_canary.py` contra YT Music `US/en`, YouTube `WEB`, Spotify oEmbed y `LRCLIB` (abre/comenta Issue automático si algo falla).
-- Opcionales menores: marca de reintento único en `track_matches` para matches no fijados con diferencia `> 60s` (p. ej. *When You're Gone* `4:57` vs `3:52`), y marquee alternativo en widgets compatible con One UI.
+- Opcionales menores:
+  - Reintento único en `track_matches` (`duration_retry_done`) para matches no fijados con diferencia `> 60s` — **hecho**.
+  - Warnings `dead_code` en target Android (`16 → 0`) + `cargo clippy` informativo en CI — **hecho**.
+  - Slider de crossfade en Ajustes (`input[type="range"]` excluido de `.field input`) — **hecho**.
+  - DNS pinning con OkHttp en `SpotMelWidgetProvider.kt` y allowlists en `shouldOverrideUrlLoading` de WebViews — **ya implementados en `main`**.
+  - Pendientes opcionales: marquee alternativo en widgets compatible con One UI, y subconjunto latino de `AdwaitaMono` (requiere `fonttools`/`pyftsubset`).
 
 ## Pendientes para `v1.1.0`
 

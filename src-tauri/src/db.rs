@@ -153,6 +153,7 @@ impl Database {
                 thumbnail_url TEXT,
                 confidence REAL NOT NULL,
                 user_pinned INTEGER NOT NULL DEFAULT 0,
+                duration_retry_done INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL,
                 PRIMARY KEY (provider, track_id)
             );
@@ -268,6 +269,28 @@ impl Database {
         if !has_file_sig {
             conn.execute(
                 "ALTER TABLE local_tracks ADD COLUMN file_sig TEXT NOT NULL DEFAULT ''",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        let has_duration_retry = conn
+            .prepare("PRAGMA table_info(track_matches)")
+            .and_then(|mut stmt| {
+                let mut found = false;
+                let mut rows = stmt.query([])?;
+                while let Some(row) = rows.next()? {
+                    if row.get::<_, String>(1).ok().as_deref() == Some("duration_retry_done") {
+                        found = true;
+                        break;
+                    }
+                }
+                Ok(found)
+            })
+            .unwrap_or(false);
+        if !has_duration_retry {
+            conn.execute(
+                "ALTER TABLE track_matches ADD COLUMN duration_retry_done INTEGER NOT NULL DEFAULT 0",
                 [],
             )
             .map_err(|e| e.to_string())?;
@@ -487,9 +510,18 @@ impl Database {
     }
 
     pub fn get_track_match(&self, provider: MetadataProviderId, track_id: &str) -> Option<AudioMatchCandidate> {
+        self.get_track_match_with_retry_flag(provider, track_id)
+            .map(|(candidate, _)| candidate)
+    }
+
+    pub fn get_track_match_with_retry_flag(
+        &self,
+        provider: MetadataProviderId,
+        track_id: &str,
+    ) -> Option<(AudioMatchCandidate, bool)> {
         let conn = self.conn.lock().ok()?;
         conn.query_row(
-            "SELECT youtube_id, title, uploader, duration_ms, thumbnail_url, confidence, user_pinned
+            "SELECT youtube_id, title, uploader, duration_ms, thumbnail_url, confidence, user_pinned, duration_retry_done
              FROM track_matches WHERE provider = ?1 AND track_id = ?2",
             params![provider.as_str(), track_id],
             |row| {
@@ -497,16 +529,20 @@ impl Database {
                 let is_topic = uploader.trim().to_ascii_lowercase().ends_with("- topic");
                 let duration_i64: i64 = row.get(3)?;
                 let pinned_i64: i64 = row.get(6)?;
-                Ok(AudioMatchCandidate {
-                    video_id: row.get(0)?,
-                    title: row.get(1)?,
-                    uploader,
-                    duration_ms: duration_i64.max(0) as u64,
-                    thumbnail_url: row.get(4)?,
-                    confidence: row.get(5)?,
-                    is_topic_channel: is_topic,
-                    user_pinned: pinned_i64 != 0,
-                })
+                let retry_done_i64: i64 = row.get(7).unwrap_or(0);
+                Ok((
+                    AudioMatchCandidate {
+                        video_id: row.get(0)?,
+                        title: row.get(1)?,
+                        uploader,
+                        duration_ms: duration_i64.max(0) as u64,
+                        thumbnail_url: row.get(4)?,
+                        confidence: row.get(5)?,
+                        is_topic_channel: is_topic,
+                        user_pinned: pinned_i64 != 0,
+                    },
+                    retry_done_i64 != 0,
+                ))
             },
         )
         .optional()
@@ -520,12 +556,22 @@ impl Database {
         track_id: &str,
         candidate: &AudioMatchCandidate,
     ) -> Result<(), String> {
+        self.save_track_match_with_retry_flag(provider, track_id, candidate, false)
+    }
+
+    pub fn save_track_match_with_retry_flag(
+        &self,
+        provider: MetadataProviderId,
+        track_id: &str,
+        candidate: &AudioMatchCandidate,
+        duration_retry_done: bool,
+    ) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = unix_now();
         conn.execute(
             "INSERT INTO track_matches
-             (provider, track_id, youtube_id, title, uploader, duration_ms, thumbnail_url, confidence, user_pinned, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             (provider, track_id, youtube_id, title, uploader, duration_ms, thumbnail_url, confidence, user_pinned, duration_retry_done, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT(provider, track_id) DO UPDATE SET
                youtube_id = excluded.youtube_id,
                title = excluded.title,
@@ -534,6 +580,7 @@ impl Database {
                thumbnail_url = excluded.thumbnail_url,
                confidence = excluded.confidence,
                user_pinned = excluded.user_pinned,
+               duration_retry_done = excluded.duration_retry_done,
                updated_at = excluded.updated_at",
             params![
                 provider.as_str(),
@@ -545,6 +592,7 @@ impl Database {
                 candidate.thumbnail_url,
                 candidate.confidence,
                 if candidate.user_pinned { 1 } else { 0 },
+                if duration_retry_done { 1 } else { 0 },
                 now
             ],
         )
@@ -2028,6 +2076,7 @@ impl Database {
         Ok(())
     }
 
+    #[cfg(not(target_os = "android"))]
     pub fn list_local_track_cache(&self) -> HashMap<String, (String, Track)> {
         let Ok(conn) = self.conn.lock() else {
             return HashMap::new();
@@ -3848,6 +3897,47 @@ mod tests {
         assert!(outside_file.exists(), "outside file must never be deleted");
         db.delete_download("int:1").unwrap();
         assert!(!inside_file.exists(), "inside download file should be deleted");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn track_match_persists_duration_retry_flag() {
+        let base = std::env::temp_dir().join(format!(
+            "spotmel_match_retry_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let app_dir = base.join("app");
+        let dl_dir = base.join("dl");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(&dl_dir).unwrap();
+
+        let db = Database::open(&app_dir, dl_dir).unwrap();
+        let cand = AudioMatchCandidate {
+            video_id: "xkbVRGxsd8E".to_string(),
+            title: "When You're Gone".to_string(),
+            uploader: "The Cranberries".to_string(),
+            duration_ms: 297_000,
+            thumbnail_url: None,
+            confidence: 0.55,
+            is_topic_channel: false,
+            user_pinned: false,
+        };
+        db.save_track_match(MetadataProviderId::Spotify, "t1", &cand).unwrap();
+        let (_, retry_before) = db
+            .get_track_match_with_retry_flag(MetadataProviderId::Spotify, "t1")
+            .expect("cached match");
+        assert!(!retry_before);
+
+        db.save_track_match_with_retry_flag(MetadataProviderId::Spotify, "t1", &cand, true)
+            .unwrap();
+        let (_, retry_after) = db
+            .get_track_match_with_retry_flag(MetadataProviderId::Spotify, "t1")
+            .expect("cached match after retry");
+        assert!(retry_after);
 
         let _ = std::fs::remove_dir_all(&base);
     }
