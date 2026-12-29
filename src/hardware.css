@@ -363,6 +363,34 @@ h3,
   image-rendering: auto;
 }
 
+.pixel-backdrop-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center 22%;
+  opacity: 0;
+  z-index: 2;
+  pointer-events: none;
+  transition: opacity 280ms ease;
+}
+
+.pixel-backdrop-video[data-ready="true"] {
+  opacity: 1;
+}
+
+html[data-low-spec="true"] .pixel-backdrop-video {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-backdrop-video {
+    display: none !important;
+  }
+}
+
 .pixel-ambient-rain {
   position: absolute;
   inset: -40% 0 0 0;

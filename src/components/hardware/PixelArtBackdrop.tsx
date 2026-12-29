@@ -66,6 +66,87 @@ export const PIXEL_SCENE_ASSETS: Record<BuiltInPixelScene, string> = {
   folk_feria: folkFeriaImg,
 };
 
+export const PIXEL_SCENE_VIDEOS: Record<BuiltInPixelScene, string> = {
+  lake: "/scenes/lake.mp4",
+  rain: "/scenes/rain.mp4",
+  mountains: "/scenes/mountains.mp4",
+  station: "/scenes/station.mp4",
+  lighthouse: "/scenes/lighthouse.mp4",
+  rooftop: "/scenes/rooftop.mp4",
+  club_laser: "/scenes/club_laser.mp4",
+  club_dj: "/scenes/club_dj.mp4",
+  club_bar: "/scenes/club_bar.mp4",
+  club_rooftop: "/scenes/club_rooftop.mp4",
+  club_arcade: "/scenes/club_arcade.mp4",
+  club_alley: "/scenes/club_alley.mp4",
+  beach_sunset: "/scenes/beach_sunset.mp4",
+  beach_bonfire: "/scenes/beach_bonfire.mp4",
+  beach_pier: "/scenes/beach_pier.mp4",
+  beach_palapa: "/scenes/beach_palapa.mp4",
+  beach_biolum: "/scenes/beach_biolum.mp4",
+  beach_boardwalk: "/scenes/beach_boardwalk.mp4",
+  folk_plaza: "/scenes/folk_plaza.mp4",
+  folk_altar: "/scenes/folk_altar.mp4",
+  folk_callejon: "/scenes/folk_callejon.mp4",
+  folk_trajinera: "/scenes/folk_trajinera.mp4",
+  folk_hacienda: "/scenes/folk_hacienda.mp4",
+  folk_feria: "/scenes/folk_feria.mp4",
+};
+
+export function shouldAnimateBackdrop(opts: {
+  preview: boolean;
+  isCustom: boolean;
+  opacity: number;
+  lowSpec: boolean;
+  reducedMotion: boolean;
+}): boolean {
+  return (
+    !opts.preview &&
+    !opts.isCustom &&
+    opts.opacity > 0 &&
+    !opts.lowSpec &&
+    !opts.reducedMotion
+  );
+}
+
+function useStaticOnlyBackdrop(): boolean {
+  const [staticOnly, setStaticOnly] = useState<boolean>(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") {
+      return true;
+    }
+    const lowSpec = document.documentElement.dataset.lowSpec === "true";
+    const reduced =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+    return lowSpec || reduced;
+  });
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      const lowSpec = document.documentElement.dataset.lowSpec === "true";
+      const reduced = mq?.matches ?? false;
+      setStaticOnly(lowSpec || reduced);
+    };
+    sync();
+    mq?.addEventListener?.("change", sync);
+    const obs =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(sync)
+        : null;
+    obs?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-low-spec"],
+    });
+    return () => {
+      mq?.removeEventListener?.("change", sync);
+      obs?.disconnect();
+    };
+  }, []);
+
+  return staticOnly;
+}
+
 const THEME_POOLS: Record<Exclude<PixelSceneThemeId, "custom">, BuiltInPixelScene[]> = {
   nocturno: ["lake", "rain", "station", "lighthouse", "mountains", "rooftop"],
   antros: ["club_laser", "club_dj", "club_bar", "club_rooftop", "club_arcade", "club_alley"],
@@ -201,6 +282,41 @@ export function PixelArtBackdrop({
     activeKey = isCustom ? `custom-preview-${src}` : fallbackBuiltIn;
   }
   const activeScene = isCustom ? "custom" : fallbackBuiltIn;
+  const staticOnly = useStaticOnlyBackdrop();
+  const [readyVideoKey, setReadyVideoKey] = useState<string | null>(null);
+  const [failedVideoKey, setFailedVideoKey] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const canPlayVideo =
+    shouldAnimateBackdrop({
+      preview,
+      isCustom,
+      opacity,
+      lowSpec: staticOnly,
+      reducedMotion: false,
+    }) && failedVideoKey !== fallbackBuiltIn;
+  const videoSrc = canPlayVideo ? PIXEL_SCENE_VIDEOS[fallbackBuiltIn] : null;
+  const isVideoReady = canPlayVideo && readyVideoKey === fallbackBuiltIn;
+
+  useEffect(() => {
+    if (!canPlayVideo || !videoSrc) return;
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    const syncPlayback = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        vid.pause();
+      } else {
+        void vid.play().catch(() => {});
+      }
+    };
+    syncPlayback();
+    document.addEventListener("visibilitychange", syncPlayback);
+    return () => {
+      document.removeEventListener("visibilitychange", syncPlayback);
+      vid.pause();
+    };
+  }, [canPlayVideo, videoSrc]);
 
   // Double-buffered A/B crossfade slots inside a single opacity-controlled stage
   // so combined opacity never spikes or drops when transitioning between photos.
@@ -278,6 +394,7 @@ export function PixelArtBackdrop({
       className={`pixel-backdrop ${className}`}
       data-scene={activeScene}
       data-custom={isCustom ? "true" : undefined}
+      data-video={isVideoReady ? "true" : undefined}
       data-preview={preview}
       aria-hidden="true"
     >
@@ -306,13 +423,41 @@ export function PixelArtBackdrop({
               />
             ) : null,
           )}
+          {videoSrc && (
+            <video
+              key={fallbackBuiltIn}
+              ref={videoRef}
+              src={videoSrc}
+              poster={PIXEL_SCENE_ASSETS[fallbackBuiltIn]}
+              className="pixel-backdrop-video"
+              data-ready={isVideoReady ? "true" : "false"}
+              muted
+              loop
+              playsInline
+              autoPlay
+              preload="auto"
+              disablePictureInPicture
+              disableRemotePlayback
+              onLoadedData={() => setReadyVideoKey(fallbackBuiltIn)}
+              onPlaying={() => setReadyVideoKey(fallbackBuiltIn)}
+              onError={() => setFailedVideoKey(fallbackBuiltIn)}
+              onEnded={(e) => {
+                e.currentTarget.currentTime = 0;
+                void e.currentTarget.play().catch(() => {});
+              }}
+            />
+          )}
         </div>
-      )}
-      {!preview && !isCustom && (activeScene === "rain" || activeScene === "club_alley") && (
-        <div className="pixel-ambient-rain" />
       )}
       {!preview &&
         !isCustom &&
+        !isVideoReady &&
+        (activeScene === "rain" || activeScene === "club_alley") && (
+          <div className="pixel-ambient-rain" />
+        )}
+      {!preview &&
+        !isCustom &&
+        !isVideoReady &&
         (activeScene === "lake" ||
           activeScene === "mountains" ||
           activeScene === "lighthouse" ||
