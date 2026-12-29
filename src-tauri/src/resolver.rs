@@ -1,5 +1,7 @@
 use crate::db::Database;
 use crate::models::{AudioMatchCandidate, MetadataProviderId, Track};
+use crate::providers::registry::AudioSourceChain;
+use crate::providers::traits::AudioSearchQuery;
 use crate::providers::ytmusic::YtMusicClient;
 use std::collections::HashSet;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -8,12 +10,16 @@ use std::process::Command;
 #[derive(Clone)]
 pub struct AudioResolver {
     db: Database,
-    ytmusic: YtMusicClient,
+    sources: AudioSourceChain,
 }
 
 impl AudioResolver {
     pub fn new(db: Database, ytmusic: YtMusicClient) -> Self {
-        Self { db, ytmusic }
+        Self::with_sources(db, AudioSourceChain::default_youtube(ytmusic))
+    }
+
+    pub fn with_sources(db: Database, sources: AudioSourceChain) -> Self {
+        Self { db, sources }
     }
 
     pub async fn resolve_match(&self, track: &Track) -> Result<AudioMatchCandidate, String> {
@@ -77,119 +83,30 @@ impl AudioResolver {
     }
 
     pub async fn search_candidates(&self, track: &Track) -> Result<Vec<AudioMatchCandidate>, String> {
-        let artists_joined = track
-            .artists
-            .iter()
-            .map(|a| a.name.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        let first_artist = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
-        let clean = strip_edition_suffix(&track.title);
-
-        let mut queries = Vec::new();
-        if let Some(ref isrc) = track.isrc {
-            if !isrc.trim().is_empty() {
-                queries.push((isrc.trim().to_string(), true));
-            }
-        }
-        let primary_q = format!("{} {}", track.title, artists_joined).trim().to_string();
-        if !primary_q.is_empty() {
-            queries.push((primary_q, true));
-        }
-        if !clean.is_empty() && clean != track.title && !first_artist.is_empty() {
-            queries.push((format!("{clean} {first_artist}").trim().to_string(), true));
-        }
-        let base_title = if !clean.is_empty() { clean.as_str() } else { track.title.as_str() };
-        let artist_title_q = format!("{first_artist} {base_title}").trim().to_string();
-        if !first_artist.is_empty() && !artist_title_q.is_empty() {
-            queries.push((artist_title_q.clone(), true));
-        }
-        if !clean.is_empty() && clean != track.title && !first_artist.is_empty() {
-            queries.push((format!("{clean} {first_artist}").trim().to_string(), true));
-        }
-        let audio_q = format!("{base_title} {first_artist} audio").trim().to_string();
-        let lyrics_q = format!("{base_title} {first_artist} lyrics").trim().to_string();
-
+        let query = build_audio_search_query(track);
         let mut seen_ids = HashSet::new();
         let mut scored = Vec::new();
-        let mut seen_queries = HashSet::new();
 
-        for (q, _) in queries {
-            if q.is_empty() || !seen_queries.insert(q.clone()) {
+        for source in self.sources.sources() {
+            if !source.should_run(&scored) {
                 continue;
             }
-            if let Ok(results) = self.ytmusic.search_songs(&q).await {
-                for r in results {
-                    if !seen_ids.insert(r.id.clone()) {
-                        continue;
-                    }
-                    let cand = score_candidate(track, &r);
-                    scored.push(cand);
-                }
-            }
-            // Only early-exit when we already have a near-exact studio match
-            if scored.iter().any(|c| c.confidence >= 0.90) && scored.len() >= 3 {
-                break;
-            }
-        }
-
-        // YT Music's MX/es songs index can hide official studio tracks for certain
-        // query orders/international releases (e.g. ABBA - Dancing Queen). Fall back
-        // to accent-folded US/en when no strong studio match was found yet.
-        if !scored.iter().any(|c| c.confidence >= 0.85) {
-            let intl_raw = if !artist_title_q.is_empty() {
-                artist_title_q
-            } else {
-                format!("{base_title} {first_artist}").trim().to_string()
-            };
-            let intl_q = strip_diacritics(&intl_raw);
-            if !intl_q.is_empty() {
-                if let Ok(results) = self.ytmusic.search_songs_with_locale(&intl_q, "US", "en").await {
+            let penalty = source.confidence_penalty();
+            match source.search_tracks(&query).await {
+                Ok(results) => {
                     for r in results {
                         if !seen_ids.insert(r.id.clone()) {
                             continue;
                         }
-                        scored.push(score_candidate(track, &r));
-                    }
-                }
-            }
-        }
-
-        // Also query broader public audio/lyric uploads so non-age-restricted editions are available
-        for fallback_q in [audio_q, lyrics_q] {
-            if fallback_q.is_empty() || !seen_queries.insert(fallback_q.clone()) {
-                continue;
-            }
-            if scored.iter().filter(|c| c.confidence >= 0.75).count() >= 3 {
-                break;
-            }
-            if let Ok(res) = self.ytmusic.search(&fallback_q).await {
-                for r in res.tracks {
-                    if !seen_ids.insert(r.id.clone()) {
-                        continue;
-                    }
-                    let mut cand = score_candidate(track, &r);
-                    // Slight nudge below primary official match so official still wins unless unusable
-                    cand.confidence = (cand.confidence - 0.06).max(0.15);
-                    scored.push(cand);
-                }
-            }
-        }
-
-        // Last-resort YouTube WEB fallback when WEB_REMIX did not produce any strong match
-        if !scored.iter().any(|c| c.confidence >= 0.75) {
-            let web_q = format!("{first_artist} {base_title}").trim().to_string();
-            if !web_q.is_empty() {
-                if let Ok(results) = self.ytmusic.search_youtube_web(&web_q).await {
-                    for r in results.into_iter().take(12) {
-                        if !seen_ids.insert(r.id.clone()) {
-                            continue;
-                        }
                         let mut cand = score_candidate(track, &r);
-                        // Slightly below YT Music studio audio so official album tracks always win
-                        cand.confidence = (cand.confidence - 0.08).max(0.15);
+                        if penalty > 0.0 {
+                            cand.confidence = (cand.confidence - penalty).max(0.15);
+                        }
                         scored.push(cand);
                     }
+                }
+                Err(err) => {
+                    eprintln!("[resolver:{}] fallback error: {err}", source.id());
                 }
             }
         }
@@ -456,7 +373,72 @@ fn cached_match_still_valid(target: &Track, cached: &AudioMatchCandidate) -> boo
     score_candidate(target, &dummy).confidence >= 0.45
 }
 
-fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
+fn build_audio_search_query(track: &Track) -> AudioSearchQuery {
+    let artists_joined = track
+        .artists
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let first_artist = track.artists.first().map(|a| a.name.as_str()).unwrap_or("");
+    let clean = strip_edition_suffix(&track.title);
+    let base_title = if !clean.is_empty() {
+        clean.as_str()
+    } else {
+        track.title.as_str()
+    };
+
+    let mut seen = HashSet::new();
+    let mut push_unique = |list: &mut Vec<String>, q: String| {
+        let trimmed = q.trim().to_string();
+        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+            list.push(trimmed);
+        }
+    };
+
+    let mut primary_queries = Vec::new();
+    if let Some(ref isrc) = track.isrc {
+        push_unique(&mut primary_queries, isrc.clone());
+    }
+    push_unique(
+        &mut primary_queries,
+        format!("{} {}", track.title, artists_joined),
+    );
+    if !clean.is_empty() && clean != track.title && !first_artist.is_empty() {
+        push_unique(&mut primary_queries, format!("{clean} {first_artist}"));
+    }
+    let artist_title_q = format!("{first_artist} {base_title}").trim().to_string();
+    if !first_artist.is_empty() {
+        push_unique(&mut primary_queries, artist_title_q.clone());
+    }
+
+    let intl_raw = if !artist_title_q.is_empty() {
+        artist_title_q.clone()
+    } else {
+        format!("{base_title} {first_artist}").trim().to_string()
+    };
+    let intl_query = strip_diacritics(&intl_raw);
+
+    let mut broad_queries = Vec::new();
+    push_unique(
+        &mut broad_queries,
+        format!("{base_title} {first_artist} audio"),
+    );
+    push_unique(
+        &mut broad_queries,
+        format!("{base_title} {first_artist} lyrics"),
+    );
+
+    AudioSearchQuery {
+        track: track.clone(),
+        primary_queries,
+        intl_query,
+        broad_queries,
+        web_query: artist_title_q,
+    }
+}
+
+pub(crate) fn score_candidate(target: &Track, cand: &Track) -> AudioMatchCandidate {
     let mut confidence = 0.0f32;
     let cand_title_raw = cand.title.to_ascii_lowercase();
     let cand_title = normalize(&cand.title);

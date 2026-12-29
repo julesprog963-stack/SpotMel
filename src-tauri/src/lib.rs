@@ -19,6 +19,7 @@ use commands::AppServices;
 use db::Database;
 use downloads::DownloadManager;
 use jam::JamCoordinator;
+use providers::registry::ProviderRegistry;
 use providers::spotify::SpotifyClient;
 use providers::ytmusic::YtMusicClient;
 use reqwest::Client;
@@ -54,6 +55,7 @@ pub fn run() {
                 .map_err(|e| e.to_string())?;
             let spotify = SpotifyClient::new(db.clone(), http.clone());
             let ytmusic = YtMusicClient::new(db.clone(), http.clone());
+            let providers = ProviderRegistry::with_defaults(db.clone(), spotify.clone(), ytmusic.clone());
             let google_drive = crate::providers::google_drive::GoogleDriveClient::new(db.clone(), http.clone());
             let resolver = AudioResolver::new(db.clone(), ytmusic.clone());
             let downloads = DownloadManager::new(db.clone(), resolver.clone(), http.clone());
@@ -103,6 +105,7 @@ pub fn run() {
             app.manage(AppServices {
                 db,
                 http,
+                providers,
                 spotify,
                 google_drive,
                 ytmusic,

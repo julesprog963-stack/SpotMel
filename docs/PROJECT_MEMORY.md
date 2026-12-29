@@ -35,6 +35,12 @@
   - DNS pinning con OkHttp en `SpotMelWidgetProvider.kt` y allowlists en `shouldOverrideUrlLoading` de WebViews — **ya implementados en `main`**.
   - Pendientes opcionales: marquee alternativo en widgets compatible con One UI, y subconjunto latino de `AdwaitaMono` (requiere `fonttools`/`pyftsubset`).
 
+## Pendientes para `v1.0.22` (intermedia antes de `v1.1.0`)
+
+- **Modularización de archivos grandes en Rust** (`741c84e`, `d2b2a69`, `c762c92`) — **hecho**: `db.rs`, `providers/spotify.rs` y `commands.rs` divididos en 23 submódulos cohesivos (0 warnings en Linux y Android).
+- **Arquitectura desacoplada de proveedores (Fase 2)** — **hecho**: traits `MetadataProvider` y `AudioSourceProvider`, `ProviderRegistry` (`Spotify`, `YtMusic`, `Local`) y `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web`) conectados en `AudioResolver`, `lib.rs` y `commands/library.rs`, con tests offline con mocks (66/66 tests Rust).
+- **Pendientes por definir/construir para `v1.0.22`**: nuevos proveedores/fuentes adicionales, Android Auto / scrobbling / modularización restante (`state.rs`, `Views.tsx`, `SpotMelAudioBridge.kt`, CSS) según prioridad del usuario, más prueba física en Moto G55 5G.
+
 ## Pendientes para `v1.1.0`
 
 - **SpotMel Connect v1** (incluyendo TLS / pinning en Jam LAN y sacar tokens de eventos globales en Android).

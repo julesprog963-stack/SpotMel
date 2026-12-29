@@ -441,33 +441,7 @@ pub async fn search_music(
     query: String,
 ) -> Result<SearchResult, String> {
     svc.db.add_recent_search(&query);
-    match provider {
-        MetadataProviderId::Spotify => svc.spotify.search(&query).await,
-        MetadataProviderId::Ytmusic => svc.ytmusic.search(&query).await,
-        MetadataProviderId::Local => {
-            let q = strip_accents_lower(&query);
-            let tracks = svc
-                .db
-                .list_local_tracks()
-                .into_iter()
-                .filter(|t| {
-                    strip_accents_lower(&t.title).contains(&q)
-                        || strip_accents_lower(&t.artists_display()).contains(&q)
-                        || t.album
-                            .as_ref()
-                            .map(|a| strip_accents_lower(&a.name).contains(&q))
-                            .unwrap_or(false)
-                })
-                .collect();
-            Ok(SearchResult {
-                provider: MetadataProviderId::Local,
-                tracks,
-                albums: vec![],
-                artists: vec![],
-                playlists: vec![],
-            })
-        }
-    }
+    svc.providers.search(provider, &query).await
 }
 
 #[tauri::command]
@@ -501,10 +475,13 @@ pub async fn get_library_playlists(
 
         if !cached.is_empty() {
             let db = svc.db.clone();
-            let spotify = svc.spotify.clone();
+            let providers = svc.providers.clone();
             let app_bg = app.clone();
             tokio::spawn(async move {
-                if let Ok(sp) = spotify.get_user_playlists().await {
+                if let Ok(sp) = providers
+                    .get_user_playlists(MetadataProviderId::Spotify)
+                    .await
+                {
                     if !sp.is_empty() {
                         if let Ok(raw) = serde_json::to_string(&sp) {
                             let _ = db.set_setting("spotify_playlists_cache", &raw);
@@ -513,7 +490,11 @@ pub async fn get_library_playlists(
                     }
                 }
             });
-        } else if let Ok(sp) = svc.spotify.get_user_playlists().await {
+        } else if let Ok(sp) = svc
+            .providers
+            .get_user_playlists(MetadataProviderId::Spotify)
+            .await
+        {
             if !sp.is_empty() {
                 if let Ok(raw) = serde_json::to_string(&sp) {
                     let _ = svc.db.set_setting("spotify_playlists_cache", &raw);
@@ -531,10 +512,13 @@ pub async fn get_library_playlists(
 
         if !cached_yt.is_empty() {
             let db = svc.db.clone();
-            let ytm = svc.ytmusic.clone();
+            let providers = svc.providers.clone();
             let app_bg = app.clone();
             tokio::spawn(async move {
-                if let Ok(yt_pls) = ytm.get_user_playlists().await {
+                if let Ok(yt_pls) = providers
+                    .get_user_playlists(MetadataProviderId::Ytmusic)
+                    .await
+                {
                     if !yt_pls.is_empty() {
                         if let Ok(raw) = serde_json::to_string(&yt_pls) {
                             let _ = db.set_setting("ytmusic_playlists_cache", &raw);
@@ -543,7 +527,11 @@ pub async fn get_library_playlists(
                     }
                 }
             });
-        } else if let Ok(yt_pls) = svc.ytmusic.get_user_playlists().await {
+        } else if let Ok(yt_pls) = svc
+            .providers
+            .get_user_playlists(MetadataProviderId::Ytmusic)
+            .await
+        {
             if !yt_pls.is_empty() {
                 if let Ok(raw) = serde_json::to_string(&yt_pls) {
                     let _ = svc.db.set_setting("ytmusic_playlists_cache", &raw);
@@ -563,7 +551,7 @@ pub async fn get_playlist_detail(
     id: String,
 ) -> Result<PlaylistDetail, String> {
     if provider == MetadataProviderId::Local {
-        return svc.db.get_local_playlist(&id);
+        return svc.providers.get_playlist(provider, &id).await;
     }
     let cache_key = format!("playlist_detail_cache:{}:{id}", provider.as_str());
     let settings = svc.db.load_app_settings();
@@ -592,17 +580,11 @@ pub async fn get_playlist_detail(
 
     if let Some(hit) = cached {
         let db = svc.db.clone();
-        let spotify = svc.spotify.clone();
-        let ytmusic = svc.ytmusic.clone();
+        let providers = svc.providers.clone();
         let id_bg = id.clone();
         let cache_key_bg = cache_key.clone();
         tokio::spawn(async move {
-            let fetched = match provider {
-                MetadataProviderId::Spotify => spotify.get_playlist(&id_bg).await,
-                MetadataProviderId::Ytmusic => ytmusic.get_playlist(&id_bg).await,
-                MetadataProviderId::Local => return,
-            };
-            if let Ok(detail) = fetched {
+            if let Ok(detail) = providers.get_playlist(provider, &id_bg).await {
                 if !detail.tracks.is_empty() {
                     if let Ok(raw) = serde_json::to_string(&detail) {
                         let _ = db.set_setting(&cache_key_bg, &raw);
@@ -614,12 +596,7 @@ pub async fn get_playlist_detail(
         return Ok(hit);
     }
 
-    let fetched = match provider {
-        MetadataProviderId::Spotify => svc.spotify.get_playlist(&id).await,
-        MetadataProviderId::Ytmusic => svc.ytmusic.get_playlist(&id).await,
-        MetadataProviderId::Local => unreachable!(),
-    };
-    match fetched {
+    match svc.providers.get_playlist(provider, &id).await {
         Ok(detail) => {
             if let Ok(raw) = serde_json::to_string(&detail) {
                 let _ = svc.db.set_setting(&cache_key, &raw);
@@ -938,11 +915,7 @@ pub async fn get_album_detail(
     provider: MetadataProviderId,
     id: String,
 ) -> Result<AlbumDetail, String> {
-    match provider {
-        MetadataProviderId::Spotify => svc.spotify.get_album(&id).await,
-        MetadataProviderId::Ytmusic => svc.ytmusic.get_album(&id).await,
-        MetadataProviderId::Local => Err("Álbum local no soportado por ID".to_string()),
-    }
+    svc.providers.get_album(provider, &id).await
 }
 
 #[tauri::command]
@@ -958,13 +931,13 @@ pub async fn get_artist_detail(
     let settings = svc.db.load_app_settings();
 
     if provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode {
-        if let Ok(detail) = svc.spotify.get_artist(&trimmed).await {
+        if let Ok(detail) = svc.providers.get_artist(provider, &trimmed).await {
             return Ok(detail);
         }
     }
 
     if provider == MetadataProviderId::Ytmusic && trimmed.starts_with("UC") {
-        return svc.ytmusic.get_artist(&trimmed).await;
+        return svc.providers.get_artist(provider, &trimmed).await;
     }
 
     // Resolve artist name locally (from cached/liked/history tracks) or via public Spotify embed HTML
@@ -1014,5 +987,7 @@ pub async fn get_artist_detail(
     }
 
     let query = artist_query.unwrap_or(trimmed);
-    svc.ytmusic.get_artist(&query).await
+    svc.providers
+        .get_artist(MetadataProviderId::Ytmusic, &query)
+        .await
 }

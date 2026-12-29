@@ -19,6 +19,7 @@ pub use settings::*;
 use crate::db::Database;
 use crate::downloads::DownloadManager;
 use crate::jam::JamCoordinator;
+use crate::providers::registry::ProviderRegistry;
 use crate::providers::spotify::SpotifyClient;
 use crate::providers::ytmusic::YtMusicClient;
 use crate::resolver::AudioResolver;
@@ -29,6 +30,7 @@ use std::sync::atomic::AtomicBool;
 pub struct AppServices {
     pub db: Database,
     pub http: Client,
+    pub providers: ProviderRegistry,
     pub spotify: SpotifyClient,
     pub ytmusic: YtMusicClient,
     pub google_drive: crate::providers::google_drive::GoogleDriveClient,
