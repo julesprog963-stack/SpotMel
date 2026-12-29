@@ -880,7 +880,7 @@ pub async fn translate_lyrics_lines(
                     }
                 };
                 if aligned.len() == chunk.len() {
-                    for (src, dst) in chunk.iter().zip(aligned.into_iter()) {
+                    for (src, dst) in chunk.iter().zip(aligned) {
                         if !dst.is_empty() && !dst.eq_ignore_ascii_case(src) {
                             dict.insert(src.clone(), dst);
                         }

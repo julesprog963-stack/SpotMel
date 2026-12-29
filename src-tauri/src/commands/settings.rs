@@ -61,6 +61,7 @@ pub fn record_usage_event(svc: State<'_, AppServices>, kind: String, value: Stri
     svc.db.record_usage_event(&kind, &value);
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn update_settings(
     svc: State<'_, AppServices>,

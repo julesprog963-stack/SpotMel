@@ -28,7 +28,7 @@ fn sha1_hex(data: &[u8]) -> String {
     let mut h3: u32 = 0x1032_5476;
     let mut h4: u32 = 0xC3D2_E1F0;
 
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
             w[i] = u32::from_be_bytes([
@@ -330,21 +330,21 @@ impl YtMusicClient {
                 .unwrap_or_default();
 
             if item["overlay"].is_object() || nav["watchEndpoint"]["videoId"].is_string() {
-                if let Some(track) = parse_responsive_track(&item, None) {
+                if let Some(track) = parse_responsive_track(item, None) {
                     if !tracks.iter().any(|existing| existing.id == track.id) {
                         tracks.push(track);
                     }
                 }
             } else if page_type == "MUSIC_PAGE_TYPE_ALBUM" || browse_id.starts_with("MPREb_") {
-                if let Some(album) = parse_responsive_album(&item, browse_id) {
+                if let Some(album) = parse_responsive_album(item, browse_id) {
                     albums.push(album);
                 }
             } else if page_type == "MUSIC_PAGE_TYPE_ARTIST" || browse_id.starts_with("UC") {
-                if let Some(artist) = parse_responsive_artist(&item, browse_id) {
+                if let Some(artist) = parse_responsive_artist(item, browse_id) {
                     artists.push(artist);
                 }
             } else if page_type == "MUSIC_PAGE_TYPE_PLAYLIST" || browse_id.starts_with("VL") {
-                if let Some(pl) = parse_responsive_playlist(&item, browse_id) {
+                if let Some(pl) = parse_responsive_playlist(item, browse_id) {
                     playlists.push(pl);
                 }
             }

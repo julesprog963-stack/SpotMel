@@ -1659,7 +1659,7 @@ impl PlayerCoordinator {
             .extract_stream_url(&primary_vid, &settings.audio_quality)
             .await
         {
-            Ok((stream_url, _)) => return Ok((stream_url, Some(cand))),
+            Ok((stream_url, _)) => Ok((stream_url, Some(cand))),
             Err(first_err) => {
                 let lower = first_err.to_lowercase();
                 if lower.contains("unable to resolve host")

@@ -402,28 +402,24 @@ pub fn spawn_local_enrichment(
                                 };
                                 track.album = Some(m_album);
                                 changed = true;
-                            } else if track.album.is_none() {
-                                if track.cover_url.is_some() {
-                                    track.album = Some(AlbumRef {
-                                        id: String::new(),
-                                        name: matched.title,
-                                        cover_url: None,
-                                    });
-                                    changed = true;
-                                }
+                            } else if track.album.is_none() && track.cover_url.is_some() {
+                                track.album = Some(AlbumRef {
+                                    id: String::new(),
+                                    name: matched.title,
+                                    cover_url: None,
+                                });
+                                changed = true;
                             }
                         }
                     }
                 }
 
-                if changed {
-                    if db.upsert_local_track(&track).is_ok() {
-                        updated_count += 1;
-                        pending_patches.push(track.clone());
-                        if updated_count == 1 || pending_patches.len() >= 5 {
-                            let batch = std::mem::take(&mut pending_patches);
-                            let _ = app.emit("local-tracks-patched", batch);
-                        }
+                if changed && db.upsert_local_track(&track).is_ok() {
+                    updated_count += 1;
+                    pending_patches.push(track.clone());
+                    if updated_count == 1 || pending_patches.len() >= 5 {
+                        let batch = std::mem::take(&mut pending_patches);
+                        let _ = app.emit("local-tracks-patched", batch);
                     }
                 }
             }

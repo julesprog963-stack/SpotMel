@@ -1158,6 +1158,21 @@ fn sanitize_filename(name: &str) -> String {
     cleaned.chars().take(120).collect()
 }
 
+pub(crate) fn sanitize_audio_ext(ext: &str) -> &'static str {
+    match ext.trim().to_ascii_lowercase().as_str() {
+        "m4a" => "m4a",
+        "webm" => "webm",
+        "opus" => "opus",
+        "ogg" => "ogg",
+        "mp3" => "mp3",
+        "mp4" => "mp4",
+        "flac" => "flac",
+        "wav" => "wav",
+        "aac" => "aac",
+        _ => "m4a",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1340,20 +1355,5 @@ mod tests {
         assert_eq!(sanitize_audio_ext("sh"), "m4a");
         assert_eq!(sanitize_audio_ext("desktop"), "m4a");
         assert_eq!(sanitize_audio_ext("opus\0"), "m4a");
-    }
-}
-
-pub(crate) fn sanitize_audio_ext(ext: &str) -> &'static str {
-    match ext.trim().to_ascii_lowercase().as_str() {
-        "m4a" => "m4a",
-        "webm" => "webm",
-        "opus" => "opus",
-        "ogg" => "ogg",
-        "mp3" => "mp3",
-        "mp4" => "mp4",
-        "flac" => "flac",
-        "wav" => "wav",
-        "aac" => "aac",
-        _ => "m4a",
     }
 }

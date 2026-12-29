@@ -206,13 +206,13 @@ impl Database {
                 continue;
             }
             let id = key.strip_prefix("spotify:").unwrap_or("");
-            if !id.is_empty() && !active_spotify_ids.contains(id) {
-                if conn
+            if !id.is_empty()
+                && !active_spotify_ids.contains(id)
+                && conn
                     .execute("DELETE FROM liked_local WHERE track_key = ?1", params![key])
                     .is_ok()
-                {
-                    removed += 1;
-                }
+            {
+                removed += 1;
             }
         }
         removed
@@ -239,13 +239,11 @@ impl Database {
             if let Ok(tr) = serde_json::from_str::<Track>(&raw) {
                 if tr.title.trim().to_lowercase() == target_title
                     && tr.primary_artist().trim().to_lowercase() == target_artist
-                {
-                    if conn
+                    && conn
                         .execute("DELETE FROM liked_local WHERE track_key = ?1", params![key])
                         .is_ok()
-                    {
-                        removed += 1;
-                    }
+                {
+                    removed += 1;
                 }
             }
         }

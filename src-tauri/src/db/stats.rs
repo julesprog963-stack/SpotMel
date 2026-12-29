@@ -625,7 +625,7 @@ impl Database {
         let total_minutes = (total_ms / 60_000) as u32;
         let vibe_code = if total_plays == 0 {
             "chill"
-        } else if peak_hour >= 22 || peak_hour < 5 {
+        } else if !(5..22).contains(&peak_hour) {
             "night_owl"
         } else if (5..11).contains(&peak_hour) {
             "early_bird"

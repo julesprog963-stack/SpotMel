@@ -326,12 +326,8 @@ impl MpvController {
         let _ = self
             .send_cmd_slot(incoming_idx, json!({ "command": ["set_property", "volume", 0.0] }))
             .await;
-        if let Err(err) = self
-            .send_cmd_slot(incoming_idx, json!({ "command": ["loadfile", url, "replace"] }))
-            .await
-        {
-            return Err(err);
-        }
+        self.send_cmd_slot(incoming_idx, json!({ "command": ["loadfile", url, "replace"] }))
+            .await?;
         let _ = self
             .send_cmd_slot(incoming_idx, json!({ "command": ["set_property", "pause", false] }))
             .await;
