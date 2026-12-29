@@ -39,11 +39,14 @@
 
 - **Modularización de archivos grandes en Rust** (`741c84e`, `d2b2a69`, `c762c92`) — **hecho**: `db.rs`, `providers/spotify.rs` y `commands.rs` divididos en 23 submódulos cohesivos (0 warnings en Linux y Android).
 - **Arquitectura desacoplada de proveedores (Fase 2)** (`acae70a`) — **hecho**: traits `MetadataProvider` y `AudioSourceProvider`, `ProviderRegistry` (`Spotify`, `YtMusic`, `Local`) y `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web`) conectados en `AudioResolver`, `lib.rs` y `commands/library.rs`, con tests offline con mocks (66/66 tests Rust).
-- **Nivel 1 deuda técnica (`#1`, `#2`, `#3`)** — **hecho**:
-  - `cargo clippy --all-targets -- -D warnings`: 16 → 0 avisos y enforcement estricto en CI.
-  - `AdwaitaMono` recortado a WOFF2 (`2.8 MB → 209 KB`, `-92.6%`, conservando latín extendido, español, griego, cirílico, puntuación y símbolos).
-  - Tests unitarios Kotlin/JUnit (`src-tauri/gen/android/app/src/test`): 3 suites / 9 tests ejecutables con `./gradlew :app:testUniversalDebugUnitTest`.
-- **Pendientes por definir/construir para `v1.0.22`**: CI Android (`#4`), modularizar `Views.tsx` / `state.rs` / `SpotMelAudioBridge.kt` / CSS, segunda fuente de audio independiente, Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
+- **Nivel 1 y 2 deuda técnica (`#1`–`#6`)** — **hecho**:
+  - `cargo clippy --all-targets -- -D warnings`: 16 → 0 avisos y enforcement estricto en CI (`2473330`).
+  - `AdwaitaMono` recortado a WOFF2 (`2.8 MB → 209 KB`, `-92.6%`, `6820a60`).
+  - Tests unitarios Kotlin/JUnit (`src-tauri/gen/android/app/src/test`): 3 suites / 9 tests (`89b5f8e`).
+  - CI Android (`android-verify` en `.github/workflows/ci.yml`): `aarch64-linux-android` con `-D warnings` + `./gradlew :app:testUniversalDebugUnitTest` (`a07365b`).
+  - `src/components/Views.tsx` (2,054 lín.) partido en 12 componentes bajo `src/components/views/` (`7f073cd`).
+  - `src-tauri/src/state.rs` (2,076 lín.) partido en 7 submódulos bajo `src-tauri/src/state/`.
+- **Pendientes por definir/construir para `v1.0.22`**: modularizar `downloads.rs` / `ytmusic.rs` / `useSpotMelStore.ts` (`#7`), segunda fuente de audio independiente (`#8`), marquee alternativo en widgets (`#9`), `SpotMelAudioBridge.kt` (`#10`), CSS (`#11`), Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
 
 ## Pendientes para `v1.1.0`
 
