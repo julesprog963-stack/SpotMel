@@ -20,7 +20,10 @@
   - `packaging { jniLibs.useLegacyPackaging = true }` en `release` (`build.gradle.kts`), los 6 fondos `.jpg` convertidos a WebP (`2,841.5 KB → 216.9 KB`, `-92.4%`) y `opt-level = "z"` + `lto = "fat"` en `Cargo.toml` (`libspotmel_lib.so`: `17.23 MB → 13.63 MB` raw / `8.87 MB` en APK; `libtranslate_jni.so`: `15.60 MB → 6.47 MB` en APK).
   - Opcional pendiente: evaluar subconjunto latino/símbolos de `AdwaitaMono` (2 × `1.4 MB`, requiere `pyftsubset`/`fonttools`).
 - **Crossfade real superpuesto** (doble instancia ExoPlayer + `mpv`) — **hecho** (ping-pong A/B perezoso, curva equal-power `sin`/`cos`, AudioFocus centralizado en Android y disparo automático al final de pista con prefetch anticipado).
-- Verificación OAuth de Google Drive (`spotmel.me`) — esperando respuesta de Google Trust & Safety.
+- **Verificación OAuth de Google Drive (`spotmel.me`)** — **aprobada por Google** (2026-12-29).
+- **24 fondos pixel art animados** (`a63918b`) — **hecho** (`91.59 MB → 8.10 MB` MP4 `540×960@12fps` + `0.81 MB` pósters WebP = `8.91 MB`, un solo decoder hardware, pausa en segundo plano y fallback estático en `data-low-spec` / `prefers-reduced-motion`).
+- **Buffering / Range por bloques en Android** (`85be3af`) — **hecho** (`DefaultLoadControl` 5 min / 16 MB + `ChunkedGoogDataSource` 1.5 MB para `googlevideo.com`).
+- **Fix subida de GIFs en Android WebView** (`af01f45`) — **hecho** (passthrough hasta 20 MB por MIME/extensión/magic bytes, copia en memoria y timeouts de 15 s).
 - Prueba física en el Moto G55 5G (escaneo 3k+, memoria de `local_covers`, caché `SkinImage = 6` y modo `data-low-spec`).
 - **Resiliencia de fuentes externas (sin servidor propio)** — **hecho:**
   - Fallback a búsqueda `www.youtube.com` (`WEB`) en `ytmusic.rs` + `resolver.rs` cuando `WEB_REMIX` no supera `0.75`.
