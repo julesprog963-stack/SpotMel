@@ -173,22 +173,7 @@ class YtMusicLoginActivity : AppCompatActivity() {
     }
 
     private fun isAllowedYtMusicLoginUrl(uri: android.net.Uri): Boolean {
-        val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme != "https" || uri.port != -1 || !uri.userInfo.isNullOrEmpty()) return false
-        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
-        if (host.isEmpty()) return false
-        val exactOrSubdomain = listOf(
-            "youtube.com",
-            "youtu.be",
-            "google.com",
-            "gstatic.com",
-            "googleapis.com",
-            "googleusercontent.com",
-            "googlevideo.com",
-            "ytimg.com"
-        )
-        return exactOrSubdomain.any { host == it || host.endsWith(".$it") } ||
-            GOOGLE_REGIONAL_ACCOUNTS_REGEX.matches(host)
+        return isAllowedYtMusicLoginUrl(uri.scheme, uri.host, uri.port, uri.userInfo)
     }
 
     private fun tryCaptureYtMusicSession(url: String): Boolean {
@@ -228,6 +213,30 @@ class YtMusicLoginActivity : AppCompatActivity() {
     companion object {
         private val GOOGLE_REGIONAL_ACCOUNTS_REGEX =
             Regex("^accounts\\.google\\.[a-z]{2,3}(\\.[a-z]{2})?$")
+
+        internal fun isAllowedYtMusicLoginUrl(
+            schemeRaw: String?,
+            hostRaw: String?,
+            port: Int,
+            userInfo: String?
+        ): Boolean {
+            val scheme = schemeRaw?.lowercase() ?: return false
+            if (scheme != "https" || port != -1 || !userInfo.isNullOrEmpty()) return false
+            val host = hostRaw?.lowercase()?.trimEnd('.') ?: return false
+            if (host.isEmpty()) return false
+            val exactOrSubdomain = listOf(
+                "youtube.com",
+                "youtu.be",
+                "google.com",
+                "gstatic.com",
+                "googleapis.com",
+                "googleusercontent.com",
+                "googlevideo.com",
+                "ytimg.com"
+            )
+            return exactOrSubdomain.any { host == it || host.endsWith(".$it") } ||
+                GOOGLE_REGIONAL_ACCOUNTS_REGEX.matches(host)
+        }
     }
 
     override fun onDestroy() {

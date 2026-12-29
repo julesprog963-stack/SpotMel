@@ -38,8 +38,12 @@
 ## Pendientes para `v1.0.22` (intermedia antes de `v1.1.0`)
 
 - **Modularización de archivos grandes en Rust** (`741c84e`, `d2b2a69`, `c762c92`) — **hecho**: `db.rs`, `providers/spotify.rs` y `commands.rs` divididos en 23 submódulos cohesivos (0 warnings en Linux y Android).
-- **Arquitectura desacoplada de proveedores (Fase 2)** — **hecho**: traits `MetadataProvider` y `AudioSourceProvider`, `ProviderRegistry` (`Spotify`, `YtMusic`, `Local`) y `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web`) conectados en `AudioResolver`, `lib.rs` y `commands/library.rs`, con tests offline con mocks (66/66 tests Rust).
-- **Pendientes por definir/construir para `v1.0.22`**: nuevos proveedores/fuentes adicionales, Android Auto / scrobbling / modularización restante (`state.rs`, `Views.tsx`, `SpotMelAudioBridge.kt`, CSS) según prioridad del usuario, más prueba física en Moto G55 5G.
+- **Arquitectura desacoplada de proveedores (Fase 2)** (`acae70a`) — **hecho**: traits `MetadataProvider` y `AudioSourceProvider`, `ProviderRegistry` (`Spotify`, `YtMusic`, `Local`) y `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web`) conectados en `AudioResolver`, `lib.rs` y `commands/library.rs`, con tests offline con mocks (66/66 tests Rust).
+- **Nivel 1 deuda técnica (`#1`, `#2`, `#3`)** — **hecho**:
+  - `cargo clippy --all-targets -- -D warnings`: 16 → 0 avisos y enforcement estricto en CI.
+  - `AdwaitaMono` recortado a WOFF2 (`2.8 MB → 209 KB`, `-92.6%`, conservando latín extendido, español, griego, cirílico, puntuación y símbolos).
+  - Tests unitarios Kotlin/JUnit (`src-tauri/gen/android/app/src/test`): 3 suites / 9 tests ejecutables con `./gradlew :app:testUniversalDebugUnitTest`.
+- **Pendientes por definir/construir para `v1.0.22`**: CI Android (`#4`), modularizar `Views.tsx` / `state.rs` / `SpotMelAudioBridge.kt` / CSS, segunda fuente de audio independiente, Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
 
 ## Pendientes para `v1.1.0`
 

@@ -173,27 +173,7 @@ class SpotifyLoginActivity : AppCompatActivity() {
     }
 
     private fun isAllowedSpotifyLoginUrl(uri: android.net.Uri): Boolean {
-        val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme != "https" || uri.port != -1 || !uri.userInfo.isNullOrEmpty()) return false
-        val host = uri.host?.lowercase()?.trimEnd('.') ?: return false
-        if (host.isEmpty()) return false
-        val exactOrSubdomain = listOf(
-            "spotify.com",
-            "scdn.co",
-            "spotifycdn.com",
-            "google.com",
-            "gstatic.com",
-            "googleusercontent.com",
-            "appleid.apple.com",
-            "facebook.com",
-            "fbcdn.net",
-            "recaptcha.net",
-            "hcaptcha.com",
-            "arkoselabs.com",
-            "funcaptcha.com"
-        )
-        return exactOrSubdomain.any { host == it || host.endsWith(".$it") } ||
-            GOOGLE_REGIONAL_ACCOUNTS_REGEX.matches(host)
+        return isAllowedSpotifyLoginUrl(uri.scheme, uri.host, uri.port, uri.userInfo)
     }
 
     private fun tryCaptureSpotifySession(url: String): Boolean {
@@ -248,6 +228,35 @@ class SpotifyLoginActivity : AppCompatActivity() {
     companion object {
         private val GOOGLE_REGIONAL_ACCOUNTS_REGEX =
             Regex("^accounts\\.google\\.[a-z]{2,3}(\\.[a-z]{2})?$")
+
+        internal fun isAllowedSpotifyLoginUrl(
+            schemeRaw: String?,
+            hostRaw: String?,
+            port: Int,
+            userInfo: String?
+        ): Boolean {
+            val scheme = schemeRaw?.lowercase() ?: return false
+            if (scheme != "https" || port != -1 || !userInfo.isNullOrEmpty()) return false
+            val host = hostRaw?.lowercase()?.trimEnd('.') ?: return false
+            if (host.isEmpty()) return false
+            val exactOrSubdomain = listOf(
+                "spotify.com",
+                "scdn.co",
+                "spotifycdn.com",
+                "google.com",
+                "gstatic.com",
+                "googleusercontent.com",
+                "appleid.apple.com",
+                "facebook.com",
+                "fbcdn.net",
+                "recaptcha.net",
+                "hcaptcha.com",
+                "arkoselabs.com",
+                "funcaptcha.com"
+            )
+            return exactOrSubdomain.any { host == it || host.endsWith(".$it") } ||
+                GOOGLE_REGIONAL_ACCOUNTS_REGEX.matches(host)
+        }
     }
 
     override fun onDestroy() {

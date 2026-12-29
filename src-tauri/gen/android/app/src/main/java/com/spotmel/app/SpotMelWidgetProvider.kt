@@ -185,7 +185,7 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
             "data:image/gif;base64,"
         )
 
-        private fun isPublicRoutableAddress(addr: InetAddress): Boolean {
+        internal fun isPublicRoutableAddress(addr: InetAddress): Boolean {
             if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress ||
                 addr.isSiteLocalAddress || addr.isMulticastAddress
             ) {
@@ -232,7 +232,7 @@ class SpotMelWidgetProvider : AppWidgetProvider() {
                 .build()
         }
 
-        private fun isSafePublicHttpsUrl(raw: String): URL? {
+        internal fun isSafePublicHttpsUrl(raw: String): URL? {
             return runCatching {
                 val parsed = URL(raw)
                 if (!parsed.protocol.equals("https", ignoreCase = true)) return null

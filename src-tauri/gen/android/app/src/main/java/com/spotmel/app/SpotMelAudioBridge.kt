@@ -71,6 +71,27 @@ private const val GOOG_CHUNK_BYTES = 1_500_000L
  * does not throttle a single long-lived connection mid-song on mobile networks.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
+internal fun shouldChunkGoogHost(host: String?, httpMethod: Int): Boolean {
+    val clean = host?.lowercase().orEmpty()
+    return clean.endsWith(".googlevideo.com") && httpMethod == DataSpec.HTTP_METHOD_GET
+}
+
+internal fun parseContentRangeTotalLength(headerValue: String?): Long {
+    if (headerValue.isNullOrBlank()) return C.LENGTH_UNSET.toLong()
+    val slash = headerValue.lastIndexOf('/')
+    if (slash < 0 || slash + 1 >= headerValue.length) return C.LENGTH_UNSET.toLong()
+    return headerValue.substring(slash + 1).trim().toLongOrNull() ?: C.LENGTH_UNSET.toLong()
+}
+
+internal fun computeEqualPowerCrossfadeGains(progress: Float, baseVolume: Float): Pair<Float, Float> {
+    val p = progress.coerceIn(0f, 1f)
+    val base = baseVolume.coerceIn(0f, 1f)
+    val theta = p * (Math.PI / 2.0)
+    val fadeIn = (base * kotlin.math.sin(theta).toFloat()).coerceIn(0f, 1f)
+    val fadeOut = (base * kotlin.math.cos(theta).toFloat()).coerceIn(0f, 1f)
+    return fadeIn to fadeOut
+}
+
 private class ChunkedGoogDataSource(
     private val upstream: HttpDataSource
 ) : DataSource {
@@ -89,8 +110,7 @@ private class ChunkedGoogDataSource(
     override fun open(dataSpec: DataSpec): Long {
         baseSpec = dataSpec
         currentUri = dataSpec.uri
-        val host = dataSpec.uri.host?.lowercase().orEmpty()
-        chunked = host.endsWith(".googlevideo.com") && dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET
+        chunked = shouldChunkGoogHost(dataSpec.uri.host, dataSpec.httpMethod)
         if (!chunked) {
             val len = upstream.open(dataSpec)
             isOpen = true
@@ -107,10 +127,7 @@ private class ChunkedGoogDataSource(
             .firstOrNull { it.key.equals("Content-Range", ignoreCase = true) }
             ?.value
             ?.firstOrNull()
-            ?: return C.LENGTH_UNSET.toLong()
-        val slash = rangeHeader.lastIndexOf('/')
-        if (slash < 0 || slash + 1 >= rangeHeader.length) return C.LENGTH_UNSET.toLong()
-        return rangeHeader.substring(slash + 1).trim().toLongOrNull() ?: C.LENGTH_UNSET.toLong()
+        return parseContentRangeTotalLength(rangeHeader)
     }
 
     private fun openNextChunk(isInitial: Boolean): Long {
@@ -850,11 +867,13 @@ object SpotMelAudioBridge {
                     return
                 }
                 step += 1
-                val progress = (step.toFloat() / steps.toFloat()).coerceIn(0f, 1f)
-                val theta = progress * (Math.PI / 2.0)
                 val baseVol = effectiveVolume()
-                incoming.volume = (baseVol * kotlin.math.sin(theta).toFloat()).coerceIn(0f, 1f)
-                outgoing.volume = (baseVol * kotlin.math.cos(theta).toFloat()).coerceIn(0f, 1f)
+                val (fadeIn, fadeOut) = computeEqualPowerCrossfadeGains(
+                    step.toFloat() / steps.toFloat(),
+                    baseVol
+                )
+                incoming.volume = fadeIn
+                outgoing.volume = fadeOut
                 if (step < steps) {
                     mainHandler.postDelayed(this, stepMs)
                 } else {
