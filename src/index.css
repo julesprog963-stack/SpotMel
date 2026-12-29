@@ -2482,12 +2482,12 @@
     .app-shell {
       grid-template-rows: 1fr auto auto;
       padding: 0;
-      padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--spotmel-inset-bottom, 0px));
       gap: 0;
       background: var(--bg-canvas);
     }
 
     .app-body {
+      grid-area: 1 / 1 / -1 / -1;
       grid-template-columns: minmax(0, 1fr);
     }
 
@@ -2497,8 +2497,12 @@
       background:
         radial-gradient(120% 42% at 50% 0%, var(--ambient-top) 0%, transparent 72%),
         var(--bg-canvas);
-      padding: calc(14px + max(env(safe-area-inset-top, 0px), var(--spotmel-inset-top, 0px))) 16px 148px;
+      padding:
+        calc(14px + max(env(safe-area-inset-top, 0px), var(--spotmel-inset-top, 0px)))
+        16px
+        calc(164px + max(env(safe-area-inset-bottom, 0px), var(--spotmel-inset-bottom, 0px)));
       scroll-padding-top: calc(18px + max(env(safe-area-inset-top, 0px), var(--spotmel-inset-top, 0px)));
+      scroll-padding-bottom: calc(164px + max(env(safe-area-inset-bottom, 0px), var(--spotmel-inset-bottom, 0px)));
       scroll-behavior: smooth;
     }
 
@@ -2828,6 +2832,7 @@
 
     /* Floating Glass Mobile Mini-Player */
     .mobile-mini-player {
+      grid-area: 2 / 1 / 3 / 2;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -2904,6 +2909,7 @@
 
     /* Floating Circular Pixel-Art Navigation Buttons */
     .mobile-bottom-nav {
+      grid-area: 3 / 1 / 4 / 2;
       display: flex;
       align-items: center;
       justify-content: space-evenly;
@@ -2915,7 +2921,7 @@
       min-height: calc(var(--mobile-nav-height) + 4px);
       background: transparent;
       border-top: 0;
-      padding: 4px 16px 8px;
+      padding: 4px 16px calc(8px + max(env(safe-area-inset-bottom, 0px), var(--spotmel-inset-bottom, 0px)));
       z-index: 75;
       pointer-events: none;
     }
