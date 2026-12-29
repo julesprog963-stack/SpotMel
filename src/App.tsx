@@ -2,19 +2,21 @@ import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useShallow } from "zustand/react/shallow";
 import {
-  Home,
   Layers,
-  Library,
   ListMusic,
-  Plus,
   Radio,
-  Search,
   Settings,
   Sparkles,
-  X,
 } from "lucide-react";
 import { api, friendlyError, trackKey, trackSignature } from "./api";
 import { PixelArtBackdrop } from "./components/hardware/PixelArtBackdrop";
+import {
+  PixelCloseIcon,
+  PixelHomeIcon,
+  PixelLibraryIcon,
+  PixelPlusIcon,
+  PixelSearchIcon,
+} from "./components/hardware/PixelNavIcons";
 import { SceneDrawer } from "./components/hardware/SceneDrawer";
 import { SkinDrawer } from "./components/hardware/SkinDrawer";
 import { Modals } from "./components/Modals";
@@ -561,11 +563,14 @@ export default function App() {
 
       <PlayerBar />
 
-      {/* Mobile Material-3 style 4-tab Bottom Navigation */}
+      {/* Mobile floating circular pixel-art navigation buttons */}
       <nav className="mobile-bottom-nav" aria-label={t("app.mobileNavAria")}>
         <button
           type="button"
           className="mobile-nav-item"
+          aria-label={t("app.nav.home")}
+          title={t("app.nav.home")}
+          aria-current={!mobileCreateOpen && currentView?.page === "home" ? "page" : undefined}
           data-active={!mobileCreateOpen && currentView?.page === "home"}
           onClick={() => {
             setMobileCreateOpen(false);
@@ -573,15 +578,15 @@ export default function App() {
             navigate({ page: "home" });
           }}
         >
-          <span className="mobile-nav-pill">
-            <Home size={20} strokeWidth={!mobileCreateOpen && currentView?.page === "home" ? 2.4 : 1.9} />
-          </span>
-          <span>{t("app.nav.home")}</span>
+          <PixelHomeIcon active={!mobileCreateOpen && currentView?.page === "home"} />
         </button>
 
         <button
           type="button"
           className="mobile-nav-item"
+          aria-label={t("app.nav.search")}
+          title={t("app.nav.search")}
+          aria-current={!mobileCreateOpen && currentView?.page === "search" ? "page" : undefined}
           data-active={!mobileCreateOpen && currentView?.page === "search"}
           onClick={() => {
             setMobileCreateOpen(false);
@@ -589,15 +594,20 @@ export default function App() {
             navigate({ page: "search", query: useSpotMelStore.getState().searchQuery });
           }}
         >
-          <span className="mobile-nav-pill">
-            <Search size={20} strokeWidth={!mobileCreateOpen && currentView?.page === "search" ? 2.4 : 1.9} />
-          </span>
-          <span>{t("app.nav.search")}</span>
+          <PixelSearchIcon active={!mobileCreateOpen && currentView?.page === "search"} />
         </button>
 
         <button
           type="button"
           className="mobile-nav-item"
+          aria-label={t("app.nav.library")}
+          title={t("app.nav.library")}
+          aria-current={
+            !mobileCreateOpen &&
+            (currentView?.page === "library" || currentView?.page === "liked")
+              ? "page"
+              : undefined
+          }
           data-active={
             !mobileCreateOpen &&
             (currentView?.page === "library" || currentView?.page === "liked")
@@ -608,32 +618,27 @@ export default function App() {
             navigate({ page: "library" });
           }}
         >
-          <span className="mobile-nav-pill">
-            <Library
-              size={20}
-              strokeWidth={
-                !mobileCreateOpen && (currentView?.page === "library" || currentView?.page === "liked")
-                  ? 2.4
-                  : 1.9
-              }
-            />
-          </span>
-          <span>{t("app.nav.library")}</span>
+          <PixelLibraryIcon
+            active={
+              !mobileCreateOpen &&
+              (currentView?.page === "library" || currentView?.page === "liked")
+            }
+          />
         </button>
 
         <button
           type="button"
           className="mobile-nav-item"
+          aria-label={mobileCreateOpen ? t("app.nav.close") : t("app.nav.create")}
+          title={mobileCreateOpen ? t("app.nav.close") : t("app.nav.create")}
+          aria-expanded={mobileCreateOpen}
           data-active={mobileCreateOpen}
           onClick={() => {
             setRightPanel(null);
             setMobileCreateOpen(!mobileCreateOpen);
           }}
         >
-          <span className="mobile-nav-pill">
-            {mobileCreateOpen ? <X size={20} strokeWidth={2.4} /> : <Plus size={21} strokeWidth={2.1} />}
-          </span>
-          <span>{mobileCreateOpen ? t("app.nav.close") : t("app.nav.create")}</span>
+          {mobileCreateOpen ? <PixelCloseIcon /> : <PixelPlusIcon />}
         </button>
       </nav>
 

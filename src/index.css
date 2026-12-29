@@ -2902,53 +2902,65 @@
       transition: width 280ms linear;
     }
 
-    /* Material-3 inspired Bottom Navigation Bar */
+    /* Floating Circular Pixel-Art Navigation Buttons */
     .mobile-bottom-nav {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      height: calc(var(--mobile-nav-height) + 6px);
-      background: color-mix(in srgb, var(--bg-canvas) 92%, transparent);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      padding: 4px 6px 2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      gap: 14px;
+      width: 100%;
+      max-width: 360px;
+      margin: 0 auto;
+      height: auto;
+      min-height: calc(var(--mobile-nav-height) + 4px);
+      background: transparent;
+      border-top: 0;
+      padding: 4px 16px 8px;
       z-index: 75;
+      pointer-events: none;
     }
 
     .mobile-nav-item {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      color: var(--text-secondary);
-      font-size: 0.7rem;
-      font-weight: 600;
-      min-height: 48px;
-      transition: color 140ms ease, transform 100ms ease;
-    }
-
-    .mobile-nav-item:active {
-      transform: scale(0.94);
-    }
-
-    .mobile-nav-pill {
-      width: 54px;
-      height: 30px;
+      width: 52px;
+      height: 52px;
       border-radius: 999px;
       display: grid;
       place-items: center;
-      transition: background-color 180ms ease, color 160ms ease;
+      color: rgba(240, 244, 248, 0.9);
+      background: rgba(10, 12, 18, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow:
+        0 6px 18px rgba(0, 0, 0, 0.48),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      pointer-events: auto;
+      -webkit-tap-highlight-color: transparent;
+      transition:
+        color 150ms ease,
+        background-color 180ms ease,
+        border-color 180ms ease,
+        transform 110ms ease;
+    }
+
+    .mobile-nav-item:active {
+      transform: scale(0.92);
     }
 
     .mobile-nav-item[data-active="true"] {
-      color: var(--text-primary);
-      font-weight: 700;
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 22%, rgba(10, 12, 18, 0.88));
+      border-color: color-mix(in srgb, var(--accent) 72%, rgba(255, 255, 255, 0.25));
+      box-shadow:
+        0 8px 22px rgba(0, 0, 0, 0.56),
+        0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
     }
 
-    .mobile-nav-item[data-active="true"] .mobile-nav-pill {
-      background: var(--accent-soft);
-      color: var(--accent);
+    .pixel-nav-icon {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
 
     /* Left Profile Drawer */
@@ -3038,13 +3050,14 @@
     /* + Crear Action Sheet */
     .mobile-create-backdrop {
       position: fixed;
-      inset: 0 0 calc(var(--mobile-nav-height) + 6px + env(safe-area-inset-bottom, 0px)) 0;
+      inset: 0;
       background: rgba(0, 0, 0, 0.62);
       backdrop-filter: blur(4px);
       z-index: 70;
       display: flex;
       align-items: flex-end;
-      padding: 12px;
+      padding: 12px 12px
+        calc(var(--mobile-nav-height) + 16px + max(env(safe-area-inset-bottom, 0px), var(--spotmel-inset-bottom, 0px)));
     }
 
     .mobile-create-sheet {
@@ -3422,7 +3435,7 @@
 
 /* Disable expensive GPU backdrop blur passes on low/mid-spec devices and reduced-transparency prefs */
 html[data-low-spec="true"] .mobile-mini-player,
-html[data-low-spec="true"] .mobile-bottom-nav,
+html[data-low-spec="true"] .mobile-nav-item,
 html[data-low-spec="true"] .mobile-drawer-backdrop,
 html[data-low-spec="true"] .mobile-create-backdrop,
 html[data-low-spec="true"] .update-modal-backdrop,
@@ -3442,8 +3455,12 @@ html[data-low-spec="true"] .mobile-mini-player {
   background: color-mix(in srgb, var(--bg-elevated) 96%, black);
 }
 
-html[data-low-spec="true"] .mobile-bottom-nav {
-  background: color-mix(in srgb, var(--bg-canvas) 98%, black);
+html[data-low-spec="true"] .mobile-nav-item {
+  background: rgba(10, 12, 18, 0.92);
+}
+
+html[data-low-spec="true"] .mobile-nav-item[data-active="true"] {
+  background: color-mix(in srgb, var(--accent) 24%, rgba(10, 12, 18, 0.94));
 }
 
 html[data-low-spec="true"] .quick-tile {
@@ -3452,7 +3469,7 @@ html[data-low-spec="true"] .quick-tile {
 
 @media (prefers-reduced-transparency: reduce) {
   .mobile-mini-player,
-  .mobile-bottom-nav,
+  .mobile-nav-item,
   .mobile-drawer-backdrop,
   .mobile-create-backdrop,
   .update-modal-backdrop,
