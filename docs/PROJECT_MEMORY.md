@@ -46,7 +46,10 @@
   - CI Android (`android-verify` en `.github/workflows/ci.yml`): `aarch64-linux-android` con `-D warnings` + `./gradlew :app:testUniversalDebugUnitTest` (`a07365b`).
   - `src/components/Views.tsx` (2,054 lín.) partido en 12 componentes bajo `src/components/views/` (`7f073cd`).
   - `src-tauri/src/state.rs` (2,076 lín.) partido en 7 submódulos bajo `src-tauri/src/state/`.
-- **Pendientes por definir/construir para `v1.0.22`**: modularizar `downloads.rs` / `ytmusic.rs` / `useSpotMelStore.ts` (`#7`), segunda fuente de audio independiente (`#8`), marquee alternativo en widgets (`#9`), `SpotMelAudioBridge.kt` (`#10`), CSS (`#11`), Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
+- **Nivel 3 deuda técnica (`#7`–`#8`)** — **hecho**:
+  - `src-tauri/src/downloads.rs` (1,359 lín.) partido en 5 submódulos bajo `src-tauri/src/downloads/`, `src-tauri/src/providers/ytmusic.rs` (1,245 lín.) en 5 submódulos bajo `src-tauri/src/providers/ytmusic/`, y `src/store/useSpotMelStore.ts` (1,224 lín.) en 5 módulos + composición bajo `src/store/` (`b7c47fa`).
+  - Segunda fuente de audio independiente (`PipedInvidiousAudioSource` en `src-tauri/src/providers/piped.rs`) integrada como etapa 5 en `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web → piped_invidious`), con failover multi-instancia (Piped → Invidious), timeout 3.5 s y tests offline con servidor HTTP mock.
+- **Pendientes por definir/construir para `v1.0.22`**: marquee alternativo en widgets (`#9`), `SpotMelAudioBridge.kt` (`#10`), CSS (`#11`), Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
 
 ## Pendientes para `v1.1.0`
 

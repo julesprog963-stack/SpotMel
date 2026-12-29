@@ -27,6 +27,10 @@ impl YtMusicClient {
         Self { db, http }
     }
 
+    pub(crate) fn http_client(&self) -> Client {
+        self.http.clone()
+    }
+
     pub(super) async fn post(&self, endpoint: &str, payload: Value) -> Result<Value, String> {
         self.post_with_locale(endpoint, payload, "MX", "es").await
     }

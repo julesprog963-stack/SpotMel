@@ -4,6 +4,7 @@ use crate::models::{
     AlbumDetail, ArtistDetail, AudioMatchCandidate, MetadataProviderId, PlaylistDetail,
     PlaylistSummary, SearchResult, Track,
 };
+use crate::providers::piped::PipedInvidiousAudioSource;
 use crate::providers::spotify::SpotifyClient;
 use crate::providers::traits::{AudioSearchQuery, AudioSourceProvider, BoxFuture, MetadataProvider};
 use crate::providers::ytmusic::YtMusicClient;
@@ -92,11 +93,13 @@ impl AudioSourceChain {
     }
 
     pub fn default_youtube(ytmusic: YtMusicClient) -> Self {
+        let http = ytmusic.http_client();
         Self::from_sources(vec![
             Arc::new(YtMusicSongsSource::new(ytmusic.clone())),
             Arc::new(YtMusicIntlSongsSource::new(ytmusic.clone())),
             Arc::new(YtMusicBroadSearchSource::new(ytmusic.clone())),
             Arc::new(YouTubeWebAudioSource::new(ytmusic)),
+            Arc::new(PipedInvidiousAudioSource::new(http)),
         ])
     }
 
@@ -691,6 +694,25 @@ mod tests {
         assert_eq!(second.video_id, "exact123456");
         assert_eq!(calls.load(Ordering::SeqCst), 1);
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn default_audio_source_chain_includes_independent_piped_invidious_fallback() {
+        let (db, base) = temp_db("chain_ids");
+        let ytm = YtMusicClient::new(db, reqwest::Client::new());
+        let chain = AudioSourceChain::default_youtube(ytm);
+        let ids: Vec<&str> = chain.sources().iter().map(|s| s.id()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "ytmusic_songs",
+                "ytmusic_us_en",
+                "ytmusic_broad",
+                "youtube_web",
+                "piped_invidious",
+            ]
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }
