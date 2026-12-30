@@ -50,9 +50,14 @@
   - `src-tauri/src/downloads.rs` (1,359 lín.) partido en 5 submódulos bajo `src-tauri/src/downloads/`, `src-tauri/src/providers/ytmusic.rs` (1,245 lín.) en 5 submódulos bajo `src-tauri/src/providers/ytmusic/`, y `src/store/useSpotMelStore.ts` (1,224 lín.) en 5 módulos + composición bajo `src/store/` (`b7c47fa`).
   - Segunda fuente de audio independiente (`PipedInvidiousAudioSource` en `src-tauri/src/providers/piped.rs`) integrada como etapa 5 en `AudioSourceChain` (`ytmusic_songs → ytmusic_us_en → ytmusic_broad → youtube_web → piped_invidious`), con failover multi-instancia (Piped → Invidious), timeout 3.5 s y tests offline con servidor HTTP mock (`8768d8b`).
   - `SpotMelAudioBridge.kt` (1,789 lín.) partido en 6 módulos cohesivos (`ChunkedGoogDataSource`, `NewPipeExtractorBridge`, `AudioEffectsController`, `CrossfadeDeckController`, `AndroidLocalAudioScanner`, `AndroidPlatformBridge`) + fachada JNI delgada (`SpotMelAudioBridge.kt`), con suite JUnit `BridgeHelpersTest` que además valida por reflexión las 29 firmas JNI `@JvmStatic` usadas desde Rust (`1c572ca`).
-  - `src/index.css` (3,499 lín.) y `src/hardware.css` (5,647 lín.) partidos en 20 módulos ordenados (`src/styles/app/*` y `src/styles/hardware/*`) con bundle compilado **byte-a-byte idéntico** (`158,707 B`, SHA-256 `44127e03...`) y verificado en dispositivo físico (`SpotMel Dev` en S22+).
-- **Pendientes por definir/construir para `v1.0.22`**: marquee alternativo en widgets (`#9`), Android Auto / scrobbling según prioridad, más prueba física en Moto G55 5G.
+  - `src/index.css` (3,499 lín.) y `src/hardware.css` (5,647 lín.) partidos en 20 módulos ordenados (`src/styles/app/*` y `src/styles/hardware/*`) con bundle compilado **byte-a-byte idéntico** (`158,707 B`, SHA-256 `44127e03...`) y verificado en dispositivo físico (`SpotMel Dev` en S22+, `2b04cdb`).
+- **Endurecimiento de seguridad, arranque y tooling para `v1.0.22`** — **hecho**:
+  - **Jam LAN con TLS 1.3 + certificate pinning SHA-256** (`src-tauri/src/jam.rs`): certificado efímero ECDSA P-256 por sesión (`rcgen` + `tokio-rustls` + `ring`), enlace `https://<ip>:43892#pin=<sha256>` y verificador `PinnedJamCertVerifier` que rechaza tráfico en claro (`http://`) y pines alterados (MITM).
+  - **Tokens fuera de eventos globales en Android** (`src-tauri/src/audio/android.rs`, `commands/auth.rs`, `commands/google_drive.rs`, `App.tsx`, `CloudSyncAgent.tsx`): JNI almacena cookies/códigos/tokens OAuth únicamente en memoria Rust (`PENDING_*`) y emite señales vacías (`*-ready`); los comandos Rust los consumen en un solo uso sin que ningún secreto pase por el bus de eventos WebView.
+  - **Code-splitting JS (`React.lazy` + `Suspense`)**: chunk inicial bajó de `599.58 KB` a `473.17 KB` (`-21.1%`, gzip `138.95 KB`, sin aviso de chunk > 500 KB), manteniendo `SplashScreen` eager.
+  - **CI + Gradle + Canario**: acciones actualizadas (`checkout@v5`, `setup-node@v5`, `setup-java@v5`), auditorías automáticas (`pnpm audit --prod` + `rustsec/audit-check@v2`), Android Java/Kotlin subido a **JDK 17** (0 avisos `source value 8 is obsolete`), y `scripts/source_canary.py` ampliado para verificar espejos Piped/Invidious.
+- **Pendientes por definir/construir**: prueba física en Moto G55 5G y `v1.1.0` SpotMel Connect v1.
 
 ## Pendientes para `v1.1.0`
 
-- **SpotMel Connect v1** (incluyendo TLS / pinning en Jam LAN y sacar tokens de eventos globales en Android).
+- **SpotMel Connect v1**.

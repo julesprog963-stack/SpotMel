@@ -16,6 +16,18 @@ import urllib.request
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 SONGS_PARAMS = "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
 
+# Keep in sync with src-tauri/src/providers/piped.rs
+PIPED_INSTANCES = [
+    "https://pipedapi.kavin.rocks",
+    "https://pipedapi.adminforge.de",
+    "https://api.piped.private.coffee",
+]
+INVIDIOUS_INSTANCES = [
+    "https://inv.nadeko.net",
+    "https://invidious.nerdvpn.de",
+    "https://yewtu.be",
+]
+
 CANARY_TRACKS = [
     ("ABBA", "Dancing Queen", "0GjEhVFGZW8afUYGChu3Rr"),
     ("José José", "Almohada", "69cgiu9Ifd9Sh0FMWZsASJ"),
@@ -157,6 +169,61 @@ def check_lrclib(artist: str, title: str) -> tuple[bool, str]:
     return False, "empty lyrics search response"
 
 
+def check_piped_invidious(artist: str, title: str) -> tuple[bool, str]:
+    q = strip_accents(f"{artist} {title}")
+    want_t = norm_match(title)
+    want_a = norm_match(artist)
+    errors: list[str] = []
+
+    for base in PIPED_INSTANCES:
+        params = urllib.parse.urlencode({"q": q, "filter": "music_songs"})
+        try:
+            req = urllib.request.Request(
+                f"{base}/search?{params}",
+                headers={"User-Agent": "SpotMel/1.0", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            items = data.get("items", []) if isinstance(data, dict) else []
+            for it in items[:10]:
+                if not isinstance(it, dict):
+                    continue
+                it_title = str(it.get("title", ""))
+                uploader = str(it.get("uploaderName", ""))
+                if want_t in norm_match(it_title) and (
+                    want_a in norm_match(uploader) or want_a in norm_match(it_title)
+                ):
+                    return True, f"Piped ({base}): {it_title}"
+            errors.append(f"{base}: no match in {len(items)} items")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{base}: {type(exc).__name__}")
+
+    for base in INVIDIOUS_INSTANCES:
+        params = urllib.parse.urlencode({"q": q, "type": "video"})
+        try:
+            req = urllib.request.Request(
+                f"{base}/api/v1/search?{params}",
+                headers={"User-Agent": "SpotMel/1.0", "Accept": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            items = data if isinstance(data, list) else []
+            for it in items[:10]:
+                if not isinstance(it, dict):
+                    continue
+                it_title = str(it.get("title", ""))
+                author = str(it.get("author", ""))
+                if want_t in norm_match(it_title) and (
+                    want_a in norm_match(author) or want_a in norm_match(it_title)
+                ):
+                    return True, f"Invidious ({base}): {it.get('videoId')}: {it_title}"
+            errors.append(f"{base}: no match in {len(items)} items")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{base}: {type(exc).__name__}")
+
+    return False, "; ".join(errors[:4])
+
+
 def main() -> int:
     failures: list[str] = []
 
@@ -189,7 +256,20 @@ def main() -> int:
             if not ok:
                 failures.append(f"{label} failed for {artist} — {title}: {detail}")
 
-    total = len(CANARY_TRACKS) * 2 + len(METADATA_SAMPLE_INDICES) * 2
+    # Check independent federated fallback mirrors (Piped / Invidious) on 2 representative tracks
+    fallback_samples = (0, 4)
+    for idx in fallback_samples:
+        artist, title, _ = CANARY_TRACKS[idx]
+        try:
+            ok, detail = check_piped_invidious(artist, title)
+        except Exception as exc:  # noqa: BLE001
+            ok, detail = False, f"{type(exc).__name__}: {exc}"
+        status = "PASS" if ok else "FAIL"
+        print(f"[{status}] {'Piped/Invid':14s} | {artist} — {title}: {detail}")
+        if not ok:
+            failures.append(f"Piped/Invidious fallback failed for {artist} — {title}: {detail}")
+
+    total = len(CANARY_TRACKS) * 2 + len(METADATA_SAMPLE_INDICES) * 2 + len(fallback_samples)
     if failures:
         print(f"\nCanary failures detected ({len(failures)}/{total}):")
         for line in failures:
