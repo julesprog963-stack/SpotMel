@@ -105,9 +105,23 @@ pub async fn start_spotify_login(
 pub async fn complete_spotify_cookie(
     app: AppHandle,
     svc: State<'_, AppServices>,
-    sp_dc: String,
+    sp_dc: Option<String>,
 ) -> Result<SpotifyUserProfile, String> {
-    let profile = svc.spotify.login_with_sp_dc(&sp_dc).await?;
+    let resolved = match sp_dc.filter(|s| !s.trim().is_empty()) {
+        Some(v) => v,
+        None => {
+            #[cfg(target_os = "android")]
+            {
+                crate::audio::android::take_pending_spotify_cookie()
+                    .ok_or_else(|| "No se recibió la cookie de Spotify.".to_string())?
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                return Err("No se recibió la cookie de Spotify.".to_string());
+            }
+        }
+    };
+    let profile = svc.spotify.login_with_sp_dc(&resolved).await?;
     let _ = svc.db.delete_setting("home_feed_cache:spotify");
     SPOTIFY_BOOT_HYDRATED.store(true, Ordering::SeqCst);
     let _ = app.emit("settings-updated", svc.db.load_app_settings());
@@ -119,9 +133,23 @@ pub async fn complete_spotify_cookie(
 pub async fn complete_spotify_callback(
     app: AppHandle,
     svc: State<'_, AppServices>,
-    code: String,
+    code: Option<String>,
 ) -> Result<SpotifyUserProfile, String> {
-    let profile = svc.spotify.exchange_code(&code).await?;
+    let resolved = match code.filter(|s| !s.trim().is_empty()) {
+        Some(v) => v,
+        None => {
+            #[cfg(target_os = "android")]
+            {
+                crate::audio::android::take_pending_spotify_oauth_code()
+                    .ok_or_else(|| "No se recibió el código OAuth de Spotify.".to_string())?
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                return Err("No se recibió el código OAuth de Spotify.".to_string());
+            }
+        }
+    };
+    let profile = svc.spotify.exchange_code(&resolved).await?;
     let _ = svc.db.delete_setting("home_feed_cache:spotify");
     SPOTIFY_BOOT_HYDRATED.store(true, Ordering::SeqCst);
     let _ = app.emit("settings-updated", svc.db.load_app_settings());
@@ -272,9 +300,23 @@ pub async fn start_ytmusic_login(
 pub async fn complete_ytmusic_cookie(
     app: AppHandle,
     svc: State<'_, AppServices>,
-    raw_cookie: String,
+    raw_cookie: Option<String>,
 ) -> Result<SpotifyUserProfile, String> {
-    apply_ytmusic_cookie(&app, &svc, &raw_cookie).await
+    let resolved = match raw_cookie.filter(|s| !s.trim().is_empty()) {
+        Some(v) => v,
+        None => {
+            #[cfg(target_os = "android")]
+            {
+                crate::audio::android::take_pending_ytmusic_cookie()
+                    .ok_or_else(|| "No se recibieron cookies de YouTube Music.".to_string())?
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                return Err("No se recibieron cookies de YouTube Music.".to_string());
+            }
+        }
+    };
+    apply_ytmusic_cookie(&app, &svc, &resolved).await
 }
 
 #[tauri::command]

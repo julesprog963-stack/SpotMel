@@ -71,11 +71,25 @@ pub async fn start_google_login(
 pub async fn complete_google_token(
     app: AppHandle,
     svc: State<'_, AppServices>,
-    access_token: String,
+    access_token: Option<String>,
 ) -> Result<crate::models::GoogleSyncStatus, String> {
+    let resolved = match access_token.filter(|s| !s.trim().is_empty()) {
+        Some(v) => v,
+        None => {
+            #[cfg(target_os = "android")]
+            {
+                crate::audio::android::take_pending_google_token()
+                    .ok_or_else(|| "No se recibió el token de acceso de Google.".to_string())?
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                return Err("No se recibió el token de acceso de Google.".to_string());
+            }
+        }
+    };
     let status = svc
         .google_drive
-        .complete_android_access_token(&access_token)
+        .complete_android_access_token(&resolved)
         .await?;
     let _ = app.emit("google-sync-updated", &status);
     Ok(status)

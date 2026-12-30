@@ -9,8 +9,8 @@ export const cloudBackupApi = {
 
   startGoogleLogin: () => invoke<GoogleSyncStatus | null>("start_google_login"),
 
-  completeGoogleToken: (accessToken: string) =>
-    invoke<GoogleSyncStatus>("complete_google_token", { accessToken }),
+  completeGoogleToken: (accessToken?: string) =>
+    invoke<GoogleSyncStatus>("complete_google_token", { accessToken: accessToken ?? null }),
 
   logoutGoogle: () => invoke<void>("logout_google"),
 

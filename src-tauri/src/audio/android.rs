@@ -18,6 +18,7 @@ static APP_HANDLE: StdMutex<Option<AppHandle>> = StdMutex::new(None);
 static PENDING_OAUTH_CODE: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_OAUTH_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_SP_DC: StdMutex<Option<String>> = StdMutex::new(None);
+static PENDING_YTMUSIC_COOKIE: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_EXTERNAL_URL: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_GOOGLE_TOKEN: StdMutex<Option<String>> = StdMutex::new(None);
 static PENDING_GOOGLE_ERROR: StdMutex<Option<String>> = StdMutex::new(None);
@@ -43,31 +44,44 @@ pub fn set_app_handle(app: &AppHandle) {
     if let Ok(mut guard) = APP_HANDLE.lock() {
         *guard = Some(app.clone());
     }
-    if let Ok(mut pending) = PENDING_OAUTH_CODE.lock() {
-        if let Some(code) = pending.take() {
-            let _ = app.emit("spotify-oauth-code", code);
-        }
+    if PENDING_OAUTH_CODE.lock().ok().and_then(|g| g.as_ref().map(|_| ())).is_some() {
+        let _ = app.emit("spotify-oauth-code-ready", ());
     }
     if let Ok(mut pending_err) = PENDING_OAUTH_ERROR.lock() {
         if let Some(err) = pending_err.take() {
             let _ = app.emit("spotify-oauth-error", err);
         }
     }
-    if let Ok(mut pending_gtok) = PENDING_GOOGLE_TOKEN.lock() {
-        if let Some(token) = pending_gtok.take() {
-            let _ = app.emit("google-auth-token", token);
-        }
+    if PENDING_GOOGLE_TOKEN.lock().ok().and_then(|g| g.as_ref().map(|_| ())).is_some() {
+        let _ = app.emit("google-auth-token-ready", ());
     }
     if let Ok(mut pending_gerr) = PENDING_GOOGLE_ERROR.lock() {
         if let Some(err) = pending_gerr.take() {
             let _ = app.emit("google-auth-error", err);
         }
     }
-    if let Ok(mut pending_cookie) = PENDING_SP_DC.lock() {
-        if let Some(sp_dc) = pending_cookie.take() {
-            let _ = app.emit("spotify-sp-dc", sp_dc);
-        }
+    if PENDING_SP_DC.lock().ok().and_then(|g| g.as_ref().map(|_| ())).is_some() {
+        let _ = app.emit("spotify-sp-dc-ready", ());
     }
+    if PENDING_YTMUSIC_COOKIE.lock().ok().and_then(|g| g.as_ref().map(|_| ())).is_some() {
+        let _ = app.emit("ytmusic-cookie-ready", ());
+    }
+}
+
+pub fn take_pending_spotify_oauth_code() -> Option<String> {
+    PENDING_OAUTH_CODE.lock().ok().and_then(|mut g| g.take())
+}
+
+pub fn take_pending_spotify_cookie() -> Option<String> {
+    PENDING_SP_DC.lock().ok().and_then(|mut g| g.take())
+}
+
+pub fn take_pending_ytmusic_cookie() -> Option<String> {
+    PENDING_YTMUSIC_COOKIE.lock().ok().and_then(|mut g| g.take())
+}
+
+pub fn take_pending_google_token() -> Option<String> {
+    PENDING_GOOGLE_TOKEN.lock().ok().and_then(|mut g| g.take())
 }
 
 fn with_bridge<F, R>(f: F) -> Result<R, String>
@@ -184,14 +198,13 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnOAuthCode
     if code_str.is_empty() {
         return;
     }
-    if let Ok(guard) = APP_HANDLE.lock() {
-        if let Some(ref app) = *guard {
-            let _ = app.emit("spotify-oauth-code", code_str);
-            return;
-        }
-    }
     if let Ok(mut pending) = PENDING_OAUTH_CODE.lock() {
         *pending = Some(code_str);
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("spotify-oauth-code-ready", ());
+        }
     }
 }
 
@@ -226,14 +239,13 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnSpotifyCo
     if cookie_str.is_empty() {
         return;
     }
-    if let Ok(guard) = APP_HANDLE.lock() {
-        if let Some(ref app) = *guard {
-            let _ = app.emit("spotify-sp-dc", cookie_str);
-            return;
-        }
-    }
     if let Ok(mut pending) = PENDING_SP_DC.lock() {
         *pending = Some(cookie_str);
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("spotify-sp-dc-ready", ());
+        }
     }
 }
 
@@ -268,9 +280,12 @@ pub extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnYtMusicCo
     if cookie_str.is_empty() {
         return;
     }
+    if let Ok(mut pending) = PENDING_YTMUSIC_COOKIE.lock() {
+        *pending = Some(cookie_str);
+    }
     if let Ok(guard) = APP_HANDLE.lock() {
         if let Some(ref app) = *guard {
-            let _ = app.emit("ytmusic-cookie", cookie_str);
+            let _ = app.emit("ytmusic-cookie-ready", ());
         }
     }
 }
@@ -814,14 +829,13 @@ pub unsafe extern "system" fn Java_com_spotmel_app_SpotMelAudioBridge_nativeOnGo
             return;
         }
     }
-    if let Ok(guard) = APP_HANDLE.lock() {
-        if let Some(ref app) = *guard {
-            let _ = app.emit("google-auth-token", token);
-            return;
-        }
-    }
     if let Ok(mut pending) = PENDING_GOOGLE_TOKEN.lock() {
         *pending = Some(token);
+    }
+    if let Ok(guard) = APP_HANDLE.lock() {
+        if let Some(ref app) = *guard {
+            let _ = app.emit("google-auth-token-ready", ());
+        }
     }
 }
 

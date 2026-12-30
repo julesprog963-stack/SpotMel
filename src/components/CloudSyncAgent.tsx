@@ -110,9 +110,9 @@ export function CloudSyncAgent() {
 
     const unsubs: Array<() => void> = [];
 
-    void listen<string>("google-auth-token", async (e) => {
+    void listen("google-auth-token-ready", async () => {
       try {
-        const initial = await cloudBackupApi.completeGoogleToken(e.payload);
+        const initial = await cloudBackupApi.completeGoogleToken();
         bootSyncedRef.current = true;
         const { status, restored } = await finalizeGoogleConnection(initial);
         lastUploadMsRef.current = Date.now();

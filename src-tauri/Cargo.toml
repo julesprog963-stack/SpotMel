@@ -32,6 +32,9 @@ futures-util = "0.3.34"
 thiserror = "2.0.21"
 getrandom = "0.2.15"
 aes-gcm = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "2.13.0", features = ["tray-icon"] }

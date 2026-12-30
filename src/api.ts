@@ -73,15 +73,15 @@ export const api = {
     invoke<void>("record_usage_event", { kind, value }),
 
   startSpotifyLogin: () => invoke<SpotifyUserProfile | null>("start_spotify_login"),
-  completeSpotifyCookie: (spDc: string) =>
-    invoke<SpotifyUserProfile>("complete_spotify_cookie", { spDc }),
-  completeSpotifyCallback: (code: string) =>
-    invoke<SpotifyUserProfile>("complete_spotify_callback", { code }),
+  completeSpotifyCookie: (spDc?: string) =>
+    invoke<SpotifyUserProfile>("complete_spotify_cookie", { spDc: spDc ?? null }),
+  completeSpotifyCallback: (code?: string) =>
+    invoke<SpotifyUserProfile>("complete_spotify_callback", { code: code ?? null }),
   logoutSpotify: () => invoke<void>("logout_spotify"),
 
   startYtMusicLogin: () => invoke<SpotifyUserProfile | null>("start_ytmusic_login"),
-  completeYtMusicCookie: (rawCookie: string) =>
-    invoke<SpotifyUserProfile>("complete_ytmusic_cookie", { rawCookie }),
+  completeYtMusicCookie: (rawCookie?: string) =>
+    invoke<SpotifyUserProfile>("complete_ytmusic_cookie", { rawCookie: rawCookie ?? null }),
   logoutYtMusic: () => invoke<void>("logout_ytmusic"),
 
   getHomeFeed: (provider: MetadataProviderId) =>
