@@ -39,10 +39,10 @@ struct BucketQuotas {
 fn quotas_for_vibe(vibe: RadioMataloVibe) -> BucketQuotas {
     match vibe {
         RadioMataloVibe::Mix => BucketQuotas {
-            favorite: 18,
-            deep_cut: 24,
-            new_artist: 34,
-            similar: 24,
+            favorite: 28,
+            deep_cut: 22,
+            new_artist: 28,
+            similar: 22,
             max_per_artist: 2,
         },
         RadioMataloVibe::New => BucketQuotas {
@@ -446,10 +446,10 @@ fn assemble_station(
         b_sim.into(),
     ];
     let order = match vibe {
-        RadioMataloVibe::Mix => [0, 1, 2, 3, 1, 2, 1],
-        RadioMataloVibe::New => [1, 3, 1, 0, 1, 2, 1],
-        RadioMataloVibe::Deep => [2, 2, 0, 2, 3, 1, 2],
-        RadioMataloVibe::Chill => [3, 0, 1, 3, 2, 1, 3],
+        RadioMataloVibe::Mix => [0, 1, 2, 0, 3, 1, 2, 3, 0, 1],
+        RadioMataloVibe::New => [1, 3, 1, 0, 1, 2, 1, 0, 1, 3],
+        RadioMataloVibe::Deep => [2, 2, 0, 2, 3, 1, 2, 0, 2, 1],
+        RadioMataloVibe::Chill => [3, 0, 1, 3, 2, 1, 3, 0, 2, 1],
     };
 
     let mut items = Vec::with_capacity(TARGET_TRACKS);
@@ -602,10 +602,12 @@ pub async fn build_station(
         .map(|(name, _)| normalize_artist(name))
         .collect();
 
-    // Favorites bucket (blend of forgotten tracks > 21 days + top/liked tracks)
+    // Favorites bucket: prioritize forgotten played (>21 days) and unplayed liked/known tracks,
+    // then fill with least-recently played anchors so own tracks feel nostalgic rather than repetitive.
     let mut fav_candidates: Vec<RadioMataloItem> = Vec::new();
     let mut forgotten: Vec<Track> = Vec::new();
-    let mut anchors: Vec<Track> = Vec::new();
+    let mut unplayed_liked: Vec<Track> = Vec::new();
+    let mut anchors: Vec<(Track, i64)> = Vec::new();
     for t in known_map.values() {
         if dismissed.contains(&t.key()) || is_junk_title(&t.title) {
             continue;
@@ -613,11 +615,15 @@ pub async fn build_station(
         let played_at = recency.get(&t.key()).copied().unwrap_or(0);
         if played_at > 0 && now - played_at >= FORGOTTEN_SECS {
             forgotten.push(t.clone());
+        } else if played_at == 0 {
+            unplayed_liked.push(t.clone());
         } else {
-            anchors.push(t.clone());
+            anchors.push((t.clone(), played_at));
         }
     }
-    let forgotten_pick = rotate_pick(&forgotten, 30, seed_tick);
+    anchors.sort_by_key(|(_, ts)| *ts);
+
+    let forgotten_pick = rotate_pick(&forgotten, 28, seed_tick);
     for t in forgotten_pick {
         let days = ((now - recency.get(&t.key()).copied().unwrap_or(now)).max(86_400)) / 86_400;
         fav_candidates.push(RadioMataloItem {
@@ -627,7 +633,17 @@ pub async fn build_station(
             reason_arg: Some(days.to_string()),
         });
     }
-    let anchor_pick = rotate_pick(&anchors, 36, seed_tick / 2 + 1);
+    let unplayed_pick = rotate_pick(&unplayed_liked, 28, seed_tick + 3);
+    for t in unplayed_pick {
+        fav_candidates.push(RadioMataloItem {
+            track: t,
+            bucket: RadioMataloBucket::Favorite,
+            reason_code: "fav".to_string(),
+            reason_arg: None,
+        });
+    }
+    let anchor_tracks: Vec<Track> = anchors.into_iter().map(|(t, _)| t).collect();
+    let anchor_pick = rotate_pick(&anchor_tracks, 24, seed_tick / 2 + 1);
     for t in anchor_pick {
         fav_candidates.push(RadioMataloItem {
             track: t,
