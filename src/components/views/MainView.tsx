@@ -1,21 +1,30 @@
+import { lazy, Suspense } from "react";
 import { useSpotMelStore } from "../../store/useSpotMelStore";
-import { ProfileView } from "../ProfileView";
-import { SettingsView } from "../SettingsView";
-import { AlbumView } from "./AlbumView";
-import { ArtistView } from "./ArtistView";
-import { DownloadsView } from "./DownloadsView";
 import { HomeView } from "./HomeView";
 import { LibraryView } from "./LibraryView";
 import { LikedView } from "./LikedView";
-import { LocalFilesView } from "./LocalFilesView";
-import { LyricsView } from "./LyricsView";
-import { PlaylistView } from "./PlaylistView";
 import { SearchView } from "./SearchView";
 
-export function MainView() {
-  const { history, historyIndex } = useSpotMelStore();
-  const view = history[historyIndex] ?? { page: "home" };
+const ProfileView = lazy(() =>
+  import("../ProfileView").then((m) => ({ default: m.ProfileView })),
+);
+const SettingsView = lazy(() =>
+  import("../SettingsView").then((m) => ({ default: m.SettingsView })),
+);
+const AlbumView = lazy(() => import("./AlbumView").then((m) => ({ default: m.AlbumView })));
+const ArtistView = lazy(() => import("./ArtistView").then((m) => ({ default: m.ArtistView })));
+const DownloadsView = lazy(() =>
+  import("./DownloadsView").then((m) => ({ default: m.DownloadsView })),
+);
+const LocalFilesView = lazy(() =>
+  import("./LocalFilesView").then((m) => ({ default: m.LocalFilesView })),
+);
+const LyricsView = lazy(() => import("./LyricsView").then((m) => ({ default: m.LyricsView })));
+const PlaylistView = lazy(() =>
+  import("./PlaylistView").then((m) => ({ default: m.PlaylistView })),
+);
 
+function renderRouteView(view: ReturnType<typeof useSpotMelStore.getState>["history"][number]) {
   switch (view.page) {
     case "settings":
       return <SettingsView />;
@@ -43,4 +52,11 @@ export function MainView() {
     default:
       return <LyricsView />;
   }
+}
+
+export function MainView() {
+  const { history, historyIndex } = useSpotMelStore();
+  const view = history[historyIndex] ?? { page: "home" };
+
+  return <Suspense fallback={<div className="view-stack" />}>{renderRouteView(view)}</Suspense>;
 }

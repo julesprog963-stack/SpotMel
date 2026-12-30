@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -17,16 +17,25 @@ import {
   PixelPlusIcon,
   PixelSearchIcon,
 } from "./components/hardware/PixelNavIcons";
-import { SceneDrawer } from "./components/hardware/SceneDrawer";
-import { SkinDrawer } from "./components/hardware/SkinDrawer";
-import { Modals } from "./components/Modals";
 import { PlayerBar } from "./components/PlayerBar";
-import { RightPanel } from "./components/RightPanel";
 import { Sidebar } from "./components/Sidebar";
 import { SplashScreen } from "./components/SplashScreen";
 import { TopBar } from "./components/TopBar";
-import { UpdateModal } from "./components/UpdateModal";
 import { MainView } from "./components/Views";
+
+const SceneDrawer = lazy(() =>
+  import("./components/hardware/SceneDrawer").then((m) => ({ default: m.SceneDrawer })),
+);
+const SkinDrawer = lazy(() =>
+  import("./components/hardware/SkinDrawer").then((m) => ({ default: m.SkinDrawer })),
+);
+const Modals = lazy(() => import("./components/Modals").then((m) => ({ default: m.Modals })));
+const RightPanel = lazy(() =>
+  import("./components/RightPanel").then((m) => ({ default: m.RightPanel })),
+);
+const UpdateModal = lazy(() =>
+  import("./components/UpdateModal").then((m) => ({ default: m.UpdateModal })),
+);
 import { getDrawerThemes, translate } from "./i18n";
 import { useSpotMelStore, useT } from "./store/useSpotMelStore";
 import type {
@@ -69,8 +78,12 @@ export default function App() {
     setMobileDrawerOpen,
     mobileCreateOpen,
     setMobileCreateOpen,
+    sceneDrawerOpen,
     setSceneDrawerOpen,
+    skinDrawerOpen,
     setSkinDrawerOpen,
+    updateModalOpen,
+    hasActiveModal,
     pixelScene,
     sceneTheme,
     sceneOpacity,
@@ -102,8 +115,17 @@ export default function App() {
       setMobileDrawerOpen: s.setMobileDrawerOpen,
       mobileCreateOpen: s.mobileCreateOpen,
       setMobileCreateOpen: s.setMobileCreateOpen,
+      sceneDrawerOpen: s.sceneDrawerOpen,
       setSceneDrawerOpen: s.setSceneDrawerOpen,
+      skinDrawerOpen: s.skinDrawerOpen,
       setSkinDrawerOpen: s.setSkinDrawerOpen,
+      updateModalOpen: s.updateModalOpen,
+      hasActiveModal: Boolean(
+        s.sourcePickerTrack ||
+          s.createPlaylistModal.open ||
+          s.addToPlaylistTrack ||
+          s.shareTrack,
+      ),
       pixelScene: s.pixelScene,
       sceneTheme: s.sceneTheme,
       sceneOpacity: s.sceneOpacity,
@@ -310,77 +332,71 @@ export default function App() {
           return changed ? { localTracks: next } : state;
         });
       }),
-      listen<string>("spotify-sp-dc", (e) => {
-        if (e.payload) {
-          const lang = useSpotMelStore.getState().language;
-          showToast(translate(lang, "app.spotifyConnecting"));
-          void api
-            .completeSpotifyCookie(e.payload)
-            .then(async (profile) => {
-              useSpotMelStore.setState({
-                settings: await api.getSettings(),
-                homeLoading: true,
-              });
-              await Promise.all([
-                useSpotMelStore.getState().refreshHome(),
-                refreshLibrary(),
-              ]);
-              useSpotMelStore.setState({ settings: await api.getSettings() });
-              showToast(
-                translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
-                  name: profile.displayName,
-                }),
-              );
-            })
-            .catch((err) => showToast(`Spotify: ${String(err)}`));
-        }
+      listen("spotify-sp-dc-ready", () => {
+        const lang = useSpotMelStore.getState().language;
+        showToast(translate(lang, "app.spotifyConnecting"));
+        void api
+          .completeSpotifyCookie()
+          .then(async (profile) => {
+            useSpotMelStore.setState({
+              settings: await api.getSettings(),
+              homeLoading: true,
+            });
+            await Promise.all([
+              useSpotMelStore.getState().refreshHome(),
+              refreshLibrary(),
+            ]);
+            useSpotMelStore.setState({ settings: await api.getSettings() });
+            showToast(
+              translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
+                name: profile.displayName,
+              }),
+            );
+          })
+          .catch((err) => showToast(`Spotify: ${String(err)}`));
       }),
-      listen<string>("spotify-oauth-code", (e) => {
-        if (e.payload) {
-          const lang = useSpotMelStore.getState().language;
-          showToast(translate(lang, "app.spotifyConnecting"));
-          void api
-            .completeSpotifyCallback(e.payload)
-            .then(async (profile) => {
-              useSpotMelStore.setState({
-                settings: await api.getSettings(),
-                homeLoading: true,
-              });
-              await Promise.all([
-                useSpotMelStore.getState().refreshHome(),
-                refreshLibrary(),
-              ]);
-              useSpotMelStore.setState({ settings: await api.getSettings() });
-              showToast(
-                translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
-                  name: profile.displayName,
-                }),
-              );
-            })
-            .catch((err) => showToast(`Spotify: ${String(err)}`));
-        }
+      listen("spotify-oauth-code-ready", () => {
+        const lang = useSpotMelStore.getState().language;
+        showToast(translate(lang, "app.spotifyConnecting"));
+        void api
+          .completeSpotifyCallback()
+          .then(async (profile) => {
+            useSpotMelStore.setState({
+              settings: await api.getSettings(),
+              homeLoading: true,
+            });
+            await Promise.all([
+              useSpotMelStore.getState().refreshHome(),
+              refreshLibrary(),
+            ]);
+            useSpotMelStore.setState({ settings: await api.getSettings() });
+            showToast(
+              translate(useSpotMelStore.getState().language, "app.spotifyConnected", {
+                name: profile.displayName,
+              }),
+            );
+          })
+          .catch((err) => showToast(`Spotify: ${String(err)}`));
       }),
       listen<string>("spotify-oauth-error", (e) => {
         if (e.payload) {
           showToast(e.payload);
         }
       }),
-      listen<string>("ytmusic-cookie", (e) => {
-        if (e.payload) {
-          showToast(translate(useSpotMelStore.getState().language, "set.ytmConnecting"));
-          void api
-            .completeYtMusicCookie(e.payload)
-            .then(async (profile) => {
-              useSpotMelStore.setState({ settings: await api.getSettings() });
-              await refreshLibrary();
-              showToast(
-                translate(useSpotMelStore.getState().language, "set.ytmConnectedToast", {
-                  name: profile.displayName,
-                }),
-              );
-            })
-            .catch((err) => showToast(`YouTube Music: ${String(err)}`));
-        }
+      listen("ytmusic-cookie-ready", () => {
+        showToast(translate(useSpotMelStore.getState().language, "set.ytmConnecting"));
+        void api
+          .completeYtMusicCookie()
+          .then(async (profile) => {
+            useSpotMelStore.setState({ settings: await api.getSettings() });
+            await refreshLibrary();
+            showToast(
+              translate(useSpotMelStore.getState().language, "set.ytmConnectedToast", {
+                name: profile.displayName,
+              }),
+            );
+          })
+          .catch((err) => showToast(`YouTube Music: ${String(err)}`));
       }),
       listen<string>("ytmusic-auth-error", (e) => {
         if (e.payload) {
@@ -558,7 +574,11 @@ export default function App() {
           <MainView />
         </main>
 
-        <RightPanel />
+        {rightPanel !== null && (
+          <Suspense fallback={null}>
+            <RightPanel />
+          </Suspense>
+        )}
       </div>
 
       <PlayerBar />
@@ -814,10 +834,12 @@ export default function App() {
         </div>
       )}
 
-      <SceneDrawer />
-      <SkinDrawer />
-      <Modals />
-      <UpdateModal suspended={!splashDone} />
+      <Suspense fallback={null}>
+        {sceneDrawerOpen && <SceneDrawer />}
+        {skinDrawerOpen && <SkinDrawer />}
+        {hasActiveModal && <Modals />}
+        {updateModalOpen && <UpdateModal suspended={!splashDone} />}
+      </Suspense>
 
       {toast && (
         <div className="toast-banner" role="status" aria-live="polite">
