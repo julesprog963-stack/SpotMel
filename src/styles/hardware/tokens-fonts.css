@@ -1,0 +1,302 @@
+@font-face {
+  font-family: "Adwaita Mono";
+  src: url("../../assets/fonts/AdwaitaMono-Regular.woff2") format("woff2");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Adwaita Mono";
+  src: url("../../assets/fonts/AdwaitaMono-Bold.woff2") format("woff2");
+  font-weight: 600 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ============================================================================
+   SPOTMEL // COLD MATTE-BLACK MP3 & NOCTURNAL PIXEL ART DESIGN SYSTEM
+   ============================================================================ */
+
+:root,
+html[data-theme="blue"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #111317;
+  --bg-chassis-top: #1a1d24;
+  --bg-chassis-bot: #101216;
+  --bg-oled: #0a0b0e;
+  --bg-elevated: #161920;
+  --bg-highlight: #1f242e;
+  --bg-tile: rgba(22, 25, 32, 0.78);
+  --ambient-top: rgba(127, 179, 230, 0.14);
+  --text-primary: #f0f4f8;
+  --text-secondary: #8b95a5;
+  --text-muted: #5a6475;
+  --accent: #7fb3e6;
+  --accent-hover: #9bc5ee;
+  --on-accent: #08090c;
+  --accent-soft: rgba(127, 179, 230, 0.15);
+  --liked-grad: linear-gradient(135deg, #2b4566, #7fb3e6);
+  --offline-grad: linear-gradient(135deg, #1e334a, #649bd4);
+  --local-grad: linear-gradient(135deg, #252c3b, #7fb3e6);
+  --border-subtle: rgba(240, 244, 248, 0.08);
+  --border-bevel: rgba(240, 244, 248, 0.14);
+  --font-ui: "Adwaita Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono: "Adwaita Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-spring: cubic-bezier(0.22, 1.35, 0.36, 1);
+  --ease-hw: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-theme="pink"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #121116;
+  --bg-chassis-top: #1d1a22;
+  --bg-chassis-bot: #101015;
+  --bg-oled: #0a0a0e;
+  --bg-elevated: #181620;
+  --bg-highlight: #242030;
+  --ambient-top: rgba(229, 137, 182, 0.14);
+  --accent: #e589b6;
+  --accent-hover: #f0a4c9;
+  --on-accent: #08090c;
+  --accent-soft: rgba(229, 137, 182, 0.16);
+}
+
+html[data-theme="emerald"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #101413;
+  --bg-chassis-top: #171f1d;
+  --bg-chassis-bot: #0d1211;
+  --bg-oled: #090c0b;
+  --bg-elevated: #141c1a;
+  --bg-highlight: #1d2926;
+  --ambient-top: rgba(88, 209, 156, 0.14);
+  --accent: #58d19c;
+  --accent-hover: #79dfb2;
+  --on-accent: #08090c;
+  --accent-soft: rgba(88, 209, 156, 0.16);
+}
+
+html[data-theme="amber"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #14120f;
+  --bg-chassis-top: #211d17;
+  --bg-chassis-bot: #12100d;
+  --bg-oled: #0c0a08;
+  --bg-elevated: #1c1914;
+  --bg-highlight: #28231b;
+  --ambient-top: rgba(242, 184, 96, 0.14);
+  --accent: #f2b860;
+  --accent-hover: #f7ca83;
+  --on-accent: #08090c;
+  --accent-soft: rgba(242, 184, 96, 0.16);
+}
+
+html[data-theme="violet"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #121018;
+  --bg-chassis-top: #1d1927;
+  --bg-chassis-bot: #100e16;
+  --bg-oled: #0a090f;
+  --bg-elevated: #181523;
+  --bg-highlight: #231f33;
+  --ambient-top: rgba(167, 139, 250, 0.15);
+  --accent: #a78bfa;
+  --accent-hover: #c4b5fd;
+  --on-accent: #08090c;
+  --accent-soft: rgba(167, 139, 250, 0.16);
+}
+
+html[data-theme="silver"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #111316;
+  --bg-chassis-top: #1d2025;
+  --bg-chassis-bot: #101215;
+  --bg-oled: #090a0c;
+  --bg-elevated: #181b20;
+  --bg-highlight: #252930;
+  --ambient-top: rgba(214, 222, 232, 0.13);
+  --accent: #d6dee8;
+  --accent-hover: #edf2f7;
+  --on-accent: #08090c;
+  --accent-soft: rgba(214, 222, 232, 0.15);
+}
+
+html[data-theme="crimson"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #151012;
+  --bg-chassis-top: #23181c;
+  --bg-chassis-bot: #120d0f;
+  --bg-oled: #0b0809;
+  --bg-elevated: #1d1417;
+  --bg-highlight: #2b1d22;
+  --ambient-top: rgba(240, 101, 117, 0.15);
+  --accent: #f06575;
+  --accent-hover: #f68895;
+  --on-accent: #08090c;
+  --accent-soft: rgba(240, 101, 117, 0.16);
+}
+
+html[data-theme="cyan"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #0f1417;
+  --bg-chassis-top: #172126;
+  --bg-chassis-bot: #0c1114;
+  --bg-oled: #080c0e;
+  --bg-elevated: #131d22;
+  --bg-highlight: #1b2a31;
+  --ambient-top: rgba(56, 217, 232, 0.14);
+  --accent: #38d9e8;
+  --accent-hover: #6ae4f0;
+  --on-accent: #08090c;
+  --accent-soft: rgba(56, 217, 232, 0.16);
+}
+
+html[data-theme="coral"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #151110;
+  --bg-chassis-top: #231b18;
+  --bg-chassis-bot: #120e0c;
+  --bg-oled: #0b0908;
+  --bg-elevated: #1e1614;
+  --bg-highlight: #2c201c;
+  --ambient-top: rgba(251, 133, 99, 0.15);
+  --accent: #fb8563;
+  --accent-hover: #fda186;
+  --on-accent: #08090c;
+  --accent-soft: rgba(251, 133, 99, 0.16);
+}
+
+html[data-theme="lime"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #11150f;
+  --bg-chassis-top: #1b2216;
+  --bg-chassis-bot: #0e120c;
+  --bg-oled: #0a0c08;
+  --bg-elevated: #161d13;
+  --bg-highlight: #212b1c;
+  --ambient-top: rgba(163, 230, 53, 0.14);
+  --accent: #a3e635;
+  --accent-hover: #bef264;
+  --on-accent: #08090c;
+  --accent-soft: rgba(163, 230, 53, 0.16);
+}
+
+html[data-theme="indigo"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #101119;
+  --bg-chassis-top: #191c2b;
+  --bg-chassis-bot: #0e0f17;
+  --bg-oled: #090a10;
+  --bg-elevated: #151826;
+  --bg-highlight: #202438;
+  --ambient-top: rgba(129, 140, 248, 0.15);
+  --accent: #818cf8;
+  --accent-hover: #a5b4fc;
+  --on-accent: #08090c;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+}
+
+html[data-theme="rosegold"] {
+  --bg-canvas: #08090c;
+  --bg-panel: #141112;
+  --bg-chassis-top: #211b1d;
+  --bg-chassis-bot: #110e0f;
+  --bg-oled: #0b090a;
+  --bg-elevated: #1c1718;
+  --bg-highlight: #282022;
+  --ambient-top: rgba(230, 168, 156, 0.15);
+  --accent: #e6a89c;
+  --accent-hover: #f0c0b7;
+  --on-accent: #08090c;
+  --accent-soft: rgba(230, 168, 156, 0.16);
+}
+
+.theme-dot[data-style="blue"],
+.theme-swatch.blue {
+  background: linear-gradient(135deg, #4b82b8, #7fb3e6) !important;
+}
+.theme-dot[data-style="pink"],
+.theme-swatch.pink {
+  background: linear-gradient(135deg, #b85386, #e589b6) !important;
+}
+.theme-dot[data-style="emerald"],
+.theme-swatch.emerald {
+  background: linear-gradient(135deg, #2b8a64, #58d19c) !important;
+}
+.theme-dot[data-style="amber"],
+.theme-swatch.amber {
+  background: linear-gradient(135deg, #b77722, #f2b860) !important;
+}
+.theme-dot[data-style="violet"],
+.theme-swatch.violet {
+  background: linear-gradient(135deg, #6d4ec4, #a78bfa) !important;
+}
+.theme-dot[data-style="silver"],
+.theme-swatch.silver {
+  background: linear-gradient(135deg, #7c8798, #d6dee8) !important;
+}
+.theme-dot[data-style="crimson"],
+.theme-swatch.crimson {
+  background: linear-gradient(135deg, #b92b40, #f06575) !important;
+}
+.theme-dot[data-style="cyan"],
+.theme-swatch.cyan {
+  background: linear-gradient(135deg, #0891b2, #38d9e8) !important;
+}
+.theme-dot[data-style="coral"],
+.theme-swatch.coral {
+  background: linear-gradient(135deg, #c2410c, #fb8563) !important;
+}
+.theme-dot[data-style="lime"],
+.theme-swatch.lime {
+  background: linear-gradient(135deg, #4d7c0f, #a3e635) !important;
+}
+.theme-dot[data-style="indigo"],
+.theme-swatch.indigo {
+  background: linear-gradient(135deg, #4338ca, #818cf8) !important;
+}
+.theme-dot[data-style="rosegold"],
+.theme-swatch.rosegold {
+  background: linear-gradient(135deg, #b06f66, #e6a89c) !important;
+}
+
+.drawer-theme-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px !important;
+}
+
+.drawer-theme-pills .chip {
+  padding: 5px 10px;
+  font-size: 0.74rem;
+}
+
+html,
+body,
+#root {
+  font-family: var(--font-ui);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+h1,
+h2,
+h3,
+.brand-wordmark {
+  font-family: var(--font-ui);
+  letter-spacing: -0.025em;
+}
+
+.tabular-num,
+.time-code,
+.track-duration,
+.oled-times,
+.oled-counter,
+.hw-engraved-label,
+.hw-brand-engraving,
+.hw-engraved-center-tag {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+

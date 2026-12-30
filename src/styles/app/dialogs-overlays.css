@@ -1,0 +1,198 @@
+@layer components {
+  .spotmel-dialog {
+    box-sizing: border-box;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    width: min(440px, 92vw);
+    max-width: calc(100vw - 24px);
+    max-height: 85dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+  }
+
+  .spotmel-dialog.wide {
+    width: min(600px, 94vw);
+  }
+
+  .spotmel-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(4px);
+  }
+
+  .dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .dialog-header h3 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.05rem;
+  }
+
+  .dialog-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .source-list,
+  .picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .source-option,
+  .picker-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(255, 255, 255, 0.04);
+    text-align: left;
+  }
+
+  .source-option:hover,
+  .picker-row:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .source-thumb {
+    width: 48px;
+    height: 36px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: var(--bg-highlight);
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+
+  .source-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .source-meta strong,
+  .picker-row {
+    justify-content: space-between;
+    font-size: 0.88rem;
+  }
+
+  .source-meta span {
+    font-size: 0.77rem;
+    color: var(--text-secondary);
+  }
+
+  .source-score {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .toast-banner {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--player-height) + 18px);
+    transform: translateX(-50%);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 800;
+    font-size: 0.85rem;
+    padding: 9px 16px;
+    border-radius: var(--radius-pill);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    z-index: 95;
+    pointer-events: none;
+  }
+
+  .offline-notice {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md);
+  }
+
+  .offline-notice p {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+  }
+
+  .muted-text {
+    color: var(--text-secondary);
+    font-size: 0.82rem;
+  }
+
+  .full-width {
+    width: 100%;
+    max-width: none;
+  }
+
+  .connected-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent);
+    font-size: 0.88rem;
+  }
+
+  .auth-actions,
+  .spotify-auth-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .auth-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .spinner-xs {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-top-color: currentColor;
+    animation: spin 0.7s linear infinite;
+    display: inline-block;
+  }
+
+  .spinner-xs.lg {
+    width: 28px;
+    height: 28px;
+    color: var(--accent);
+  }
+
+  .spin {
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
