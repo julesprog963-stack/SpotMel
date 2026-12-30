@@ -23,6 +23,9 @@ const LyricsView = lazy(() => import("./LyricsView").then((m) => ({ default: m.L
 const PlaylistView = lazy(() =>
   import("./PlaylistView").then((m) => ({ default: m.PlaylistView })),
 );
+const RadioMataloView = lazy(() =>
+  import("./RadioMataloView").then((m) => ({ default: m.RadioMataloView })),
+);
 
 function renderRouteView(view: ReturnType<typeof useSpotMelStore.getState>["history"][number]) {
   switch (view.page) {
@@ -48,6 +51,8 @@ function renderRouteView(view: ReturnType<typeof useSpotMelStore.getState>["hist
       return <ArtistView key={`${view.provider}:${view.id}`} />;
     case "localFiles":
       return <LocalFilesView key={view.folder ?? "__all__"} folder={view.folder} />;
+    case "radioMatalo":
+      return <RadioMataloView />;
     case "lyrics":
     default:
       return <LyricsView />;

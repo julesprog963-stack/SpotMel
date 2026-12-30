@@ -17,6 +17,8 @@ import type {
   PlaylistDetail,
   PlaylistSummary,
   ProfileStats,
+  RadioMataloStation,
+  RadioMataloVibe,
   SearchResult,
   ShuffleMode,
   SpotifyUserProfile,
@@ -86,6 +88,13 @@ export const api = {
 
   getHomeFeed: (provider: MetadataProviderId) =>
     invoke<BrowseSection[]>("get_home_feed", { provider }),
+  getRadioMatalo: (vibe?: RadioMataloVibe, forceRefresh?: boolean) =>
+    invoke<RadioMataloStation>("get_radio_matalo", {
+      vibe: vibe ?? "mix",
+      forceRefresh: forceRefresh ?? false,
+    }),
+  dismissRadioTrack: (trackKey: string) =>
+    invoke<void>("dismiss_radio_track", { trackKey }),
   searchMusic: (provider: MetadataProviderId, query: string) =>
     invoke<SearchResult>("search_music", { provider, query }),
   listRecentSearches: () => invoke<string[]>("list_recent_searches"),

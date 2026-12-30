@@ -5,6 +5,7 @@ mod db;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod desktop;
 mod diagnostics;
+mod discovery;
 mod downloads;
 mod jam;
 mod local_enrich;
@@ -131,6 +132,8 @@ pub fn run() {
             commands::complete_ytmusic_cookie,
             commands::logout_ytmusic,
             commands::get_home_feed,
+            commands::get_radio_matalo,
+            commands::dismiss_radio_track,
             commands::search_music,
             commands::list_recent_searches,
             commands::clear_recent_searches,

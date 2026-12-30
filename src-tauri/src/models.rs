@@ -544,3 +544,72 @@ pub struct SpotMelBackupPayload {
     #[serde(default)]
     pub cached_ytmusic_playlists: Vec<PlaylistDetail>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RadioMataloBucket {
+    Favorite,
+    DeepCut,
+    NewArtist,
+    Similar,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RadioMataloVibe {
+    Mix,
+    New,
+    Deep,
+    Chill,
+}
+
+impl RadioMataloVibe {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Mix => "mix",
+            Self::New => "new",
+            Self::Deep => "deep",
+            Self::Chill => "chill",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s.trim().to_lowercase().as_str() {
+            "new" => Self::New,
+            "deep" => Self::Deep,
+            "chill" => Self::Chill,
+            _ => Self::Mix,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RadioMataloItem {
+    pub track: Track,
+    pub bucket: RadioMataloBucket,
+    pub reason_code: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_arg: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RadioMataloCounts {
+    pub favorite: usize,
+    pub deep_cut: usize,
+    pub new_artist: usize,
+    pub similar: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RadioMataloStation {
+    pub vibe: RadioMataloVibe,
+    pub generated_at: i64,
+    pub updated_ago_secs: i64,
+    pub items: Vec<RadioMataloItem>,
+    pub counts: RadioMataloCounts,
+    pub offline: bool,
+    pub stale: bool,
+}

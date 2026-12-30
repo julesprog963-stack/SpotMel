@@ -5,6 +5,7 @@ import { api } from "../../api";
 import { getTimeGreeting } from "../../i18n";
 import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
 import { TrackList } from "../TrackList";
+import { RadioMataloCard } from "./RadioMataloCard";
 import { MobileAvatarButton, useViewActions } from "./shared";
 
 export function HomeView() {
@@ -126,6 +127,8 @@ export function HomeView() {
           </button>
         ))}
       </section>
+
+      {homeChip !== "playlists" && <RadioMataloCard />}
 
       {(networkOffline || settings?.offlineMode) && (
         <div className="offline-notice">

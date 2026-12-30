@@ -768,7 +768,7 @@ fn strip_diacritics(s: &str) -> String {
         .collect()
 }
 
-fn normalize(s: &str) -> String {
+pub(crate) fn normalize(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
@@ -778,7 +778,7 @@ fn normalize(s: &str) -> String {
         .join(" ")
 }
 
-fn strip_edition_suffix(raw: &str) -> String {
+pub(crate) fn strip_edition_suffix(raw: &str) -> String {
     let base = strip_parens(raw);
     for sep in [" - ", " – ", " — "] {
         if let Some((head, tail)) = base.rsplit_once(sep) {

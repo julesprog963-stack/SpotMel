@@ -35,6 +35,7 @@ export type RouteView =
   | { page: "lyrics" }
   | { page: "downloads" }
   | { page: "localFiles"; folder?: string }
+  | { page: "radioMatalo" }
   | { page: "profile" }
   | { page: "settings" };
 

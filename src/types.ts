@@ -345,3 +345,30 @@ export interface BackupImportSummary {
   matchesMerged: number;
   profileUpdated: boolean;
 }
+
+export type RadioMataloBucket = "favorite" | "deep_cut" | "new_artist" | "similar";
+export type RadioMataloVibe = "mix" | "new" | "deep" | "chill";
+
+export interface RadioMataloItem {
+  track: Track;
+  bucket: RadioMataloBucket;
+  reasonCode: "fav" | "forgotten" | "deep_cut" | "new_artist" | "similar_to" | "mood" | string;
+  reasonArg?: string | null;
+}
+
+export interface RadioMataloCounts {
+  favorite: number;
+  deepCut: number;
+  newArtist: number;
+  similar: number;
+}
+
+export interface RadioMataloStation {
+  vibe: RadioMataloVibe;
+  generatedAt: number;
+  updatedAgoSecs: number;
+  items: RadioMataloItem[];
+  counts: RadioMataloCounts;
+  offline: boolean;
+  stale: boolean;
+}

@@ -4,6 +4,7 @@ pub mod external;
 pub mod google_drive;
 pub mod library;
 pub mod playback;
+pub mod radio;
 pub mod settings;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ pub use external::*;
 pub use google_drive::*;
 pub use library::*;
 pub use playback::*;
+pub use radio::*;
 pub use settings::*;
 
 use crate::db::Database;

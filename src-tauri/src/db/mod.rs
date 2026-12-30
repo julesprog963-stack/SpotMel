@@ -2,6 +2,7 @@ mod backup;
 mod cache;
 mod downloads;
 mod library;
+mod radio;
 mod settings;
 mod stats;
 #[cfg(test)]
@@ -144,6 +145,18 @@ impl Database {
                 used_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_usage_events_kind_time ON spotmel_usage_events(kind, used_at);
+
+            CREATE TABLE IF NOT EXISTS radio_matalo_station (
+                vibe TEXT PRIMARY KEY,
+                payload_json TEXT NOT NULL,
+                generated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS radio_matalo_feedback (
+                track_key TEXT PRIMARY KEY,
+                action TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
             ",
         )
         .map_err(|e| e.to_string())?;
