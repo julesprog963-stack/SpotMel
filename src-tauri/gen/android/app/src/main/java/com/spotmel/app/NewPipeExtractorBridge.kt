@@ -13,8 +13,10 @@ import java.util.concurrent.TimeUnit
 
 private class SpotMelNewPipeDownloader : Downloader() {
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
     override fun execute(request: Request): Response {

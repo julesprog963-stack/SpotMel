@@ -29,6 +29,7 @@ impl PlayerCoordinator {
         let settings = self.db.load_app_settings();
         if settings.autoplay && !settings.offline_mode {
             if let Some(last) = current_opt {
+                let _wake = crate::audio::TransitionWakeGuard::acquire();
                 if let Ok(vid) = self.resolve_video_id_only(&last).await {
                     if let Ok(radio) = self.ytmusic.get_up_next_radio(&vid).await {
                         if !radio.is_empty() {
@@ -91,8 +92,14 @@ impl PlayerCoordinator {
         let url_res = self.resolve_playable_target(&track).await.map(|(u, _)| u);
         let mut st = self.inner.lock().await;
         st.prefetching_key = None;
-        if let Ok(url) = url_res {
-            st.prefetched = Some((key, url, unix_now_ms()));
+        match url_res {
+            Ok(url) => {
+                st.prefetch_failed_at = None;
+                st.prefetched = Some((key, url, unix_now_ms()));
+            }
+            Err(_) => {
+                st.prefetch_failed_at = Some((key, unix_now_ms()));
+            }
         }
     }
 
@@ -101,6 +108,9 @@ impl PlayerCoordinator {
     }
 
     pub(super) async fn start_track_playback_at(&self, track: Track, start_pos_ms: u64) -> Result<(), String> {
+        // Hold CPU/Wi-Fi awake BEFORE stopping ExoPlayer so Android Doze never freezes
+        // track resolution between songs when the screen is off or the app is backgrounded.
+        let wake_guard = crate::audio::TransitionWakeGuard::acquire();
         let (my_gen, had_audio) = {
             let mut st = self.inner.lock().await;
             let had_audio = st.audio_loaded;
@@ -132,6 +142,7 @@ impl PlayerCoordinator {
 
         let coord = self.clone();
         tauri::async_runtime::spawn(async move {
+            let _wake = wake_guard;
             coord
                 .finish_track_playback_with_fade(track, my_gen, start_pos_ms, None)
                 .await;
@@ -146,6 +157,7 @@ impl PlayerCoordinator {
         start_pos_ms: u64,
         crossfade_ms: Option<u64>,
     ) {
+        let _wake = crate::audio::TransitionWakeGuard::acquire();
         let key = track.key();
         let prefetched_url = {
             let mut st = self.inner.lock().await;
@@ -153,16 +165,31 @@ impl PlayerCoordinator {
                 return;
             }
             match st.prefetched.take() {
-                Some((k, u, ts)) if k == key && unix_now_ms().saturating_sub(ts) <= 90_000 => Some(u),
+                // YouTube stream URLs stay valid for hours; keep prefetched URLs for 10 min
+                // so mid-song lockscreen skips stay instant even with the screen off.
+                Some((k, u, ts)) if k == key && unix_now_ms().saturating_sub(ts) <= 600_000 => Some(u),
                 _ => None,
             }
         };
 
-        let resolved = if let Some(url) = prefetched_url {
+        let mut resolved = if let Some(url) = prefetched_url {
             Ok((url, self.db.get_track_match(track.provider, &track.id)))
         } else {
             self.resolve_playable_target(&track).await
         };
+
+        // One quick retry on transient background network/DNS blips before surfacing an error.
+        if let Err(ref err) = resolved {
+            if super::events::is_recoverable_audio_error(err)
+                && !self.db.load_app_settings().offline_mode
+                && self.inner.lock().await.playback_gen == my_gen
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+                if self.inner.lock().await.playback_gen == my_gen {
+                    resolved = self.resolve_playable_target(&track).await;
+                }
+            }
+        }
 
         // Bail out cleanly if user already skipped to another track while resolving
         if self.inner.lock().await.playback_gen != my_gen {
@@ -224,6 +251,7 @@ impl PlayerCoordinator {
         start_pos_ms: u64,
         attempt: u8,
     ) {
+        let _wake = crate::audio::TransitionWakeGuard::acquire();
         if self.inner.lock().await.playback_gen != my_gen {
             return;
         }

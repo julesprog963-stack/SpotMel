@@ -183,6 +183,9 @@ object SpotMelAudioBridge {
     fun setMuted(muted: Boolean) = deckController.setMuted(muted)
 
     @JvmStatic
+    fun setTransitionWakeLock(active: Boolean) = deckController.setTransitionWakeLock(active)
+
+    @JvmStatic
     fun applyAudioEffects(bandsDb: FloatArray, normalize: Boolean) =
         deckController.applyAudioEffects(bandsDb, normalize)
 

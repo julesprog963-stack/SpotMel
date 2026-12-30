@@ -157,10 +157,24 @@ impl PlayerCoordinator {
                         0
                     };
                     let prefetch_lead = fade_ms.saturating_add(18_000).max(20_000);
-                    let prefetch = st.duration_ms > 25_000
-                        && remaining <= prefetch_lead
+                    let next_key = st
+                        .next_in_queue
+                        .first()
+                        .or_else(|| st.context_queue.first())
+                        .map(|q| q.track.key());
+                    let cooled_down = match (&st.prefetch_failed_at, &next_key) {
+                        (Some((fk, ts)), Some(nk)) if fk == nk => {
+                            unix_now_ms().saturating_sub(*ts) >= 30_000
+                        }
+                        _ => true,
+                    };
+                    let eager_prefetch = st.listened_ms_in_gen >= 6_000
+                        && !self.db.load_app_settings().offline_mode;
+                    let prefetch = cooled_down
+                        && (eager_prefetch || (st.duration_ms > 25_000 && remaining <= prefetch_lead))
                         && st.prefetched.is_none()
-                        && st.prefetching_key.is_none();
+                        && st.prefetching_key.is_none()
+                        && next_key.is_some();
                     let has_upcoming = !st.next_in_queue.is_empty()
                         || !st.context_queue.is_empty()
                         || (st.repeat_mode == RepeatMode::Context && !st.original_context.is_empty());
@@ -338,13 +352,7 @@ impl PlayerCoordinator {
                 }
             }
             AudioEvent::Error(err) => {
-                let err_low = err.to_lowercase();
-                let is_recoverable_source = err_low.contains("403")
-                    || err_low.contains("source error")
-                    || err_low.contains("timeout")
-                    || err_low.contains("io")
-                    || err_low.contains("reset")
-                    || err_low.contains("unexpected end");
+                let is_recoverable_source = is_recoverable_audio_error(&err);
 
                 let retry_plan = {
                     let mut st = self.inner.lock().await;
@@ -383,6 +391,26 @@ impl PlayerCoordinator {
         }
     }
 
+}
+
+pub(super) fn is_recoverable_audio_error(err: &str) -> bool {
+    let err_low = err.to_lowercase();
+    err_low.contains("403")
+        || err_low.contains("429")
+        || err_low.contains("500")
+        || err_low.contains("502")
+        || err_low.contains("503")
+        || err_low.contains("source error")
+        || err_low.contains("timeout")
+        || err_low.contains("timed out")
+        || err_low.contains("network")
+        || err_low.contains("host")
+        || err_low.contains("connect")
+        || err_low.contains("socket")
+        || err_low.contains("eof")
+        || err_low.contains("io")
+        || err_low.contains("reset")
+        || err_low.contains("unexpected end")
 }
 
 #[allow(clippy::too_many_arguments)]

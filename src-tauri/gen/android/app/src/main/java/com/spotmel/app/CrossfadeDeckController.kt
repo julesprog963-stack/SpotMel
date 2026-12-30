@@ -6,8 +6,10 @@ import android.content.Intent
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
+import android.os.PowerManager
 import android.util.Base64
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
@@ -63,6 +65,15 @@ internal class CrossfadeDeckController(
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var savedVolume = 0.85f
     private var isMuted = false
+    private var transitionWakeLock: PowerManager.WakeLock? = null
+    private var transitionWifiLock: WifiManager.WifiLock? = null
+    private var rustTransitionActive = false
+    private var playerBufferingActive = false
+    private val wakeSafetyRelease = Runnable {
+        rustTransitionActive = false
+        playerBufferingActive = false
+        releaseTransitionLocksOnMain()
+    }
 
     @Volatile
     private var suppressPausedDuringLoad = false
@@ -114,6 +125,58 @@ internal class CrossfadeDeckController(
             } else if (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING) {
                 mainHandler.postDelayed(this, 450L)
             }
+        }
+    }
+
+    private fun syncTransitionLocksOnMain() {
+        val needed = rustTransitionActive || playerBufferingActive
+        if (!needed) {
+            mainHandler.removeCallbacks(wakeSafetyRelease)
+            releaseTransitionLocksOnMain()
+            return
+        }
+        val ctx = contextProvider()?.applicationContext ?: return
+        runCatching {
+            val wl = transitionWakeLock ?: (ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SpotMel:TransitionWakeLock")
+                ?.apply { setReferenceCounted(false) }
+                ?.also { transitionWakeLock = it }
+            if (wl != null && !wl.isHeld) {
+                wl.acquire(45_000L)
+            }
+        }
+        runCatching {
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+            val wifi = transitionWifiLock ?: (ctx.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                ?.createWifiLock(mode, "SpotMel:TransitionWifiLock")
+                ?.apply { setReferenceCounted(false) }
+                ?.also { transitionWifiLock = it }
+            if (wifi != null && !wifi.isHeld) {
+                wifi.acquire()
+            }
+        }
+        mainHandler.removeCallbacks(wakeSafetyRelease)
+        mainHandler.postDelayed(wakeSafetyRelease, 45_000L)
+    }
+
+    private fun releaseTransitionLocksOnMain() {
+        runCatching {
+            transitionWakeLock?.let { if (it.isHeld) it.release() }
+        }
+        runCatching {
+            transitionWifiLock?.let { if (it.isHeld) it.release() }
+        }
+    }
+
+    fun setTransitionWakeLock(active: Boolean) {
+        mainHandler.post {
+            rustTransitionActive = active
+            syncTransitionLocksOnMain()
         }
     }
 
@@ -246,8 +309,16 @@ internal class CrossfadeDeckController(
                 }
                 if (player !== exoPlayer) return
                 when (playbackState) {
+                    Player.STATE_BUFFERING -> {
+                        if (player.playWhenReady) {
+                            playerBufferingActive = true
+                            syncTransitionLocksOnMain()
+                        }
+                    }
                     Player.STATE_READY -> {
                         suppressPausedDuringLoad = false
+                        playerBufferingActive = false
+                        syncTransitionLocksOnMain()
                         val dur = player.duration
                         if (dur > 0 && dur != C.TIME_UNSET) {
                             onAudioEvent("duration", dur, "")
@@ -263,6 +334,9 @@ internal class CrossfadeDeckController(
                     }
                     Player.STATE_ENDED -> {
                         suppressPausedDuringLoad = true
+                        // Hold CPU/Wi-Fi awake immediately so Rust can resolve the next online track under Doze.
+                        playerBufferingActive = true
+                        syncTransitionLocksOnMain()
                         mainHandler.removeCallbacks(positionTicker)
                         onAudioEvent("ended", 0L, "")
                     }
@@ -291,6 +365,8 @@ internal class CrossfadeDeckController(
                     return
                 }
                 suppressPausedDuringLoad = false
+                playerBufferingActive = false
+                syncTransitionLocksOnMain()
                 mainHandler.removeCallbacks(positionTicker)
                 val cause = error.cause
                 val detail = if (cause is HttpDataSource.InvalidResponseCodeException) {
@@ -517,6 +593,8 @@ internal class CrossfadeDeckController(
             cancelCrossfadeOnMain(stopOutgoing = true)
             mainHandler.removeCallbacks(positionTicker)
             suppressPausedDuringLoad = true
+            playerBufferingActive = true
+            syncTransitionLocksOnMain()
             val player = ensurePlayerOnMain(ctx)
             ensureMediaServiceBound(ctx)
             requestAudioFocusIfNeeded(ctx)
@@ -563,6 +641,9 @@ internal class CrossfadeDeckController(
             if (paused) {
                 pausedByTransientFocus = false
                 suppressPausedDuringLoad = false
+                playerBufferingActive = false
+                rustTransitionActive = false
+                syncTransitionLocksOnMain()
                 player.pause()
                 fadingOutPlayer?.pause()
                 pendingCrossfadePlayer?.playWhenReady = false
@@ -582,7 +663,12 @@ internal class CrossfadeDeckController(
             cancelCrossfadeOnMain(stopOutgoing = true)
             exoPlayer?.stop()
             secondaryPlayer?.stop()
-            contextProvider()?.let { abandonAudioFocus(it) }
+            playerBufferingActive = false
+            // Keep AudioFocus & WakeLock while Rust is actively resolving the next track in a skip/EOF transition.
+            if (!rustTransitionActive) {
+                contextProvider()?.let { abandonAudioFocus(it) }
+            }
+            syncTransitionLocksOnMain()
         }
     }
 

@@ -106,3 +106,15 @@ fn crossfade_trigger_respects_guards_and_window() {
         6_000, PlaybackStatus::Playing, 180_000, 4_000, 120_000, false, RepeatMode::Off, 0, 1, false
     ));
 }
+
+#[test]
+fn recoverable_audio_error_catches_background_network_failures() {
+    use super::events::is_recoverable_audio_error;
+    assert!(is_recoverable_audio_error("Source error (HTTP 403)"));
+    assert!(is_recoverable_audio_error("UnknownHostException: Unable to resolve host"));
+    assert!(is_recoverable_audio_error("SocketTimeoutException: timed out"));
+    assert!(is_recoverable_audio_error("Connection reset by peer"));
+    assert!(is_recoverable_audio_error("HTTP 503 Service Unavailable"));
+    assert!(!is_recoverable_audio_error("El archivo local 'foo.mp3' no existe"));
+    assert!(!is_recoverable_audio_error("AGE_RESTRICTED: +18"));
+}

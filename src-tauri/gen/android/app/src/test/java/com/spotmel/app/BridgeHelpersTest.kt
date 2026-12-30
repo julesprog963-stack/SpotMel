@@ -98,6 +98,7 @@ class BridgeHelpersTest {
             "seekMs" to arrayOf(Long::class.javaPrimitiveType!!),
             "setVolume" to arrayOf(Int::class.javaPrimitiveType!!),
             "setMuted" to arrayOf(Boolean::class.javaPrimitiveType!!),
+            "setTransitionWakeLock" to arrayOf(Boolean::class.javaPrimitiveType!!),
             "updateDownloadNotification" to arrayOf(
                 Boolean::class.javaPrimitiveType!!,
                 Int::class.javaPrimitiveType!!,

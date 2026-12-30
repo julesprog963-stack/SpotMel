@@ -238,6 +238,37 @@ pub fn update_widget(
     let _ = android::update_widget(title, artist, cover_url, is_playing, is_liked);
 }
 
+#[cfg(target_os = "android")]
+static TRANSITION_WAKE_REFS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Holds Android's transition `PARTIAL_WAKE_LOCK` + `WifiLock` (and keeps AudioFocus
+/// across track switches) while Rust resolves/extracts the next online track in background.
+pub struct TransitionWakeGuard;
+
+impl TransitionWakeGuard {
+    pub fn acquire() -> Self {
+        #[cfg(target_os = "android")]
+        {
+            if TRANSITION_WAKE_REFS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                let _ = android::set_transition_wakelock(true);
+            }
+        }
+        Self
+    }
+}
+
+impl Drop for TransitionWakeGuard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            if TRANSITION_WAKE_REFS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+                let _ = android::set_transition_wakelock(false);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

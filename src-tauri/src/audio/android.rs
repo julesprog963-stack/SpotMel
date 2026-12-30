@@ -599,6 +599,19 @@ pub fn set_muted(muted: bool) -> Result<(), String> {
     })
 }
 
+pub fn set_transition_wakelock(active: bool) -> Result<(), String> {
+    with_bridge(|env, cls| {
+        env.call_static_method(
+            cls,
+            "setTransitionWakeLock",
+            "(Z)V",
+            &[JValue::Bool(if active { 1 } else { 0 } as jboolean)],
+        )
+        .map_err(|e| format!("JNI setTransitionWakeLock: {e}"))?;
+        Ok(())
+    })
+}
+
 pub fn update_download_notification(
     active: bool,
     completed: u32,
