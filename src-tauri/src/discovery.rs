@@ -14,7 +14,8 @@ use std::time::Duration;
 const STATION_TTL_SECS: i64 = 6 * 3600;
 const DEEZER_TIMEOUT: Duration = Duration::from_secs(4);
 const DEEZER_BASE: &str = "https://api.deezer.com";
-const TARGET_TRACKS: usize = 36;
+const TARGET_TRACKS: usize = 60;
+const MIN_UNIFIED_CACHE_TRACKS: usize = 45;
 const FORGOTTEN_SECS: i64 = 21 * 86_400;
 
 const DEFAULT_DISCOVERY_ARTISTS: &[&str] = &[
@@ -38,31 +39,31 @@ struct BucketQuotas {
 fn quotas_for_vibe(vibe: RadioMataloVibe) -> BucketQuotas {
     match vibe {
         RadioMataloVibe::Mix => BucketQuotas {
-            favorite: 7,
-            deep_cut: 9,
-            new_artist: 13,
-            similar: 7,
+            favorite: 12,
+            deep_cut: 16,
+            new_artist: 20,
+            similar: 12,
             max_per_artist: 2,
         },
         RadioMataloVibe::New => BucketQuotas {
-            favorite: 4,
-            deep_cut: 5,
-            new_artist: 19,
-            similar: 8,
+            favorite: 8,
+            deep_cut: 10,
+            new_artist: 28,
+            similar: 14,
             max_per_artist: 2,
         },
         RadioMataloVibe::Deep => BucketQuotas {
-            favorite: 5,
-            deep_cut: 20,
-            new_artist: 5,
-            similar: 6,
+            favorite: 8,
+            deep_cut: 32,
+            new_artist: 10,
+            similar: 10,
             max_per_artist: 4,
         },
         RadioMataloVibe::Chill => BucketQuotas {
-            favorite: 7,
-            deep_cut: 7,
-            new_artist: 11,
-            similar: 11,
+            favorite: 12,
+            deep_cut: 12,
+            new_artist: 18,
+            similar: 18,
             max_per_artist: 2,
         },
     }
@@ -90,7 +91,7 @@ fn normalize_artist(raw: &str) -> String {
         .to_string()
 }
 
-fn track_signature(title: &str, artist: &str) -> String {
+pub(crate) fn track_signature(title: &str, artist: &str) -> String {
     let core_title = strip_edition_suffix(title);
     format!(
         "{}|{}",
@@ -473,7 +474,10 @@ pub async fn get_or_build_station(
             let age = (now - cached.generated_at).max(0);
             cached.updated_ago_secs = age;
             cached.offline = offline;
-            cached.stale = age >= STATION_TTL_SECS;
+            cached.stale = age >= STATION_TTL_SECS
+                || (vibe == RadioMataloVibe::Mix
+                    && cached.items.len() < MIN_UNIFIED_CACHE_TRACKS
+                    && age >= 300);
             if !cached.items.is_empty() && (offline || !cached.stale) {
                 return Ok(cached);
             }
@@ -575,7 +579,7 @@ pub async fn build_station(
             anchors.push(t.clone());
         }
     }
-    let forgotten_pick = rotate_pick(&forgotten, 12, seed_tick);
+    let forgotten_pick = rotate_pick(&forgotten, 18, seed_tick);
     for t in forgotten_pick {
         let days = ((now - recency.get(&t.key()).copied().unwrap_or(now)).max(86_400)) / 86_400;
         fav_candidates.push(RadioMataloItem {
@@ -585,7 +589,7 @@ pub async fn build_station(
             reason_arg: Some(days.to_string()),
         });
     }
-    let anchor_pick = rotate_pick(&anchors, 16, seed_tick / 2 + 1);
+    let anchor_pick = rotate_pick(&anchors, 24, seed_tick / 2 + 1);
     for t in anchor_pick {
         fav_candidates.push(RadioMataloItem {
             track: t,
@@ -623,7 +627,7 @@ pub async fn build_station(
             .map(|(n, _)| n.clone())
             .collect()
     };
-    let seed_artists = rotate_pick(&top_artist_names, 3, seed_tick);
+    let seed_artists = rotate_pick(&top_artist_names, 5, seed_tick);
 
     // Seed tracks for YouTube Music multi-seed radio
     let mut yt_seeds: Vec<Track> = Vec::new();
@@ -633,21 +637,21 @@ pub async fn build_station(
                 yt_seeds.push(t.clone());
             }
         }
-        if yt_seeds.len() >= 8 {
+        if yt_seeds.len() >= 12 {
             break;
         }
     }
-    if yt_seeds.len() < 3 {
+    if yt_seeds.len() < 4 {
         for t in known_map.values() {
             if !is_generic_artist(t.primary_artist()) {
                 yt_seeds.push(t.clone());
             }
-            if yt_seeds.len() >= 8 {
+            if yt_seeds.len() >= 12 {
                 break;
             }
         }
     }
-    let chosen_yt_seeds = rotate_pick(&yt_seeds, 2, seed_tick);
+    let chosen_yt_seeds = rotate_pick(&yt_seeds, 3, seed_tick);
 
     // Run Deezer artist lookups + YouTube Music radio/mood queries in parallel
     let deezer_future = async {
@@ -667,7 +671,7 @@ pub async fn build_station(
 
         let mut deep_items = Vec::new();
         for (artist_name, tracks) in tops {
-            for t in rotate_pick(&tracks, 12, seed_tick) {
+            for t in rotate_pick(&tracks, 16, seed_tick) {
                 let sig = track_signature(&t.title, t.primary_artist());
                 if !known_sigs.contains(&sig) {
                     deep_items.push(RadioMataloItem {
@@ -692,19 +696,19 @@ pub async fn build_station(
                 new_rel_artists.push((rel_id, rel_name, seed_name.clone()));
             }
         }
-        let picked_rel = rotate_pick(&new_rel_artists, 7, seed_tick);
+        let picked_rel = rotate_pick(&new_rel_artists, 10, seed_tick);
         let rel_top_futs = picked_rel.into_iter().map(|(id, rel_name, seed_name)| async move {
             (
                 rel_name,
                 seed_name,
-                deezer_artist_top(http, deezer_base, id, 6).await,
+                deezer_artist_top(http, deezer_base, id, 8).await,
             )
         });
         let rel_tops = join_all(rel_top_futs).await;
 
         let mut new_items = Vec::new();
         for (rel_name, seed_name, tracks) in rel_tops {
-            for t in rotate_pick(&tracks, 3, seed_tick) {
+            for t in rotate_pick(&tracks, 4, seed_tick) {
                 let sig = track_signature(&t.title, t.primary_artist());
                 if !known_sigs.contains(&sig) {
                     new_items.push(RadioMataloItem {
@@ -838,6 +842,217 @@ pub async fn build_station(
         &dismissed,
         now,
         false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rank_and_interleave_recs(
+    seed_artist: &str,
+    new_artist_pool: Vec<Track>,
+    similar_pool: Vec<Track>,
+    deep_cut_pool: Vec<Track>,
+    dismissed: &HashSet<String>,
+    excluded_keys: &HashSet<String>,
+    excluded_sigs: &HashSet<String>,
+    recency: &HashMap<String, i64>,
+    now: i64,
+    limit: usize,
+) -> Vec<Track> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut seen_keys = excluded_keys.clone();
+    let mut seen_sigs = excluded_sigs.clone();
+    let mut artist_counts: HashMap<String, usize> = HashMap::new();
+    let seed_norm = normalize_artist(seed_artist);
+
+    let filter_pool = |pool: Vec<Track>,
+                       seen_keys: &mut HashSet<String>,
+                       seen_sigs: &mut HashSet<String>,
+                       artist_counts: &mut HashMap<String, usize>|
+     -> std::collections::VecDeque<Track> {
+        let mut filtered: Vec<Track> = Vec::new();
+        for t in pool {
+            let key = t.key();
+            if dismissed.contains(&key) || is_junk_title(&t.title) {
+                continue;
+            }
+            if is_generic_artist(t.primary_artist()) {
+                continue;
+            }
+            let sig = track_signature(&t.title, t.primary_artist());
+            if seen_sigs.contains(&sig) || seen_keys.contains(&key) {
+                continue;
+            }
+            let norm_artist = normalize_artist(t.primary_artist());
+            let used = artist_counts.get(&norm_artist).copied().unwrap_or(0);
+            if !norm_artist.is_empty() && used >= 1 {
+                continue;
+            }
+            seen_keys.insert(key);
+            seen_sigs.insert(sig);
+            if !norm_artist.is_empty() {
+                *artist_counts.entry(norm_artist).or_insert(0) += 1;
+            }
+            filtered.push(t);
+        }
+        // Prefer tracks not played in the last 6 hours so Recs stays fresh.
+        filtered.sort_by_key(|t| {
+            let played_at = recency.get(&t.key()).copied().unwrap_or(0);
+            i64::from(played_at > 0 && now - played_at < 21_600)
+        });
+        filtered.into()
+    };
+
+    let mut pools: [std::collections::VecDeque<Track>; 3] = [
+        filter_pool(new_artist_pool, &mut seen_keys, &mut seen_sigs, &mut artist_counts),
+        filter_pool(similar_pool, &mut seen_keys, &mut seen_sigs, &mut artist_counts),
+        filter_pool(deep_cut_pool, &mut seen_keys, &mut seen_sigs, &mut artist_counts),
+    ];
+    let order = [0usize, 1, 2, 0, 1];
+    let mut out = Vec::with_capacity(limit);
+    let mut last_artist = seed_norm;
+    let mut step = 0usize;
+
+    while out.len() < limit && pools.iter().any(|p| !p.is_empty()) {
+        let pref = order[step % order.len()];
+        step += 1;
+        let mut picked: Option<Track> = None;
+        for offset in 0..3 {
+            let idx = (pref + offset) % 3;
+            let pool = &mut pools[idx];
+            if let Some(pos) = pool
+                .iter()
+                .position(|c| normalize_artist(c.primary_artist()) != last_artist)
+            {
+                picked = pool.remove(pos);
+                break;
+            }
+        }
+        if picked.is_none() {
+            for pool in &mut pools {
+                if let Some(item) = pool.pop_front() {
+                    picked = Some(item);
+                    break;
+                }
+            }
+        }
+        if let Some(track) = picked {
+            last_artist = normalize_artist(track.primary_artist());
+            out.push(track);
+        }
+    }
+    out
+}
+
+/// Discovers fresh, diverse Recs (SmartShuffle) for a seed track by reusing
+/// Radio Mátalo's Deezer related-artist + YT Music radio + SQLite filtering engine.
+#[allow(clippy::too_many_arguments)]
+pub async fn discover_recs_for_seed(
+    db: &Database,
+    http: &Client,
+    ytmusic: &YtMusicClient,
+    seed_track: &Track,
+    seed_video_id: Option<&str>,
+    excluded_keys: &HashSet<String>,
+    excluded_sigs: &HashSet<String>,
+    limit: usize,
+) -> Vec<Track> {
+    let now = unix_now();
+    let seed_tick = (now / 13).unsigned_abs() as usize;
+    let dismissed = db.list_radio_dismissed_keys();
+    let recency = db.get_play_recency_map();
+    let seed_artist = seed_track.primary_artist().trim().to_string();
+
+    let top_known_artists: HashSet<String> = {
+        let known = db.list_known_tracks_map();
+        db.list_top_played_keys(30)
+            .into_iter()
+            .filter_map(|(k, _, _)| known.get(&k).map(|t| normalize_artist(t.primary_artist())))
+            .filter(|n| !n.is_empty())
+            .collect()
+    };
+
+    let deezer_fut = async {
+        if is_generic_artist(&seed_artist) {
+            return (Vec::new(), Vec::new());
+        }
+        let Some((artist_id, _)) = deezer_search_artist(http, DEEZER_BASE, &seed_artist).await
+        else {
+            return (Vec::new(), Vec::new());
+        };
+        let (seed_tops, rel_artists) = tokio::join!(
+            deezer_artist_top(http, DEEZER_BASE, artist_id, 20),
+            deezer_related_artists(http, DEEZER_BASE, artist_id, 10)
+        );
+        let deep_pool = rotate_pick(&seed_tops, 10, seed_tick);
+
+        // Favor related artists not already dominating the user's rotation.
+        let mut unseen_rel: Vec<(u64, String)> = Vec::new();
+        let mut fallback_rel: Vec<(u64, String)> = Vec::new();
+        for (id, name) in rel_artists {
+            let norm = normalize_artist(&name);
+            if top_known_artists.contains(&norm) {
+                fallback_rel.push((id, name));
+            } else {
+                unseen_rel.push((id, name));
+            }
+        }
+        unseen_rel.extend(fallback_rel);
+        let picked_rel = rotate_pick(&unseen_rel, 6, seed_tick);
+        let rel_futs = picked_rel
+            .into_iter()
+            .map(|(id, _)| deezer_artist_top(http, DEEZER_BASE, id, 5));
+        let rel_lists = join_all(rel_futs).await;
+        let mut new_pool = Vec::new();
+        for list in rel_lists {
+            new_pool.extend(rotate_pick(&list, 2, seed_tick));
+        }
+        (new_pool, deep_pool)
+    };
+
+    let yt_fut = async {
+        let mut yt_tracks: Vec<Track> = Vec::new();
+        if let Some(vid) = seed_video_id {
+            if let Ok(radio) = ytmusic.get_up_next_radio(vid).await {
+                yt_tracks.extend(radio);
+            }
+        }
+        if yt_tracks.len() < 4 {
+            let q = format!("{} {}", seed_artist, seed_track.title);
+            if let Ok(found) = ytmusic.search_songs(&q).await {
+                yt_tracks.extend(found);
+            }
+        }
+        let mut sim_pool = Vec::new();
+        let mut deep_pool = Vec::new();
+        let seed_norm = normalize_artist(&seed_artist);
+        for t in yt_tracks {
+            let norm = normalize_artist(t.primary_artist());
+            if norm == seed_norm || top_known_artists.contains(&norm) {
+                deep_pool.push(t);
+            } else {
+                sim_pool.push(t);
+            }
+        }
+        (sim_pool, deep_pool)
+    };
+
+    let ((dz_new, dz_deep), (yt_sim, yt_deep)) = tokio::join!(deezer_fut, yt_fut);
+    let mut deep_combined = dz_deep;
+    deep_combined.extend(yt_deep);
+
+    rank_and_interleave_recs(
+        &seed_artist,
+        dz_new,
+        yt_sim,
+        deep_combined,
+        &dismissed,
+        excluded_keys,
+        excluded_sigs,
+        &recency,
+        now,
+        limit,
     )
 }
 
@@ -990,5 +1205,49 @@ mod tests {
         assert_eq!(top.len(), 1);
         assert_eq!(top[0].title, "El Microbito");
         let _ = handle.join();
+    }
+
+    #[test]
+    fn rank_and_interleave_recs_filters_junk_dups_dismissed_and_spaces_artists() {
+        let new_pool = vec![
+            make_track("n1", "Fresh Hit", "Bandalos Chinos"),
+            make_track("n2", "Fresh Karaoke", "Some Artist"), // junk
+            make_track("n3", "Fresh Two", "Porter"),
+        ];
+        let sim_pool = vec![
+            make_track("s1", "Oye Mi Amor (Remastered 2020)", "Maná"), // excluded sig
+            make_track("s2", "Similar Song", "Zoé"),
+            make_track("s3", "Dismissed Song", "Excluded"), // dismissed
+        ];
+        let deep_pool = vec![
+            make_track("d1", "Seed Cut", "Maná"), // same as seed artist; pushed after alternatives
+            make_track("d2", "Other Deep", "Soda Stereo"),
+        ];
+        let mut dismissed = HashSet::new();
+        dismissed.insert("ytmusic:s3".to_string());
+        let mut excluded_keys = HashSet::new();
+        excluded_keys.insert("ytmusic:seed".to_string());
+        let mut excluded_sigs = HashSet::new();
+        excluded_sigs.insert(track_signature("Oye Mi Amor", "Maná"));
+
+        let out = rank_and_interleave_recs(
+            "Maná",
+            new_pool,
+            sim_pool,
+            deep_pool,
+            &dismissed,
+            &excluded_keys,
+            &excluded_sigs,
+            &HashMap::new(),
+            10_000,
+            6,
+        );
+        let ids: Vec<&str> = out.iter().map(|t| t.id.as_str()).collect();
+        assert!(!ids.contains(&"n2"), "junk must be skipped");
+        assert!(!ids.contains(&"s1"), "remaster dup must be skipped");
+        assert!(!ids.contains(&"s3"), "dismissed must be skipped");
+        assert_ne!(out[0].primary_artist(), "Maná", "avoid immediate seed artist");
+        assert!(ids.contains(&"n1") && ids.contains(&"s2") && ids.contains(&"d2"));
+        assert_eq!(out.len(), 5);
     }
 }

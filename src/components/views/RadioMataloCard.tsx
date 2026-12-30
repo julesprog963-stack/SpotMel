@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { Loader2, Play, Radio } from "lucide-react";
 import radioAnimUrl from "../../assets/radio/radio-matalo.webp";
 import radioPosterUrl from "../../assets/radio/radio-matalo-poster.webp";
 import { api } from "../../api";
 import { useSpotMelStore, useT } from "../../store/useSpotMelStore";
-import type { RadioMataloCounts, RadioMataloStation } from "../../types";
 
 export function useRadioLogoSrc(): string {
   const [staticMode, setStaticMode] = useState<boolean>(() => {
@@ -33,37 +31,52 @@ export function useRadioLogoSrc(): string {
   return staticMode ? radioPosterUrl : radioAnimUrl;
 }
 
-export function RadioMixBar({ counts }: { counts: RadioMataloCounts }) {
-  const total = Math.max(
-    1,
-    counts.favorite + counts.deepCut + counts.newArtist + counts.similar,
-  );
+function PixelNoteSingle() {
   return (
-    <div className="radio-mix-bar" aria-hidden="true">
-      {counts.favorite > 0 && (
-        <span
-          className="radio-mix-seg fav"
-          style={{ width: `${(counts.favorite / total) * 100}%` }}
-        />
-      )}
-      {counts.deepCut > 0 && (
-        <span
-          className="radio-mix-seg deep"
-          style={{ width: `${(counts.deepCut / total) * 100}%` }}
-        />
-      )}
-      {counts.newArtist > 0 && (
-        <span
-          className="radio-mix-seg fresh"
-          style={{ width: `${(counts.newArtist / total) * 100}%` }}
-        />
-      )}
-      {counts.similar > 0 && (
-        <span
-          className="radio-mix-seg sim"
-          style={{ width: `${(counts.similar / total) * 100}%` }}
-        />
-      )}
+    <svg viewBox="0 0 8 8" width="18" height="18" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="4" y="1" width="1" height="5" fill="currentColor" />
+      <rect x="5" y="1" width="1" height="1" fill="currentColor" />
+      <rect x="6" y="2" width="1" height="2" fill="currentColor" />
+      <rect x="2" y="5" width="3" height="2" fill="currentColor" />
+      <rect x="1" y="6" width="2" height="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function PixelNoteDouble() {
+  return (
+    <svg viewBox="0 0 10 9" width="22" height="20" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="1" width="6" height="1" fill="currentColor" />
+      <rect x="3" y="2" width="6" height="1" fill="currentColor" />
+      <rect x="3" y="2" width="1" height="5" fill="currentColor" />
+      <rect x="8" y="2" width="1" height="4" fill="currentColor" />
+      <rect x="1" y="6" width="3" height="2" fill="currentColor" />
+      <rect x="6" y="5" width="3" height="2" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function PixelMusicNotes() {
+  return (
+    <div className="radio-pixel-notes" aria-hidden="true">
+      <span className="radio-pixel-note n1">
+        <PixelNoteSingle />
+      </span>
+      <span className="radio-pixel-note n2">
+        <PixelNoteDouble />
+      </span>
+      <span className="radio-pixel-note n3">
+        <PixelNoteSingle />
+      </span>
+      <span className="radio-pixel-note n4">
+        <PixelNoteDouble />
+      </span>
+      <span className="radio-pixel-note n5">
+        <PixelNoteSingle />
+      </span>
+      <span className="radio-pixel-note n6">
+        <PixelNoteSingle />
+      </span>
     </div>
   );
 }
@@ -71,162 +84,41 @@ export function RadioMixBar({ counts }: { counts: RadioMataloCounts }) {
 export function RadioMataloCard() {
   const { t } = useT();
   const logoSrc = useRadioLogoSrc();
-  const { navigate, setPlayerState, showToast, player, networkOffline, settings } =
-    useSpotMelStore();
-  const [station, setStation] = useState<RadioMataloStation | null>(null);
-  const [tuning, setTuning] = useState(false);
+  const { navigate, player } = useSpotMelStore();
 
-  const isOffline = networkOffline || Boolean(settings?.offlineMode);
   const isPlayingRadio =
     player?.contextUri === "radio-matalo" &&
     (player.status === "playing" || player.status === "loading");
 
+  // Warm the unified station cache silently so opening Radio Mátalo feels instant.
   useEffect(() => {
-    let cancelled = false;
-    api
-      .getRadioMatalo("mix", false)
-      .then((res) => {
-        if (!cancelled) setStation(res);
-      })
-      .catch(() => {
-        // Keep hero card usable even if offline or first boot fails
-      });
-    return () => {
-      cancelled = true;
-    };
+    void api.getRadioMatalo("mix", false).catch(() => {
+      // Non-blocking warm-up
+    });
   }, []);
 
-  const handleTuneIn = async () => {
-    if (tuning) return;
-    setTuning(true);
-    try {
-      const target =
-        station && station.items.length > 0
-          ? station
-          : await api.getRadioMatalo("mix", !isOffline);
-      setStation(target);
-      if (target.items.length === 0) {
-        showToast(t("radio.empty"));
-        return;
-      }
-      const nextState = await api.playContext(
-        target.items.map((it) => it.track),
-        0,
-        t("radio.title"),
-        "radio-matalo",
-      );
-      setPlayerState(nextState);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setTuning(false);
-    }
-  };
-
-  const counts = station?.counts ?? {
-    favorite: 20,
-    deepCut: 25,
-    newArtist: 35,
-    similar: 20,
-  };
-
   return (
-    <section className="shelf-section radio-matalo-home-section">
-      <div className="radio-matalo-section-head">
-        <h2>
-          <span>{t("radio.title")}</span>
-          <span className="radio-live-pill" data-offline={isOffline || undefined}>
-            <i className="radio-live-dot" aria-hidden="true" />
-            {isOffline ? t("radio.offline") : t("radio.live")}
-          </span>
-        </h2>
-        <button
-          type="button"
-          className="radio-see-all-btn"
-          onClick={() => navigate({ page: "radioMatalo" })}
-        >
-          {t("radio.seeList")}
-        </button>
-      </div>
-
-      <div
-        role="button"
-        tabIndex={0}
-        className="radio-matalo-hero"
+    <section className="radio-matalo-home-section">
+      <button
+        type="button"
+        className="radio-matalo-float"
+        data-playing={isPlayingRadio || undefined}
+        aria-label={t("radio.title")}
         onClick={() => navigate({ page: "radioMatalo" })}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            navigate({ page: "radioMatalo" });
-          }
-        }}
       >
-        <div className="radio-matalo-glow" aria-hidden="true" />
-
         <div className="radio-matalo-stage">
+          {isPlayingRadio && <PixelMusicNotes />}
           <img
             src={logoSrc}
-            alt={t("radio.title")}
+            alt=""
             className="radio-matalo-logo"
             width={287}
             height={225}
             decoding="async"
           />
         </div>
-
-        <div className="radio-matalo-body">
-          <div className="radio-matalo-copy">
-            <strong>{t("radio.cardSubtitle")}</strong>
-            <span>
-              {station && station.items.length > 0
-                ? `${t("radio.tracksCount", { count: station.items.length })} · ${t("radio.cardMeta")}`
-                : t("radio.cardMeta")}
-            </span>
-          </div>
-
-          <RadioMixBar counts={counts} />
-
-          <div className="radio-matalo-footer">
-            <div className="radio-bucket-legend" aria-hidden="true">
-              <span>
-                <i className="fav" />
-                {t("radio.bucket.favorite")}
-              </span>
-              <span>
-                <i className="deep" />
-                {t("radio.bucket.deepCut")}
-              </span>
-              <span>
-                <i className="fresh" />
-                {t("radio.bucket.newArtist")}
-              </span>
-              <span>
-                <i className="sim" />
-                {t("radio.bucket.similar")}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              className="radio-tune-btn"
-              disabled={tuning}
-              onClick={(e) => {
-                e.stopPropagation();
-                void handleTuneIn();
-              }}
-            >
-              {tuning ? (
-                <Loader2 size={15} className="spin" />
-              ) : isPlayingRadio ? (
-                <Radio size={15} />
-              ) : (
-                <Play size={15} fill="currentColor" />
-              )}
-              <span>{isPlayingRadio ? t("radio.playingNow") : t("radio.tuneIn")}</span>
-            </button>
-          </div>
-        </div>
-      </div>
+        <span className="radio-matalo-pixel-title">{t("radio.title")}</span>
+      </button>
     </section>
   );
 }
