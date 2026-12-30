@@ -182,7 +182,8 @@ impl Database {
 
     /// Removes stale Spotify rows from `liked_local` once a complete verified
     /// Spotify liked-tracks refresh confirms they were unliked on Spotify.
-    /// Keeps all non-Spotify local/YTMusic likes and recently liked tracks within the grace window.
+    /// Keeps all non-Spotify local/YTMusic likes, recently liked tracks within the
+    /// grace window, and any track still queued in `pending_spotify_sync` (`desired_liked = 1`).
     pub fn prune_stale_local_spotify_likes(
         &self,
         active_spotify_ids: &std::collections::HashSet<String>,
@@ -190,6 +191,15 @@ impl Database {
     ) -> usize {
         let Ok(conn) = self.conn.lock() else {
             return 0;
+        };
+        let pending_like_keys: HashSet<String> = match conn.prepare(
+            "SELECT track_key FROM pending_spotify_sync WHERE desired_liked = 1",
+        ) {
+            Ok(mut stmt) => match stmt.query_map([], |row| row.get::<_, String>(0)) {
+                Ok(iter) => iter.filter_map(|r| r.ok()).collect(),
+                Err(_) => HashSet::new(),
+            },
+            Err(_) => HashSet::new(),
         };
         let rows: Vec<(String, i64)> = match conn.prepare(
             "SELECT track_key, liked_at FROM liked_local WHERE track_key LIKE 'spotify:%'",
@@ -202,7 +212,7 @@ impl Database {
         };
         let mut removed = 0usize;
         for (key, liked_at) in rows {
-            if liked_at > max_liked_at {
+            if liked_at > max_liked_at || pending_like_keys.contains(&key) {
                 continue;
             }
             let id = key.strip_prefix("spotify:").unwrap_or("");
@@ -216,6 +226,132 @@ impl Database {
             }
         }
         removed
+    }
+
+    pub fn record_like_tombstone(
+        &self,
+        track_key: &str,
+        track_sig: &str,
+        unliked_at: i64,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO liked_tombstones (track_key, track_sig, unliked_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(track_key) DO UPDATE SET
+               track_sig = CASE WHEN excluded.track_sig != '' THEN excluded.track_sig ELSE liked_tombstones.track_sig END,
+               unliked_at = excluded.unliked_at",
+            params![track_key, track_sig, unliked_at],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn clear_like_tombstone(&self, track_key: &str, track_sig: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        if !track_sig.is_empty() && !track_sig.starts_with("::") {
+            conn.execute(
+                "DELETE FROM liked_tombstones WHERE track_key = ?1 OR track_sig = ?2",
+                params![track_key, track_sig],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "DELETE FROM liked_tombstones WHERE track_key = ?1",
+                params![track_key],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn upsert_pending_spotify_sync(
+        &self,
+        track: &Track,
+        desired_liked: bool,
+        updated_at: i64,
+    ) -> Result<(), String> {
+        let key = track.key();
+        let track_json = serde_json::to_string(track).map_err(|e| e.to_string())?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO pending_spotify_sync (track_key, track_json, desired_liked, updated_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(track_key) DO UPDATE SET
+               track_json = excluded.track_json,
+               desired_liked = excluded.desired_liked,
+               updated_at = excluded.updated_at",
+            params![key, track_json, if desired_liked { 1 } else { 0 }, updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn remove_pending_spotify_sync(&self, track_key: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM pending_spotify_sync WHERE track_key = ?1",
+            params![track_key],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn has_pending_spotify_sync(&self) -> bool {
+        let Ok(conn) = self.conn.lock() else {
+            return false;
+        };
+        conn.query_row("SELECT 1 FROM pending_spotify_sync LIMIT 1", [], |_| Ok(true))
+            .optional()
+            .ok()
+            .flatten()
+            .unwrap_or(false)
+    }
+
+    pub fn list_pending_spotify_sync(&self) -> Vec<(Track, bool, i64)> {
+        let Ok(conn) = self.conn.lock() else {
+            return vec![];
+        };
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT track_json, desired_liked, updated_at
+             FROM pending_spotify_sync
+             ORDER BY updated_at ASC",
+        ) else {
+            return vec![];
+        };
+        let rows = match stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
+        }) {
+            Ok(iter) => iter
+                .filter_map(|r| r.ok())
+                .filter_map(|(raw, liked_i64, ts)| {
+                    serde_json::from_str::<Track>(&raw)
+                        .ok()
+                        .map(|t| (t, liked_i64 != 0, ts))
+                })
+                .collect(),
+            Err(_) => vec![],
+        };
+        rows
+    }
+
+    pub fn pending_spotify_unlike_keys_and_sigs(&self) -> (HashSet<String>, HashSet<String>) {
+        let mut keys = HashSet::new();
+        let mut sigs = HashSet::new();
+        for (track, desired_liked, _) in self.list_pending_spotify_sync() {
+            if !desired_liked {
+                keys.insert(track.key());
+                let sig = crate::commands::library::track_canonical_signature(&track);
+                if !sig.starts_with("::") {
+                    sigs.insert(sig);
+                }
+            }
+        }
+        (keys, sigs)
     }
 
     pub fn remove_local_likes_by_signature(&self, title: &str, primary_artist: &str) -> usize {

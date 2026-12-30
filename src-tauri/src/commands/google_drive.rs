@@ -128,5 +128,14 @@ pub async fn restore_from_google_drive(
     let _ = app.emit("likes-updated", ());
     let _ = app.emit("cloud-backup-restored", &summary);
     let _ = app.emit("google-sync-updated", &status);
+    let settings = svc.db.load_app_settings();
+    if settings.spotify_logged_in && !settings.offline_mode && svc.db.has_pending_spotify_sync() {
+        let app_bg = app.clone();
+        let db_bg = svc.db.clone();
+        let spotify_bg = svc.spotify.clone();
+        tokio::spawn(async move {
+            let _ = super::library::flush_pending_spotify_sync(&app_bg, &db_bg, &spotify_bg).await;
+        });
+    }
     Ok(summary)
 }

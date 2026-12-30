@@ -121,7 +121,7 @@ fn normalize_sig_text(raw: &str) -> String {
     tokens.join(" ")
 }
 
-pub(super) fn track_canonical_signature(t: &Track) -> String {
+pub(crate) fn track_canonical_signature(t: &Track) -> String {
     let title = normalize_sig_text(&t.title);
     let artist = normalize_sig_text(t.primary_artist());
     format!("{title}::{artist}")
@@ -715,6 +715,128 @@ pub fn delete_local_playlist(
     Ok(())
 }
 
+pub(crate) fn filter_out_pending_spotify_unlikes(db: &Database, tracks: Vec<Track>) -> Vec<Track> {
+    let (unlike_keys, unlike_sigs) = db.pending_spotify_unlike_keys_and_sigs();
+    if unlike_keys.is_empty() && unlike_sigs.is_empty() {
+        return tracks;
+    }
+    tracks
+        .into_iter()
+        .filter(|t| {
+            let k = t.key();
+            if unlike_keys.contains(&k) {
+                return false;
+            }
+            let sig = track_canonical_signature(t);
+            !(!sig.starts_with("::") && unlike_sigs.contains(&sig))
+        })
+        .collect()
+}
+
+pub(super) async fn flush_pending_spotify_sync(
+    app: &AppHandle,
+    db: &Database,
+    spotify: &SpotifyClient,
+) -> usize {
+    let _guard = super::PENDING_SPOTIFY_SYNC_LOCK.lock().await;
+    let settings = db.load_app_settings();
+    if !settings.spotify_logged_in || settings.offline_mode {
+        return 0;
+    }
+    let pending = db.list_pending_spotify_sync();
+    if pending.is_empty() {
+        return 0;
+    }
+
+    let cached_arc = db.cached_spotify_liked_tracks();
+    let mut cache_vec: Option<Vec<Track>> = None;
+    let mut applied = 0usize;
+
+    for (track, desired_liked, _updated_at) in pending {
+        let key = track.key();
+        let sig = track_canonical_signature(&track);
+        let valid_sig = !sig.is_empty() && !sig.starts_with("::");
+
+        if desired_liked && track.provider == MetadataProviderId::Local {
+            let _ = db.remove_pending_spotify_sync(&key);
+            continue;
+        }
+
+        let resolved = if track.provider == MetadataProviderId::Spotify {
+            Ok(Some(track.clone()))
+        } else if !desired_liked {
+            let from_cache = cache_vec
+                .as_deref()
+                .unwrap_or(cached_arc.as_slice())
+                .iter()
+                .find(|t| t.key() == key || (valid_sig && track_canonical_signature(t) == sig))
+                .cloned();
+            if let Some(sp) = from_cache {
+                Ok(Some(sp))
+            } else if track.provider == MetadataProviderId::Local {
+                Ok(None)
+            } else {
+                spotify.resolve_track_for_library_checked(&track).await
+            }
+        } else {
+            spotify.resolve_track_for_library_checked(&track).await
+        };
+
+        let sp_track = match resolved {
+            Ok(Some(t)) => t,
+            Ok(None) => {
+                // Track genuinely not found on Spotify catalog: keep local state and stop retrying.
+                let _ = db.remove_pending_spotify_sync(&key);
+                continue;
+            }
+            Err(e) => {
+                eprintln!("[spotify_pending_sync] resolve failed for {key}: {e}");
+                break;
+            }
+        };
+
+        if let Err(e) = spotify.set_track_liked(&sp_track.id, desired_liked).await {
+            eprintln!("[spotify_pending_sync] mutate failed for {key}: {e}");
+            break;
+        }
+
+        let sp_key = sp_track.key();
+        let sp_sig = track_canonical_signature(&sp_track);
+        let valid_sp_sig = !sp_sig.is_empty() && !sp_sig.starts_with("::");
+        let _ = db.remove_pending_spotify_sync(&key);
+        if sp_key != key {
+            let _ = db.remove_pending_spotify_sync(&sp_key);
+        }
+
+        let list = cache_vec.get_or_insert_with(|| cached_arc.as_ref().clone());
+        if desired_liked {
+            list.retain(|t| {
+                t.key() != sp_key && (!valid_sp_sig || track_canonical_signature(t) != sp_sig)
+            });
+            list.insert(0, sp_track);
+            let _ = db.set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
+        } else {
+            list.retain(|t| {
+                t.key() != key
+                    && t.key() != sp_key
+                    && (!valid_sp_sig || track_canonical_signature(t) != sp_sig)
+                    && (!valid_sig || track_canonical_signature(t) != sig)
+            });
+        }
+        applied += 1;
+    }
+
+    if let Some(updated_cache) = cache_vec {
+        if let Ok(raw) = serde_json::to_string(&updated_cache) {
+            let _ = db.set_setting("spotify_liked_cache", &raw);
+        }
+        let merged = collect_all_liked_tracks(db);
+        let _ = app.emit("liked-tracks-updated", merged);
+        let _ = app.emit("likes-updated", ());
+    }
+    applied
+}
+
 #[tauri::command]
 pub async fn get_liked_songs(
     app: AppHandle,
@@ -734,7 +856,9 @@ pub async fn get_liked_songs(
             let db = svc.db.clone();
             let spotify = svc.spotify.clone();
             tokio::spawn(async move {
-                if let Ok(sp) = spotify.get_all_liked_tracks().await {
+                let _ = flush_pending_spotify_sync(&app, &db, &spotify).await;
+                if let Ok(sp_raw) = spotify.get_all_liked_tracks().await {
+                    let sp = filter_out_pending_spotify_unlikes(&db, sp_raw);
                     // Reject freak near-empty anomalies while allowing real unlikes & full syncs
                     if !sp.is_empty() && !(cached_len > 100 && sp.len() < 15) {
                         let prev_head = cached.first().map(|t| t.id.clone());
@@ -757,7 +881,9 @@ pub async fn get_liked_songs(
             return Ok(merged_local);
         }
 
-        if let Ok(sp) = svc.spotify.get_all_liked_tracks().await {
+        let _ = flush_pending_spotify_sync(&app, &svc.db, &svc.spotify).await;
+        if let Ok(sp_raw) = svc.spotify.get_all_liked_tracks().await {
+            let sp = filter_out_pending_spotify_unlikes(&svc.db, sp_raw);
             if !sp.is_empty() {
                 let sp_ids: HashSet<String> = sp.iter().map(|t| t.id.clone()).collect();
                 let _ = svc
@@ -810,8 +936,10 @@ pub(crate) async fn toggle_like_track_inner(
     let was_liked = in_local || in_spotify_cache;
     let liked_now = !was_liked;
 
+    let now = crate::db::unix_now();
     if liked_now && !in_local {
         let _ = svc.db.toggle_local_like(&track)?;
+        let _ = svc.db.clear_like_tombstone(&key, &sig);
         // Ensure a missing `spotify_liked_head_at` (e.g. after Google Drive restore without Spotify login)
         // never buries a brand-new local like at the bottom below the cached Spotify list.
         if !cached_arc.is_empty()
@@ -832,20 +960,24 @@ pub(crate) async fn toggle_like_track_inner(
                         .find(|(t, _)| t.key() == hk || track_canonical_signature(t) == hsig)
                         .map(|(_, ts)| *ts)
                 })
-                .unwrap_or_else(|| crate::db::unix_now().saturating_sub(1));
+                .unwrap_or_else(|| now.saturating_sub(1));
             let _ = svc
                 .db
                 .set_setting("spotify_liked_head_at", &head_ts.to_string());
         }
+    } else if liked_now {
+        let _ = svc.db.clear_like_tombstone(&key, &sig);
     } else if !liked_now {
         for lt in &matching_local {
             if svc.db.is_local_liked(&lt.key()) {
                 let _ = svc.db.toggle_local_like(lt)?;
             }
+            let _ = svc.db.remove_pending_spotify_sync(&lt.key());
         }
         let _ = svc
             .db
             .remove_local_likes_by_signature(&track.title, track.primary_artist());
+        let _ = svc.db.record_like_tombstone(&key, &sig, now);
     }
 
     // Only clone & re-serialize `spotify_liked_cache` when we actually need to mutate it.
@@ -860,45 +992,69 @@ pub(crate) async fn toggle_like_track_inner(
     }
 
     if settings.spotify_logged_in && !settings.offline_mode {
-        let remote_track = if track.provider == MetadataProviderId::Spotify {
-            Some(track.clone())
+        let remote_res: Result<Option<Track>, String> = if track.provider == MetadataProviderId::Spotify {
+            Ok(Some(track.clone()))
         } else if let Some(sp) = matched_sp_track {
-            Some(sp)
+            Ok(Some(sp))
         } else {
-            svc.spotify.resolve_track_for_library(&track).await
+            svc.spotify.resolve_track_for_library_checked(&track).await
         };
 
-        if let Some(mut sp_track) = remote_track {
-            if sp_track.yt_video_id.is_none() && track.yt_video_id.is_some() {
-                sp_track.yt_video_id = track.yt_video_id.clone();
+        match remote_res {
+            Ok(Some(mut sp_track)) => {
+                if sp_track.yt_video_id.is_none() && track.yt_video_id.is_some() {
+                    sp_track.yt_video_id = track.yt_video_id.clone();
+                }
+                let sp_key = sp_track.key();
+                if let Err(e) = svc.spotify.set_track_liked(&sp_track.id, liked_now).await {
+                    eprintln!("Spotify sync like failed: {e}");
+                    let _ = svc
+                        .db
+                        .upsert_pending_spotify_sync(&sp_track, liked_now, now);
+                    if sp_key != key {
+                        let _ = svc.db.remove_pending_spotify_sync(&key);
+                    }
+                    let _ = app.emit(
+                        "spotify-sync-warning",
+                        format!("Guardado localmente, pero Spotify no sincronizó el Me gusta: {e}"),
+                    );
+                } else {
+                    let _ = svc.db.remove_pending_spotify_sync(&key);
+                    if sp_key != key {
+                        let _ = svc.db.remove_pending_spotify_sync(&sp_key);
+                    }
+                }
+                let sp_sig = track_canonical_signature(&sp_track);
+                let mut next = cached_mut.unwrap_or_else(|| cached_arc.as_ref().clone());
+                if liked_now {
+                    next.retain(|t| t.key() != sp_key && track_canonical_signature(t) != sp_sig);
+                    next.insert(0, sp_track);
+                    let _ = svc
+                        .db
+                        .set_setting("spotify_liked_head_at", &now.to_string());
+                } else {
+                    next.retain(|t| {
+                        t.key() != key
+                            && t.key() != sp_key
+                            && track_canonical_signature(t) != sp_sig
+                    });
+                }
+                if let Ok(raw) = serde_json::to_string(&next) {
+                    let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+                }
             }
-            if let Err(e) = svc.spotify.set_track_liked(&sp_track.id, liked_now).await {
-                eprintln!("Spotify sync like failed: {e}");
-                let _ = app.emit(
-                    "spotify-sync-warning",
-                    format!("Guardado localmente, pero Spotify no sincronizó el Me gusta: {e}"),
-                );
+            Ok(None) => {
+                let _ = svc.db.remove_pending_spotify_sync(&key);
             }
-            let sp_key = sp_track.key();
-            let sig = track_canonical_signature(&sp_track);
-            let mut next = cached_mut.unwrap_or_else(|| cached_arc.as_ref().clone());
-            if liked_now {
-                next.retain(|t| t.key() != sp_key && track_canonical_signature(t) != sig);
-                next.insert(0, sp_track);
-                let _ = svc
-                    .db
-                    .set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
-            } else {
-                next.retain(|t| {
-                    t.key() != key
-                        && t.key() != sp_key
-                        && track_canonical_signature(t) != sig
-                });
-            }
-            if let Ok(raw) = serde_json::to_string(&next) {
-                let _ = svc.db.set_setting("spotify_liked_cache", &raw);
+            Err(_) => {
+                if track.provider != MetadataProviderId::Local {
+                    let _ = svc.db.upsert_pending_spotify_sync(&track, liked_now, now);
+                }
             }
         }
+    } else if track.provider != MetadataProviderId::Local {
+        // Queue for Spotify sync when restored on another device (or after logging back in).
+        let _ = svc.db.upsert_pending_spotify_sync(&track, liked_now, now);
     }
     if liked_now {
         auto_download_if_needed(app, &svc.db, &svc.downloads, Some("liked"), track);

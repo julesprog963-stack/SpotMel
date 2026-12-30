@@ -533,6 +533,86 @@ impl SpotifyClient {
             .or_else(|| res.tracks.into_iter().next())
     }
 
+    /// Strict resolver for background Drive -> Spotify sync. Distinguishes transient
+    /// network/auth errors (`Err`) from genuine catalog misses (`Ok(None)`) and requires
+    /// normalized title + artist agreement so background sync never likes the wrong song.
+    pub async fn resolve_track_for_library_checked(
+        &self,
+        track: &Track,
+    ) -> Result<Option<Track>, String> {
+        if track.provider == MetadataProviderId::Spotify {
+            return Ok(Some(track.clone()));
+        }
+        let artist = track.primary_artist().trim();
+        let title = track.title.trim();
+        if title.is_empty() {
+            return Ok(None);
+        }
+        let q = if artist.is_empty() {
+            title.to_string()
+        } else {
+            format!("{title} {artist}")
+        };
+        let res = self.search(&q).await?;
+        let norm_title = |raw: &str| -> String {
+            let mut base = String::with_capacity(raw.len());
+            let mut depth = 0usize;
+            for ch in raw.chars() {
+                match ch {
+                    '(' | '[' => {
+                        depth += 1;
+                        base.push(' ');
+                    }
+                    ')' | ']' => {
+                        depth = depth.saturating_sub(1);
+                        base.push(' ');
+                    }
+                    _ if depth == 0 => base.push(ch),
+                    _ => {}
+                }
+            }
+            crate::commands::library::strip_accents_lower(&base)
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let norm_artist = |raw: &str| -> String {
+            crate::commands::library::strip_accents_lower(raw)
+                .chars()
+                .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let want_title = norm_title(title);
+        let want_artist = norm_artist(artist);
+        if want_title.is_empty() {
+            return Ok(None);
+        }
+        let matched = res.tracks.into_iter().find(|cand| {
+            let got_title = norm_title(&cand.title);
+            let title_ok = got_title == want_title
+                || (!want_title.is_empty()
+                    && (got_title.starts_with(&want_title) || want_title.starts_with(&got_title))
+                    && got_title.len().abs_diff(want_title.len()) <= 6);
+            if !title_ok {
+                return false;
+            }
+            if want_artist.is_empty() {
+                return true;
+            }
+            let got_artist = norm_artist(cand.primary_artist());
+            got_artist == want_artist
+                || got_artist.contains(&want_artist)
+                || want_artist.contains(&got_artist)
+        });
+        Ok(matched)
+    }
+
     pub async fn get_user_playlists(&self) -> Result<Vec<PlaylistSummary>, String> {
         if let Ok(gql) = self
             .gql_post(

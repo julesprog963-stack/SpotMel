@@ -511,6 +511,23 @@ pub struct BackupUsageEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BackupLikedTombstone {
+    pub track_key: String,
+    #[serde(default)]
+    pub track_sig: String,
+    pub unliked_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupPendingSpotifySync {
+    pub track: Track,
+    pub desired_liked: bool,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SpotMelBackupPayload {
     pub schema_version: u32,
     pub exported_at: i64,
@@ -521,6 +538,10 @@ pub struct SpotMelBackupPayload {
     pub safe_settings: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub liked_tracks: Vec<BackupLikedTrack>,
+    #[serde(default)]
+    pub liked_tombstones: Vec<BackupLikedTombstone>,
+    #[serde(default)]
+    pub pending_spotify_sync: Vec<BackupPendingSpotifySync>,
     #[serde(default)]
     pub playlists: Vec<BackupPlaylistRecord>,
     #[serde(default)]

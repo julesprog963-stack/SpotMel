@@ -462,6 +462,153 @@ fn exports_and_merges_cloud_backup_idempotently() {
 }
 
 #[test]
+fn drive_backup_syncs_tombstones_pending_likes_and_protects_from_prune() {
+    let base = std::env::temp_dir().join(format!(
+        "spotmel_drive_sync_lww_test_{}_{}",
+        std::process::id(),
+        unix_now_ms()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    let db_dev = Database::open(&base.join("dev"), base.join("dl_dev")).expect("open dev db");
+    let db_prod = Database::open(&base.join("prod"), base.join("dl_prod")).expect("open prod db");
+
+    let mk_track = |provider: MetadataProviderId, id: &str, title: &str, artist: &str| Track {
+        id: id.to_string(),
+        provider,
+        title: title.to_string(),
+        artists: vec![ArtistRef {
+            id: format!("ar_{id}"),
+            name: artist.to_string(),
+        }],
+        album: None,
+        duration_ms: 200_000,
+        cover_url: None,
+        isrc: None,
+        explicit: false,
+        external_uri: None,
+        local_path: None,
+        local_folder: None,
+        yt_video_id: (provider == MetadataProviderId::Ytmusic).then(|| id.to_string()),
+    };
+
+    let now = unix_now();
+    let old_sp = mk_track(MetadataProviderId::Spotify, "old_1", "Old Song", "Old Artist");
+    let keep_sp = mk_track(MetadataProviderId::Spotify, "keep_1", "Keep Song", "Keep Artist");
+    let new_sp = mk_track(MetadataProviderId::Spotify, "new_1", "New Sp Song", "New Artist");
+    let new_yt = mk_track(MetadataProviderId::Ytmusic, "dz:42", "Clocks Salsa", "Vio Friedmann");
+    let reliked_sp = mk_track(
+        MetadataProviderId::Spotify,
+        "reliked_1",
+        "Reliked Song",
+        "Reliked Artist",
+    );
+
+    // Seed prod with old_1 (in both local and cache), keep_1 (in cache), and reliked_1 (liked recently).
+    db_prod.toggle_local_like(&old_sp).unwrap();
+    db_prod.toggle_local_like(&reliked_sp).unwrap();
+    db_prod
+        .set_setting(
+            "spotify_liked_cache",
+            &serde_json::to_string(&vec![old_sp.clone(), keep_sp.clone()]).unwrap(),
+        )
+        .unwrap();
+    // Warm in-memory cache to verify backup import invalidates it.
+    assert!(db_prod.is_in_spotify_liked_cache(&old_sp.key()));
+
+    // Dev (without Spotify) adds new_1 (spotify:...) & dz:42 (ytmusic:...), unlikes old_1,
+    // and carries an OLDER tombstone for reliked_1.
+    db_dev.toggle_local_like(&new_sp).unwrap();
+    db_dev.upsert_pending_spotify_sync(&new_sp, true, now).unwrap();
+    db_dev.toggle_local_like(&new_yt).unwrap();
+    db_dev.upsert_pending_spotify_sync(&new_yt, true, now).unwrap();
+    let old_sig = crate::commands::library::track_canonical_signature(&old_sp);
+    db_dev
+        .record_like_tombstone(&old_sp.key(), &old_sig, now + 10)
+        .unwrap();
+    db_dev
+        .upsert_pending_spotify_sync(&old_sp, false, now + 10)
+        .unwrap();
+    let reliked_sig = crate::commands::library::track_canonical_signature(&reliked_sp);
+    db_dev
+        .record_like_tombstone(&reliked_sp.key(), &reliked_sig, now - 600)
+        .unwrap();
+
+    let payload = db_dev.export_cloud_backup("SpotMel Dev").expect("export");
+    assert_eq!(payload.schema_version, 1);
+    assert_eq!(payload.liked_tombstones.len(), 2);
+    assert_eq!(payload.pending_spotify_sync.len(), 3);
+
+    db_prod.import_cloud_backup(&payload).expect("import into prod");
+
+    // old_1 must be removed from liked_local and spotify_liked_cache (and memory cache invalidated).
+    assert!(!db_prod.is_local_liked(&old_sp.key()));
+    assert!(!db_prod.is_in_spotify_liked_cache(&old_sp.key()));
+    assert!(db_prod.is_in_spotify_liked_cache(&keep_sp.key()));
+    // reliked_1 must stay because its local liked_at is newer than the incoming tombstone.
+    assert!(db_prod.is_local_liked(&reliked_sp.key()));
+    // new_1 & dz:42 must be present locally and queued in pending_spotify_sync.
+    assert!(db_prod.is_local_liked(&new_sp.key()));
+    assert!(db_prod.is_local_liked(&new_yt.key()));
+    let pending = db_prod.list_pending_spotify_sync();
+    assert_eq!(pending.len(), 3);
+
+    // Prune must NOT delete spotify:new_1 even though Spotify doesn't have it yet and grace window passed.
+    let active_ids: std::collections::HashSet<String> = ["keep_1".to_string(), "reliked_1".to_string()]
+        .into_iter()
+        .collect();
+    let removed = db_prod.prune_stale_local_spotify_likes(&active_ids, now + 3600);
+    assert_eq!(removed, 0);
+    assert!(db_prod.is_local_liked(&new_sp.key()));
+
+    // Pending unlike filter hides old_1 even if Spotify briefly returns it before flush succeeds.
+    let filtered =
+        crate::commands::library::filter_out_pending_spotify_unlikes(&db_prod, vec![old_sp.clone(), keep_sp.clone()]);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].id, "keep_1");
+
+    // Re-importing a stale backup containing old_1 must NOT resurrect old_1.
+    let mut stale_payload = payload.clone();
+    stale_payload.liked_tombstones.clear();
+    stale_payload.pending_spotify_sync.clear();
+    stale_payload.liked_tracks.push(crate::models::BackupLikedTrack {
+        track: old_sp.clone(),
+        liked_at: now - 10,
+    });
+    stale_payload.cached_spotify_likes.push(old_sp.clone());
+    db_prod.import_cloud_backup(&stale_payload).unwrap();
+    assert!(!db_prod.is_local_liked(&old_sp.key()));
+    assert!(!db_prod.is_in_spotify_liked_cache(&old_sp.key()));
+
+    // A NEWER re-like from another device (liked_at > tombstone.unliked_at) clears tombstone & restores.
+    let mut relike_payload = payload;
+    relike_payload.liked_tombstones.clear();
+    relike_payload.pending_spotify_sync.clear();
+    relike_payload.liked_tracks.push(crate::models::BackupLikedTrack {
+        track: old_sp.clone(),
+        liked_at: now + 100,
+    });
+    relike_payload
+        .pending_spotify_sync
+        .push(crate::models::BackupPendingSpotifySync {
+            track: old_sp.clone(),
+            desired_liked: true,
+            updated_at: now + 100,
+        });
+    db_prod.import_cloud_backup(&relike_payload).unwrap();
+    assert!(db_prod.is_local_liked(&old_sp.key()));
+
+    // Once flushed/removed from pending_spotify_sync, prune removes unconfirmed spotify:... rows normally
+    // while keeping old_1 which is still protected by its pending re-like.
+    db_prod.remove_pending_spotify_sync(&new_sp.key()).unwrap();
+    let removed_after = db_prod.prune_stale_local_spotify_likes(&active_ids, now + 3600);
+    assert_eq!(removed_after, 1);
+    assert!(!db_prod.is_local_liked(&new_sp.key()));
+    assert!(db_prod.is_local_liked(&old_sp.key()));
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn replace_local_tracks_preserves_enriched_metadata() {
     let base = std::env::temp_dir().join(format!(
         "spotmel_local_preserve_test_{}_{}",

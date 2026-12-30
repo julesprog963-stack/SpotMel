@@ -45,3 +45,5 @@ pub struct AppServices {
 
 pub(super) static SPOTIFY_BOOT_HYDRATED: AtomicBool = AtomicBool::new(false);
 pub(super) static YTMUSIC_BOOT_HYDRATED: AtomicBool = AtomicBool::new(false);
+pub(super) static PENDING_SPOTIFY_SYNC_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));

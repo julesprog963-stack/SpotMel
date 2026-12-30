@@ -8,8 +8,9 @@ impl Database {
         device_name: &str,
     ) -> Result<crate::models::SpotMelBackupPayload, String> {
         use crate::models::{
-            BackupLikedTrack, BackupPlayEvent, BackupPlayHistory, BackupPlaylistRecord,
-            BackupProfile, BackupTrackMatch, BackupUsageEvent, SpotMelBackupPayload,
+            BackupLikedTombstone, BackupLikedTrack, BackupPendingSpotifySync, BackupPlayEvent,
+            BackupPlayHistory, BackupPlaylistRecord, BackupProfile, BackupTrackMatch,
+            BackupUsageEvent, SpotMelBackupPayload,
         };
         const PORTABLE_KEYS: &[&str] = &[
             "metadata_provider",
@@ -104,6 +105,62 @@ impl Database {
                             liked_at: row.2,
                         });
                     }
+                }
+            }
+        }
+
+        let mut liked_tombstones = Vec::new();
+        {
+            let min_unliked_at = now.saturating_sub(180 * 86_400);
+            let mut stmt = conn
+                .prepare(
+                    "SELECT track_key, track_sig, unliked_at
+                     FROM liked_tombstones
+                     WHERE unliked_at >= ?1
+                     ORDER BY unliked_at DESC
+                     LIMIT 5000",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map(params![min_unliked_at], |row| {
+                    Ok(BackupLikedTombstone {
+                        track_key: row.get(0)?,
+                        track_sig: row.get(1)?,
+                        unliked_at: row.get(2)?,
+                    })
+                })
+                .map_err(|e| e.to_string())?;
+            for item in rows.flatten() {
+                liked_tombstones.push(item);
+            }
+        }
+
+        let mut pending_spotify_sync = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT track_json, desired_liked, updated_at
+                     FROM pending_spotify_sync
+                     ORDER BY updated_at DESC
+                     LIMIT 5000",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, i64>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for row in rows.flatten() {
+                if let Ok(track) = serde_json::from_str::<Track>(&row.0) {
+                    pending_spotify_sync.push(BackupPendingSpotifySync {
+                        track,
+                        desired_liked: row.1 != 0,
+                        updated_at: row.2,
+                    });
                 }
             }
         }
@@ -294,6 +351,8 @@ impl Database {
             },
             safe_settings,
             liked_tracks,
+            liked_tombstones,
+            pending_spotify_sync,
             playlists,
             synced_collections,
             track_matches,
@@ -421,35 +480,298 @@ impl Database {
             }
         }
 
-        let mut existing_liked = std::collections::HashSet::new();
+        let mut local_likes_meta: std::collections::HashMap<String, (String, i64)> =
+            std::collections::HashMap::new();
+        let mut local_sig_max_liked: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
         {
             let mut stmt = tx
-                .prepare("SELECT track_key FROM liked_local")
+                .prepare("SELECT track_key, track_json, liked_at FROM liked_local")
                 .map_err(|e| e.to_string())?;
             let rows = stmt
-                .query_map([], |row| row.get::<_, String>(0))
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
                 .map_err(|e| e.to_string())?;
-            for k in rows.flatten() {
-                existing_liked.insert(k);
+            for (k, raw, ts) in rows.flatten() {
+                let sig = serde_json::from_str::<Track>(&raw)
+                    .ok()
+                    .map(|t| crate::commands::library::track_canonical_signature(&t))
+                    .unwrap_or_default();
+                if !sig.is_empty() && !sig.starts_with("::") {
+                    local_sig_max_liked
+                        .entry(sig.clone())
+                        .and_modify(|cur| *cur = (*cur).max(ts))
+                        .or_insert(ts);
+                }
+                local_likes_meta.insert(k, (sig, ts));
             }
         }
+
+        let mut tombstones_by_key: std::collections::HashMap<String, (String, i64)> =
+            std::collections::HashMap::new();
+        let mut tombstone_sig_max: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT track_key, track_sig, unliked_at FROM liked_tombstones")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            for (k, sig, ts) in rows.flatten() {
+                if !sig.is_empty() && !sig.starts_with("::") {
+                    tombstone_sig_max
+                        .entry(sig.clone())
+                        .and_modify(|cur| *cur = (*cur).max(ts))
+                        .or_insert(ts);
+                }
+                tombstones_by_key.insert(k, (sig, ts));
+            }
+        }
+
+        let mut sp_cache_rows: Vec<Track> = tx
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'spotify_liked_cache'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let mut sp_cache_changed = false;
+
+        let mut effective_tombstones: Vec<(String, String, i64)> = Vec::new();
+        for tomb in &payload.liked_tombstones {
+            let key = tomb.track_key.trim();
+            if key.is_empty() || tomb.unliked_at <= 0 {
+                continue;
+            }
+            let sig = tomb.track_sig.trim();
+            let valid_sig = !sig.is_empty() && !sig.starts_with("::");
+            let local_liked_ts = local_likes_meta
+                .get(key)
+                .map(|(_, ts)| *ts)
+                .or_else(|| {
+                    if valid_sig {
+                        local_sig_max_liked.get(sig).copied()
+                    } else {
+                        None
+                    }
+                });
+            if let Some(like_ts) = local_liked_ts {
+                if like_ts > tomb.unliked_at {
+                    // Local re-like is newer than incoming tombstone.
+                    continue;
+                }
+            }
+            let cur_tomb_ts = tombstones_by_key
+                .get(key)
+                .map(|(_, ts)| *ts)
+                .unwrap_or(0);
+            if tomb.unliked_at > cur_tomb_ts {
+                tx.execute(
+                    "INSERT INTO liked_tombstones (track_key, track_sig, unliked_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(track_key) DO UPDATE SET
+                       track_sig = CASE WHEN excluded.track_sig != '' THEN excluded.track_sig ELSE liked_tombstones.track_sig END,
+                       unliked_at = excluded.unliked_at",
+                    params![key, sig, tomb.unliked_at],
+                )
+                .map_err(|e| e.to_string())?;
+                tombstones_by_key.insert(key.to_string(), (sig.to_string(), tomb.unliked_at));
+                if valid_sig {
+                    tombstone_sig_max
+                        .entry(sig.to_string())
+                        .and_modify(|cur| *cur = (*cur).max(tomb.unliked_at))
+                        .or_insert(tomb.unliked_at);
+                }
+            }
+            effective_tombstones.push((key.to_string(), sig.to_string(), tomb.unliked_at));
+        }
+
+        // Apply tombstones to local likes and Spotify cache.
+        for (tomb_key, tomb_sig, tomb_ts) in &effective_tombstones {
+            let valid_sig = !tomb_sig.is_empty() && !tomb_sig.starts_with("::");
+            let doomed_keys: Vec<String> = local_likes_meta
+                .iter()
+                .filter(|(k, (s, liked_ts))| {
+                    *liked_ts <= *tomb_ts
+                        && (*k == tomb_key || (valid_sig && s == tomb_sig))
+                })
+                .map(|(k, _)| k.clone())
+                .collect();
+            for dk in doomed_keys {
+                tx.execute("DELETE FROM liked_local WHERE track_key = ?1", params![dk])
+                    .map_err(|e| e.to_string())?;
+                local_likes_meta.remove(&dk);
+            }
+            let before_len = sp_cache_rows.len();
+            sp_cache_rows.retain(|t| {
+                let k = t.key();
+                if &k == tomb_key {
+                    return false;
+                }
+                if valid_sig && crate::commands::library::track_canonical_signature(t) == *tomb_sig {
+                    return false;
+                }
+                true
+            });
+            if sp_cache_rows.len() != before_len {
+                sp_cache_changed = true;
+            }
+        }
+        // Rebuild sig max after tombstone deletions.
+        local_sig_max_liked.clear();
+        for (s, ts) in local_likes_meta.values() {
+            if !s.is_empty() && !s.starts_with("::") {
+                local_sig_max_liked
+                    .entry(s.clone())
+                    .and_modify(|cur| *cur = (*cur).max(*ts))
+                    .or_insert(*ts);
+            }
+        }
+
+        let sp_cache_keys_after_tomb: std::collections::HashSet<String> =
+            sp_cache_rows.iter().map(|t| t.key()).collect();
 
         let mut liked_added = 0u32;
         for item in &payload.liked_tracks {
             let key = item.track.key();
-            if existing_liked.contains(&key) || spotify_cached_keys.contains(&key) {
+            if local_likes_meta.contains_key(&key)
+                || (spotify_cached_keys.contains(&key) && sp_cache_keys_after_tomb.contains(&key))
+            {
                 continue;
             }
+            let sig = crate::commands::library::track_canonical_signature(&item.track);
+            let valid_sig = !sig.is_empty() && !sig.starts_with("::");
+            let liked_at = if item.liked_at > 0 { item.liked_at } else { 1 };
+            let tomb_ts = tombstones_by_key
+                .get(&key)
+                .map(|(_, ts)| *ts)
+                .into_iter()
+                .chain(
+                    valid_sig
+                        .then(|| tombstone_sig_max.get(&sig).copied())
+                        .flatten(),
+                )
+                .max()
+                .unwrap_or(0);
+            if tomb_ts >= liked_at {
+                continue;
+            }
+            if tomb_ts > 0 {
+                // Incoming like is newer than existing local tombstone: clear the tombstone.
+                if valid_sig {
+                    tx.execute(
+                        "DELETE FROM liked_tombstones WHERE track_key = ?1 OR track_sig = ?2",
+                        params![key, sig],
+                    )
+                    .map_err(|e| e.to_string())?;
+                } else {
+                    tx.execute(
+                        "DELETE FROM liked_tombstones WHERE track_key = ?1",
+                        params![key],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                tombstones_by_key.remove(&key);
+                if valid_sig {
+                    tombstone_sig_max.remove(&sig);
+                }
+            }
             if let Ok(track_json) = serde_json::to_string(&item.track) {
-                let liked_at = if item.liked_at > 0 { item.liked_at } else { 1 };
                 tx.execute(
                     "INSERT OR IGNORE INTO liked_local (track_key, track_json, liked_at)
                      VALUES (?1, ?2, ?3)",
                     params![key, track_json, liked_at],
                 )
                 .map_err(|e| e.to_string())?;
-                existing_liked.insert(key);
+                if valid_sig {
+                    local_sig_max_liked
+                        .entry(sig.clone())
+                        .and_modify(|cur| *cur = (*cur).max(liked_at))
+                        .or_insert(liked_at);
+                }
+                local_likes_meta.insert(key, (sig, liked_at));
                 liked_added += 1;
+            }
+        }
+
+        // Merge pending Spotify sync queue (LWW by updated_at, ignoring entries superseded locally).
+        let mut existing_pending: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
+        {
+            let mut stmt = tx
+                .prepare("SELECT track_key, updated_at FROM pending_spotify_sync")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)))
+                .map_err(|e| e.to_string())?;
+            for (k, ts) in rows.flatten() {
+                existing_pending.insert(k, ts);
+            }
+        }
+        for p in &payload.pending_spotify_sync {
+            let key = p.track.key();
+            let sig = crate::commands::library::track_canonical_signature(&p.track);
+            let valid_sig = !sig.is_empty() && !sig.starts_with("::");
+            let cur_pending_ts = existing_pending.get(&key).copied().unwrap_or(0);
+            if p.updated_at <= cur_pending_ts {
+                continue;
+            }
+            if p.desired_liked {
+                let tomb_ts = tombstones_by_key
+                    .get(&key)
+                    .map(|(_, ts)| *ts)
+                    .into_iter()
+                    .chain(
+                        valid_sig
+                            .then(|| tombstone_sig_max.get(&sig).copied())
+                            .flatten(),
+                    )
+                    .max()
+                    .unwrap_or(0);
+                if tomb_ts >= p.updated_at {
+                    continue;
+                }
+            } else {
+                let like_ts = local_likes_meta
+                    .get(&key)
+                    .map(|(_, ts)| *ts)
+                    .or_else(|| {
+                        valid_sig
+                            .then(|| local_sig_max_liked.get(&sig).copied())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
+                if like_ts > p.updated_at {
+                    continue;
+                }
+            }
+            if let Ok(track_json) = serde_json::to_string(&p.track) {
+                tx.execute(
+                    "INSERT INTO pending_spotify_sync (track_key, track_json, desired_liked, updated_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(track_key) DO UPDATE SET
+                       track_json = excluded.track_json,
+                       desired_liked = excluded.desired_liked,
+                       updated_at = excluded.updated_at",
+                    params![key, track_json, if p.desired_liked { 1 } else { 0 }, p.updated_at],
+                )
+                .map_err(|e| e.to_string())?;
+                existing_pending.insert(key, p.updated_at);
             }
         }
 
@@ -762,53 +1084,57 @@ impl Database {
         }
 
         if !payload.cached_spotify_likes.is_empty() {
-            let existing_raw: Option<String> = tx
-                .query_row(
-                    "SELECT value FROM settings WHERE key = 'spotify_liked_cache'",
-                    [],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|e| e.to_string())?;
-            let mut merged_sp_likes: Vec<Track> = existing_raw
-                .and_then(|raw| serde_json::from_str(&raw).ok())
-                .unwrap_or_default();
-            if merged_sp_likes.is_empty() {
-                merged_sp_likes = payload.cached_spotify_likes.clone();
-                if let Ok(raw) = serde_json::to_string(&merged_sp_likes) {
-                    tx.execute(
-                        "INSERT INTO settings (key, value) VALUES ('spotify_liked_cache', ?1)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        params![raw],
-                    )
-                    .map_err(|e| e.to_string())?;
-                    liked_added += merged_sp_likes.len() as u32;
-                }
-            } else {
-                let mut seen_sp: std::collections::HashSet<String> =
-                    merged_sp_likes.iter().map(|t| t.key()).collect();
-                let mut changed = false;
+            if sp_cache_rows.is_empty() && !sp_cache_changed {
+                let mut incoming_sp = Vec::new();
                 for sp_t in &payload.cached_spotify_likes {
-                    if seen_sp.insert(sp_t.key()) {
-                        merged_sp_likes.push(sp_t.clone());
-                        liked_added += 1;
-                        changed = true;
+                    let k = sp_t.key();
+                    let sig = crate::commands::library::track_canonical_signature(sp_t);
+                    let valid_sig = !sig.is_empty() && !sig.starts_with("::");
+                    let is_tombstoned = tombstones_by_key.contains_key(&k)
+                        || (valid_sig && tombstone_sig_max.contains_key(&sig));
+                    if !is_tombstoned {
+                        incoming_sp.push(sp_t.clone());
                     }
                 }
-                if changed {
-                    if let Ok(raw) = serde_json::to_string(&merged_sp_likes) {
-                        tx.execute(
-                            "INSERT INTO settings (key, value) VALUES ('spotify_liked_cache', ?1)
-                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                            params![raw],
-                        )
-                        .map_err(|e| e.to_string())?;
+                let added_count = incoming_sp.len() as u32;
+                sp_cache_rows = incoming_sp;
+                liked_added += added_count;
+                sp_cache_changed = true;
+            } else {
+                let mut seen_sp: std::collections::HashSet<String> =
+                    sp_cache_rows.iter().map(|t| t.key()).collect();
+                for sp_t in &payload.cached_spotify_likes {
+                    let k = sp_t.key();
+                    let sig = crate::commands::library::track_canonical_signature(sp_t);
+                    let valid_sig = !sig.is_empty() && !sig.starts_with("::");
+                    let is_tombstoned = tombstones_by_key.contains_key(&k)
+                        || (valid_sig && tombstone_sig_max.contains_key(&sig));
+                    if !is_tombstoned && seen_sp.insert(k) {
+                        sp_cache_rows.push(sp_t.clone());
+                        liked_added += 1;
+                        sp_cache_changed = true;
                     }
                 }
             }
         }
 
+        if sp_cache_changed {
+            if let Ok(raw) = serde_json::to_string(&sp_cache_rows) {
+                tx.execute(
+                    "INSERT INTO settings (key, value) VALUES ('spotify_liked_cache', ?1)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![raw],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
         tx.commit().map_err(|e| e.to_string())?;
+        if sp_cache_changed {
+            if let Ok(mut cache) = self.spotify_liked_mem.lock() {
+                *cache = None;
+            }
+        }
 
         Ok(BackupImportSummary {
             liked_added,

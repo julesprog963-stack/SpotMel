@@ -104,6 +104,19 @@ impl Database {
                 liked_at INTEGER NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS liked_tombstones (
+                track_key TEXT PRIMARY KEY,
+                track_sig TEXT NOT NULL DEFAULT '',
+                unliked_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS pending_spotify_sync (
+                track_key TEXT PRIMARY KEY,
+                track_json TEXT NOT NULL,
+                desired_liked INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS local_playlists (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,

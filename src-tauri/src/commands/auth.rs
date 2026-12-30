@@ -391,7 +391,9 @@ pub(super) fn spawn_spotify_hydration(app: AppHandle, db: Database, spotify: Spo
             hydrated_any = true;
         }
 
-        if let Ok(sp_likes) = spotify.get_all_liked_tracks().await {
+        let _ = super::library::flush_pending_spotify_sync(&app, &db, &spotify).await;
+        if let Ok(sp_likes_raw) = spotify.get_all_liked_tracks().await {
+            let sp_likes = super::library::filter_out_pending_spotify_unlikes(&db, sp_likes_raw);
             if !sp_likes.is_empty() {
                 let sp_ids: HashSet<String> = sp_likes.iter().map(|t| t.id.clone()).collect();
                 let _ = db.prune_stale_local_spotify_likes(&sp_ids, crate::db::unix_now() - 90);
