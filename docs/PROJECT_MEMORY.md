@@ -57,8 +57,30 @@
   - **Code-splitting JS (`React.lazy` + `Suspense`)**: chunk inicial bajó de `599.58 KB` a `473.17 KB` (`-21.1%`, gzip `138.95 KB`, sin aviso de chunk > 500 KB), manteniendo `SplashScreen` eager.
   - **CI + Gradle + Canario**: acciones actualizadas (`checkout@v5`, `setup-node@v5`, `setup-java@v5`), auditorías automáticas (`pnpm audit --prod` + `taiki-e/install-action@cargo-audit` con `cargo audit -f src-tauri/Cargo.lock`), parches de 9 advisories Rust (`rusqlite 0.44.0` / `libsqlite3-sys 0.41.0`, `serde 1.0.230`, `serde_json 1.0.157`, `zbus 5.19.2`/`6.11.0`, `zvariant 5.15.2`), Android Java/Kotlin subido a **JDK 17** (0 avisos `source value 8 is obsolete`) y `scripts/source_canary.py` ampliado para verificar espejos Piped/Invidious (42/42 checks en verde).
 - **Documentación de arquitectura sincronizada** (`docs/ARCHITECTURE.md`): actualizada con los módulos nuevos de Rust, Frontend y Kotlin, `ProviderRegistry` / `AudioSourceChain` / Piped-Invidious, crossfade doble-deck, Jam LAN TLS 1.3 + pinning, aislamiento de tokens JNI y pipeline CI/canario.
-- **Pendientes por definir/construir**: validación en `SpotMel Dev` (S22+), prueba física en Moto G55 5G, corte de `v1.0.22` y `v1.1.0` SpotMel Connect v1.
+- **Radio Mátalo, resiliencia Android y sync bidireccional Drive ↔ Spotify (`1eb5950`, `235baf7`, `c13f776`, `e2ec253`)** — **hecho**:
+  - **Radio Mátalo** (`src-tauri/src/discovery.rs`, `db/radio.rs`, `commands/radio.rs`, `RadioMataloCard.tsx`, `RadioMataloView.tsx`, `radio-matalo.css`): motor Deezer Public API + radio multi-semilla YT Music + SQLite en 4 cubos (*Favs, Lados B, Nuevos, Afines*) con boombox WebP animado (`287×225`, 50f @ 25 fps, 625 KB + póster 14 KB para `data-low-spec`).
+  - **Segundo plano y crossfade temprano** (`235baf7`): `PARTIAL_WAKE_LOCK` + `WifiLock` + `AudioFocus` sostenidos durante transiciones, `callTimeout(25s)` en `NewPipeExtractorBridge`, prefetch a los `6 s` (TTL `10 min`, cooldown `30 s`) y reintento ante errores de red recuperables.
+  - **`NewPipeExtractor v0.27.2` + `Kotlin 2.5.0` + caché en memoria de likes** (`c13f776`): corrige `HTTP 403` por clientes/n-sig rotos, añade fallback directo sin `Range` forzado en `ChunkedGoogDataSource.kt` ante `403`/`416`, agrega `spotify_liked_mem`, `toggleLike` optimista en `0 ms`, elimina `blur(8px)` en `.radio-matalo-hero` e infiere/respalda `spotify_liked_head_at` tras restaurar desde Drive.
+  - **Sync bidireccional Drive ↔ Spotify** (`e2ec253`): tablas `liked_tombstones` y `pending_spotify_sync` (`schema_version = 1`, campos opcionales `#[serde(default)]` compatibles con `v1.0.21`), LWW, invalidación de `spotify_liked_mem` al importar, protección en `prune_stale_local_spotify_likes`, `resolve_track_for_library_checked` estricto y `flush_pending_spotify_sync` automático.
+- **Pendientes para cerrar `v1.0.22`**: ajustes visuales de **Radio Mátalo**, mejora opcional de **Recs** (`state/recommendations.rs` conectado a `discovery.rs`), limpiar espejo `yewtu.be` si sigue devolviendo JSON inválido, prueba física en Moto G55 5G y corte/release de `v1.0.22`.
 
 ## Pendientes para `v1.1.0`
 
 - **SpotMel Connect v1**.
+- **Resiliencia semiautomática de fuentes externas (sin servidor propio, solo distribución GitHub Releases)**:
+  - **`sources.json` firmado con Ed25519 (100% automático):** cron en GitHub Actions cada 6–12 h que valida y publica instancias vivas de `Piped`/`Invidious`, orden de clientes `InnerTube` y hashes GQL de Spotify (verificación con `ring::signature::ED25519`, ya incluido en `Cargo.toml`).
+  - **Fallback real en `extract_stream_url` (Android):** `NewPipeExtractor` → `Piped/Invidious` (y evaluar `SoundCloud` vía `NewPipeExtractor`, 0 MB extra, filtrando previews `< 60 s` y validando duración).
+  - **Canario diario + vigilancia de `NewPipeExtractor`:** distinguir bloqueo por IP de datacenter (*bot-check*) de cambios reales de cliente/`n-sig`.
+- **Resiliencia offline y de sistema operativo**:
+  - **Caché LRU de streaming** (tope configurable, ej. 500 MB–1 GB).
+  - **Circuit breaker en cola** (pausar y avisar claro ante 3 fallos seguidos de proveedor).
+  - **Backup local en 1 clic** (`.spotmel-backup`) además de Google Drive.
+  - Detección/guía para desactivar optimización agresiva de batería en fabricantes Android (One UI / MIUI).
+
+## Roadmap posterior (`v1.2.0+` — usuarios avanzados y autonomía total)
+
+- **Addons JS en sandbox `QuickJS` (`rquickjs`, ~0.5–1.5 MB, Linux + Android)** — **nunca en el WebView de Tauri**:
+  - Contexto vacío sin acceso a archivos, SQLite ni tokens (`spotify_sp_dc`, `ytmusic_cookie`, `google_refresh_token`); único puente `__spotmel_http` con allowlist HTTPS fija en Rust, `32 MB` RAM, timeout `8 s` y tope `4 MB` por respuesta.
+  - **Canal oficial `extractor.js` (para usuarios normales, 1 clic de aprobación):** firmado con Ed25519 + `SHA-256` + `version` monótona (sin *downgrade*); bot en GitHub Actions detecta bump upstream, compila, corre canary `HTTP 206` en 3 casos (video normal, canal *Topic*, pista >4 min) y prepara PR/release pendiente con rollback automático y promoción `dev` → `latest`. *Checklist de aprobación:* repo oficial, cuarentena 24–48 h, notas claras, sin deps nuevas ni `postinstall`, tamaño estable y sin dominios/código ofuscado sospechoso.
+  - **Addons de terceros (sección opcional en Ajustes para usuarios avanzados):** instalación manual (`.spotmel-ext` / URL), nunca preinstalados ni auto-actualizados sin permiso, con `allowedHosts` declarados y visibles al usuario (separación legal/técnica respecto al repo principal, estilo Spotube/Mihon).
+- **Fuentes independientes fuera de YouTube:** `Audius` (API oficial gratuita), `SoundCloud` (vía `NewPipeExtractor` con filtro estricto de duración), `OpenSubsonic` / `Navidrome` / `Jellyfin` (opcional para *power users*) y `Radio Browser` (estaciones en vivo como extra de **Radio Mátalo**).
