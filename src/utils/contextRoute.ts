@@ -28,6 +28,9 @@ export function resolveContextRoute(
   if (uri === "liked") {
     return { page: "liked" };
   }
+  if (uri === "radio-matalo") {
+    return { page: "radioMatalo" };
+  }
   if (uri === "downloads") {
     return { page: "downloads" };
   }

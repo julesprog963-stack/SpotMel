@@ -43,6 +43,9 @@ const sampleTrack: Track = {
 describe("resolveContextRoute", () => {
   it("resolves liked, downloads, and local folder contexts", () => {
     expect(resolveContextRoute("liked", sampleTrack, samplePlaylists)).toEqual({ page: "liked" });
+    expect(resolveContextRoute("radio-matalo", sampleTrack, samplePlaylists)).toEqual({
+      page: "radioMatalo",
+    });
     expect(resolveContextRoute("downloads", sampleTrack, samplePlaylists)).toEqual({
       page: "downloads",
     });
