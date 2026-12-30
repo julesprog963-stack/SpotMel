@@ -414,3 +414,11 @@
     }
   }
 }
+
+/* Unlayered so it overrides hardware/tokens-fonts.css's unlayered h1 rule */
+h1.radio-matalo-pixel-title,
+.radio-matalo-pixel-title {
+  font-family: "LCD-pixel600", "LCD-vt323", "Adwaita Mono", monospace;
+  letter-spacing: 0.03em;
+  font-weight: 400;
+}
