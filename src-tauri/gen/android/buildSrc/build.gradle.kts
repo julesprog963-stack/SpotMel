@@ -19,5 +19,6 @@ repositories {
 dependencies {
     compileOnly(gradleApi())
     implementation("com.android.tools.build:gradle:9.5.2")
+    implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
 }
 

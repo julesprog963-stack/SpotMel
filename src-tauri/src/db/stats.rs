@@ -740,13 +740,8 @@ impl Database {
             }
         }
 
-        if let Some(cached) = self
-            .get_setting("spotify_liked_cache")
-            .and_then(|raw| serde_json::from_str::<Vec<Track>>(&raw).ok())
-        {
-            for t in cached {
-                map.insert(t.key(), t);
-            }
+        for t in self.cached_spotify_liked_tracks().iter() {
+            map.insert(t.key(), t.clone());
         }
 
         for t in self.list_local_likes() {

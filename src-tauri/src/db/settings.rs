@@ -46,6 +46,12 @@ impl Database {
             params![key, stored],
         )
         .map_err(|e| e.to_string())?;
+        drop(conn);
+        if key == "spotify_liked_cache" {
+            if let Ok(mut cache) = self.spotify_liked_mem.lock() {
+                *cache = None;
+            }
+        }
         Ok(())
     }
 
@@ -53,7 +59,49 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM settings WHERE key = ?1", params![key])
             .map_err(|e| e.to_string())?;
+        drop(conn);
+        if key == "spotify_liked_cache" {
+            if let Ok(mut cache) = self.spotify_liked_mem.lock() {
+                *cache = None;
+            }
+        }
         Ok(())
+    }
+
+    /// Returns the parsed `spotify_liked_cache` list backed by an in-memory cache so
+    /// frequent operations (`toggle_like`, `emit_state`, home feed) never re-parse ~400 KB JSON.
+    pub fn cached_spotify_liked_tracks(&self) -> std::sync::Arc<Vec<crate::models::Track>> {
+        if let Ok(guard) = self.spotify_liked_mem.lock() {
+            if let Some((ref list, _)) = *guard {
+                return std::sync::Arc::clone(list);
+            }
+        }
+        let parsed: Vec<crate::models::Track> = self
+            .get_setting("spotify_liked_cache")
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        let keys: std::collections::HashSet<String> = parsed.iter().map(|t| t.key()).collect();
+        let arc = std::sync::Arc::new(parsed);
+        if let Ok(mut guard) = self.spotify_liked_mem.lock() {
+            *guard = Some((std::sync::Arc::clone(&arc), keys));
+        }
+        arc
+    }
+
+    /// O(1) membership check against the cached Spotify liked-track keys.
+    #[cfg(any(target_os = "android", test))]
+    pub fn is_in_spotify_liked_cache(&self, track_key: &str) -> bool {
+        if let Ok(guard) = self.spotify_liked_mem.lock() {
+            if let Some((_, ref keys)) = *guard {
+                return keys.contains(track_key);
+            }
+        }
+        let _ = self.cached_spotify_liked_tracks();
+        self.spotify_liked_mem
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|(_, keys)| keys.contains(track_key)))
+            .unwrap_or(false)
     }
 
     pub fn load_app_settings(&self) -> AppSettings {

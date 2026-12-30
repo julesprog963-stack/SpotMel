@@ -81,7 +81,19 @@ internal class ChunkedGoogDataSource(
             .setPosition(nextPos)
             .setLength(reqLen)
             .build()
-        val openedLen = upstream.open(chunkSpec)
+        val openedLen = try {
+            upstream.open(chunkSpec)
+        } catch (e: HttpDataSource.InvalidResponseCodeException) {
+            if (isInitial && (e.responseCode == 403 || e.responseCode == 416)) {
+                // Retry once without forced bounded Range cap in case the CDN rejected chunked range.
+                chunked = false
+                runCatching { upstream.close() }
+                val directLen = upstream.open(spec)
+                isOpen = true
+                return directLen
+            }
+            throw e
+        }
         isOpen = true
         val hasContentRange = upstream.responseHeaders.keys
             .any { it.equals("Content-Range", ignoreCase = true) }

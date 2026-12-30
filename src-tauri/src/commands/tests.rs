@@ -303,6 +303,56 @@ fn upgrade_with_missing_spotify_head_at_keeps_spotify_list_first() {
 }
 
 #[test]
+fn drive_restore_without_head_at_places_newer_local_likes_above_spotify_cache() {
+    let base = std::env::temp_dir().join(format!(
+        "spotmel_drive_likes_{}_{}",
+        std::process::id(),
+        crate::db::unix_now_ms()
+    ));
+    let _ = std::fs::remove_dir_all(&base);
+    let db = Database::open(&base.join("db"), base.join("dl")).unwrap();
+    let mk = |id: &str, provider: MetadataProviderId, title: &str| Track {
+        id: id.to_string(),
+        provider,
+        title: title.to_string(),
+        artists: vec![ArtistRef { id: String::new(), name: "Artist".to_string() }],
+        album: None,
+        duration_ms: 200_000,
+        cover_url: None,
+        isrc: None,
+        explicit: false,
+        external_uri: None,
+        local_path: None,
+        local_folder: None,
+        yt_video_id: None,
+    };
+    let sp_head = mk("sp_walrus", MetadataProviderId::Spotify, "I Am The Walrus");
+    let newer_radio_like = mk("dz:476363402", MetadataProviderId::Ytmusic, "Clocks (Salsa 33 T/M)");
+
+    db.toggle_local_like(&sp_head).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1050));
+    db.toggle_local_like(&newer_radio_like).unwrap();
+    db.set_setting(
+        "spotify_liked_cache",
+        &serde_json::to_string(&vec![sp_head.clone()]).unwrap(),
+    )
+    .unwrap();
+    assert!(db.is_in_spotify_liked_cache(&sp_head.key()));
+    assert!(!db.is_in_spotify_liked_cache(&newer_radio_like.key()));
+
+    // No `spotify_liked_head_at` stored: baseline is inferred from `sp_head`'s `liked_at`.
+    let liked = collect_all_liked_tracks(&db);
+    assert_eq!(liked[0].id, "dz:476363402");
+    assert_eq!(liked[1].id, "sp_walrus");
+
+    // Deleting cache invalidates the in-memory lookup immediately.
+    db.delete_setting("spotify_liked_cache").unwrap();
+    assert!(!db.is_in_spotify_liked_cache(&sp_head.key()));
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn parses_shared_spotify_and_ytmusic_urls() {
     assert_eq!(
         parse_external_music_url(

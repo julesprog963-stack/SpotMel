@@ -25,6 +25,7 @@ impl Database {
             "eq_preset",
             "eq_bands",
             "theme_style",
+            "spotify_liked_head_at",
         ];
         const MAX_AVATAR_BYTES: usize = 512 * 1024;
 
@@ -326,6 +327,7 @@ impl Database {
             "eq_preset",
             "eq_bands",
             "theme_style",
+            "spotify_liked_head_at",
         ];
         const MAX_AVATAR_BYTES: usize = 512 * 1024;
 

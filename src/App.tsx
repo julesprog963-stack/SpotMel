@@ -37,6 +37,7 @@ const UpdateModal = lazy(() =>
   import("./components/UpdateModal").then((m) => ({ default: m.UpdateModal })),
 );
 import { getDrawerThemes, translate } from "./i18n";
+import { wasRecentLocalLikeMutation } from "./store/librarySlice";
 import { useSpotMelStore, useT } from "./store/useSpotMelStore";
 import type {
   AppSettings,
@@ -272,6 +273,7 @@ export default function App() {
         }
       }),
       listen("likes-updated", () => {
+        if (wasRecentLocalLikeMutation()) return;
         void refreshLibrary();
       }),
       listen<AppSettings>("settings-updated", (e) => {

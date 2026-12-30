@@ -149,21 +149,36 @@ pub(super) fn collect_all_library_playlists(db: &Database) -> Vec<PlaylistSummar
 
 pub(super) fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
     let local_likes = db.list_local_likes_with_ts();
-    let cached: Vec<Track> = db
-        .get_setting("spotify_liked_cache")
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    let spotify_head_at: i64 = db
+    let cached = db.cached_spotify_liked_tracks();
+    let stored_head_at: i64 = db
         .get_setting("spotify_liked_head_at")
         .and_then(|s| s.parse::<i64>().ok())
         .unwrap_or(0);
 
     let mut cached_keys: HashSet<String> = HashSet::with_capacity(cached.len());
     let mut cached_sigs: HashSet<String> = HashSet::with_capacity(cached.len());
-    for t in &cached {
+    for t in cached.iter() {
         cached_keys.insert(t.key());
         cached_sigs.insert(track_canonical_signature(t));
     }
+
+    // On Drive-restored installs without a Spotify login, `spotify_liked_head_at` can be missing
+    // even though the Spotify head track itself is present in `liked_local` with its original
+    // `liked_at` timestamp. Derive the baseline from that track so newly liked songs sit at the top,
+    // while legacy v1.0.18 upgrades (without the head track in `liked_local`) keep Spotify first.
+    let spotify_head_at: i64 = if stored_head_at > 0 {
+        stored_head_at
+    } else if let Some(head) = cached.first() {
+        let head_key = head.key();
+        let head_sig = track_canonical_signature(head);
+        local_likes
+            .iter()
+            .find(|(t, _)| t.key() == head_key || track_canonical_signature(t) == head_sig)
+            .map(|(_, ts)| *ts)
+            .unwrap_or(0)
+    } else {
+        0
+    };
 
     let mut all = Vec::with_capacity(local_likes.len() + cached.len());
     let mut seen_keys: HashSet<String> = HashSet::new();
@@ -172,8 +187,8 @@ pub(super) fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
 
     // Only place local-only likes liked *after* the latest Spotify like ahead of Spotify's list;
     // older local-only likes sit below so newly liked Spotify tracks always appear at the top.
-    // On upgrades from v1.0.18 where spotify_liked_cache exists but spotify_liked_head_at is
-    // still 0, keep Spotify's cached list first until the next sync writes the baseline timestamp.
+    // On upgrades from v1.0.18 where spotify_liked_cache exists but neither spotify_liked_head_at
+    // nor the head track timestamp exist, keep Spotify's cached list first until the next sync.
     let treat_all_local_as_older = !cached.is_empty() && spotify_head_at == 0;
     for (t, liked_at) in local_likes {
         let k = t.key();
@@ -191,12 +206,12 @@ pub(super) fn collect_all_liked_tracks(db: &Database) -> Vec<Track> {
         }
     }
 
-    for t in cached {
+    for t in cached.iter() {
         let k = t.key();
-        let sig = track_canonical_signature(&t);
+        let sig = track_canonical_signature(t);
         if seen_keys.insert(k) {
             seen_sigs.insert(sig);
-            all.push(t);
+            all.push(t.clone());
         }
     }
 
@@ -711,11 +726,7 @@ pub async fn get_liked_songs(
     let merged_local = collect_all_liked_tracks(&svc.db);
 
     if provider == MetadataProviderId::Spotify && settings.spotify_logged_in && !settings.offline_mode {
-        let cached: Vec<Track> = svc
-            .db
-            .get_setting("spotify_liked_cache")
-            .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default();
+        let cached = svc.db.cached_spotify_liked_tracks();
 
         if !cached.is_empty() {
             let cached_len = cached.len();
@@ -782,18 +793,16 @@ pub(crate) async fn toggle_like_track_inner(
     let settings = svc.db.load_app_settings();
     let key = track.key();
     let sig = track_canonical_signature(&track);
-    let local_likes = svc.db.list_local_likes();
-    let matching_local: Vec<Track> = local_likes
-        .into_iter()
+    let local_likes_ts = svc.db.list_local_likes_with_ts();
+    let matching_local: Vec<Track> = local_likes_ts
+        .iter()
+        .map(|(t, _)| t)
         .filter(|t| t.key() == key || (!sig.starts_with("::") && track_canonical_signature(t) == sig))
+        .cloned()
         .collect();
     let in_local = !matching_local.is_empty();
-    let mut cached: Vec<Track> = svc
-        .db
-        .get_setting("spotify_liked_cache")
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    let matched_sp_track = cached
+    let cached_arc = svc.db.cached_spotify_liked_tracks();
+    let matched_sp_track = cached_arc
         .iter()
         .find(|t| t.key() == key || (!sig.starts_with("::") && track_canonical_signature(t) == sig))
         .cloned();
@@ -803,6 +812,31 @@ pub(crate) async fn toggle_like_track_inner(
 
     if liked_now && !in_local {
         let _ = svc.db.toggle_local_like(&track)?;
+        // Ensure a missing `spotify_liked_head_at` (e.g. after Google Drive restore without Spotify login)
+        // never buries a brand-new local like at the bottom below the cached Spotify list.
+        if !cached_arc.is_empty()
+            && svc
+                .db
+                .get_setting("spotify_liked_head_at")
+                .and_then(|s| s.parse::<i64>().ok())
+                .unwrap_or(0)
+                == 0
+        {
+            let head_ts = cached_arc
+                .first()
+                .and_then(|head| {
+                    let hk = head.key();
+                    let hsig = track_canonical_signature(head);
+                    local_likes_ts
+                        .iter()
+                        .find(|(t, _)| t.key() == hk || track_canonical_signature(t) == hsig)
+                        .map(|(_, ts)| *ts)
+                })
+                .unwrap_or_else(|| crate::db::unix_now().saturating_sub(1));
+            let _ = svc
+                .db
+                .set_setting("spotify_liked_head_at", &head_ts.to_string());
+        }
     } else if !liked_now {
         for lt in &matching_local {
             if svc.db.is_local_liked(&lt.key()) {
@@ -814,12 +848,15 @@ pub(crate) async fn toggle_like_track_inner(
             .remove_local_likes_by_signature(&track.title, track.primary_artist());
     }
 
-    // Always keep spotify_liked_cache consistent on unlike even when signed out or offline
+    // Only clone & re-serialize `spotify_liked_cache` when we actually need to mutate it.
+    let mut cached_mut: Option<Vec<Track>> = None;
     if !liked_now && in_spotify_cache {
-        cached.retain(|t| t.key() != key && track_canonical_signature(t) != sig);
-        if let Ok(raw) = serde_json::to_string(&cached) {
+        let mut next = cached_arc.as_ref().clone();
+        next.retain(|t| t.key() != key && track_canonical_signature(t) != sig);
+        if let Ok(raw) = serde_json::to_string(&next) {
             let _ = svc.db.set_setting("spotify_liked_cache", &raw);
         }
+        cached_mut = Some(next);
     }
 
     if settings.spotify_logged_in && !settings.offline_mode {
@@ -844,20 +881,21 @@ pub(crate) async fn toggle_like_track_inner(
             }
             let sp_key = sp_track.key();
             let sig = track_canonical_signature(&sp_track);
+            let mut next = cached_mut.unwrap_or_else(|| cached_arc.as_ref().clone());
             if liked_now {
-                cached.retain(|t| t.key() != sp_key && track_canonical_signature(t) != sig);
-                cached.insert(0, sp_track);
+                next.retain(|t| t.key() != sp_key && track_canonical_signature(t) != sig);
+                next.insert(0, sp_track);
                 let _ = svc
                     .db
                     .set_setting("spotify_liked_head_at", &crate::db::unix_now().to_string());
             } else {
-                cached.retain(|t| {
+                next.retain(|t| {
                     t.key() != key
                         && t.key() != sp_key
                         && track_canonical_signature(t) != sig
                 });
             }
-            if let Ok(raw) = serde_json::to_string(&cached) {
+            if let Ok(raw) = serde_json::to_string(&next) {
                 let _ = svc.db.set_setting("spotify_liked_cache", &raw);
             }
         }

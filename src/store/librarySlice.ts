@@ -1,6 +1,6 @@
 import { api, friendlyError, isExternalMusicUrl, trackKey, trackSignature } from "../api";
 import { translate } from "../i18n";
-import type { AppSettings, PlayerStateSnapshot, ThemeStyle } from "../types";
+import type { AppSettings, PlayerStateSnapshot, ThemeStyle, Track } from "../types";
 import {
   DEFAULT_CUSTOM_GROUP_ID,
   loadCustomBackgroundData,
@@ -60,6 +60,42 @@ type LibrarySliceKeys =
   | "openCreatePlaylist"
   | "closeCreatePlaylist"
   | "submitCreatePlaylist";
+
+let lastLocalLikeMutationAt = 0;
+
+export function wasRecentLocalLikeMutation(windowMs = 1500): boolean {
+  return Date.now() - lastLocalLikeMutationAt < windowMs;
+}
+
+function applyLikeDelta(
+  prev: { likedTracks: Track[]; likedKeys: Set<string>; likedSigs: Set<string> },
+  track: Track,
+  likedNow: boolean,
+) {
+  const key = trackKey(track);
+  const sig = trackSignature(track);
+  let nextTracks = prev.likedTracks;
+  let nextKeys = prev.likedKeys;
+  let nextSigs = prev.likedSigs;
+  if (likedNow) {
+    if (!nextTracks.some((t) => trackKey(t) === key || (sig && trackSignature(t) === sig))) {
+      nextTracks = [track, ...nextTracks];
+      nextKeys = new Set(prev.likedKeys);
+      nextKeys.add(key);
+      if (sig) {
+        nextSigs = new Set(prev.likedSigs);
+        nextSigs.add(sig);
+      }
+    }
+  } else {
+    nextTracks = nextTracks.filter(
+      (t) => trackKey(t) !== key && (!sig || trackSignature(t) !== sig),
+    );
+    nextKeys = new Set(nextTracks.map(trackKey));
+    nextSigs = new Set(nextTracks.map(trackSignature).filter(Boolean));
+  }
+  return { likedTracks: nextTracks, likedKeys: nextKeys, likedSigs: nextSigs };
+}
 
 export function createLibrarySlice(
   set: StoreSet,
@@ -341,29 +377,20 @@ export function createLibrarySlice(
     },
 
     toggleLike: async (track) => {
+      const prev = get();
+      const key = trackKey(track);
+      const sig = trackSignature(track);
+      const wasLiked =
+        prev.likedKeys.has(key) || (sig ? prev.likedSigs.has(sig) : false);
+      const optimisticLiked = !wasLiked;
+      lastLocalLikeMutationAt = Date.now();
+      set((s) => applyLikeDelta(s, track, optimisticLiked));
       try {
         const likedNow = await api.toggleLikeTrack(track);
-        const key = trackKey(track);
-        const sig = trackSignature(track);
-        set((s) => {
-          let nextTracks = s.likedTracks;
-          if (likedNow) {
-            if (
-              !nextTracks.some((t) => trackKey(t) === key || (sig && trackSignature(t) === sig))
-            ) {
-              nextTracks = [track, ...nextTracks];
-            }
-          } else {
-            nextTracks = nextTracks.filter(
-              (t) => trackKey(t) !== key && (!sig || trackSignature(t) !== sig),
-            );
-          }
-          return {
-            likedTracks: nextTracks,
-            likedKeys: new Set(nextTracks.map(trackKey)),
-            likedSigs: new Set(nextTracks.map(trackSignature).filter(Boolean)),
-          };
-        });
+        lastLocalLikeMutationAt = Date.now();
+        if (likedNow !== optimisticLiked) {
+          set((s) => applyLikeDelta(s, track, likedNow));
+        }
         const lang = get().language;
         get().showToast(
           likedNow
@@ -373,6 +400,12 @@ export function createLibrarySlice(
             : translate(lang, "store.likeRemoved"),
         );
       } catch (e) {
+        lastLocalLikeMutationAt = 0;
+        set({
+          likedTracks: prev.likedTracks,
+          likedKeys: prev.likedKeys,
+          likedSigs: prev.likedSigs,
+        });
         get().showToast(translate(get().language, "store.likeError", { err: String(e) }));
       }
     },

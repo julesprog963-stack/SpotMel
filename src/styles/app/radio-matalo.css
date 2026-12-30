@@ -81,8 +81,6 @@
       color-mix(in srgb, var(--accent) 12%, rgba(6, 9, 15, 0.94)) 100%
     );
     border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border-subtle));
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
     transition: border-color 150ms ease, transform 150ms ease;
   }
 

@@ -12,14 +12,18 @@ pub use library::LocalLibraryPayload;
 
 use crate::crypto::SecretStore;
 use rusqlite::Connection;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+type SpotifyLikedCache = Option<(Arc<Vec<crate::models::Track>>, HashSet<String>)>;
 
 #[derive(Clone)]
 pub struct Database {
     conn: Arc<Mutex<Connection>>,
     crypto: Arc<SecretStore>,
     pub default_download_dir: PathBuf,
+    spotify_liked_mem: Arc<Mutex<SpotifyLikedCache>>,
 }
 
 impl Database {
@@ -210,6 +214,7 @@ impl Database {
             conn: Arc::new(Mutex::new(conn)),
             crypto,
             default_download_dir,
+            spotify_liked_mem: Arc::new(Mutex::new(None)),
         })
     }
 

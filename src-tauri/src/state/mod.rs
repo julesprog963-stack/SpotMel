@@ -274,12 +274,7 @@ impl PlayerCoordinator {
         {
             if let Some(ref tr) = snap.current_track {
                 let is_liked = self.db.is_local_liked(&tr.key())
-                    || self
-                        .db
-                        .get_setting("spotify_liked_cache")
-                        .and_then(|raw| serde_json::from_str::<Vec<Track>>(&raw).ok())
-                        .map(|list| list.iter().any(|t| t.key() == tr.key()))
-                        .unwrap_or(false);
+                    || self.db.is_in_spotify_liked_cache(&tr.key());
                 let playing = matches!(snap.status, PlaybackStatus::Playing | PlaybackStatus::Loading);
                 crate::audio::update_widget(
                     &tr.title,
