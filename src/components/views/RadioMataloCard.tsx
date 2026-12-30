@@ -90,11 +90,14 @@ export function RadioMataloCard() {
     player?.contextUri === "radio-matalo" &&
     (player.status === "playing" || player.status === "loading");
 
-  // Warm the unified station cache silently so opening Radio Mátalo feels instant.
+  // Warm the unified station cache after initial boot so Home feed requests finish first.
   useEffect(() => {
-    void api.getRadioMatalo("mix", false).catch(() => {
-      // Non-blocking warm-up
-    });
+    const timer = window.setTimeout(() => {
+      void api.getRadioMatalo("mix", false).catch(() => {
+        // Non-blocking warm-up
+      });
+    }, 1200);
+    return () => window.clearTimeout(timer);
   }, []);
 
   return (

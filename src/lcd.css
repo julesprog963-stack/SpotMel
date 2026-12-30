@@ -1,7 +1,7 @@
 @font-face {
   font-family: "LCD-pixel600";
   src: url("/lcd/pixel600.ttf") format("truetype");
-  font-display: swap;
+  font-display: block;
 }
 .hw-oled-live[data-skin="atomic"],
 .mobile-mini-player[data-shell="atomic"],

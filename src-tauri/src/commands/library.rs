@@ -233,8 +233,18 @@ async fn build_spotmel_home_feed(
     provider: MetadataProviderId,
     offline: bool,
 ) -> Result<Vec<BrowseSection>, String> {
+    let mut fell_back_from_spotify = false;
     if !offline && provider == MetadataProviderId::Spotify {
-        return spotify.get_browse_home().await;
+        if db.load_app_settings().spotify_logged_in {
+            if let Ok(sp_sections) = spotify.get_browse_home().await {
+                if !sp_sections.is_empty() {
+                    return Ok(sp_sections);
+                }
+            }
+        }
+        // When Spotify is logged out (e.g. Drive-only install) or browse home fails,
+        // fall through to SpotMel's local + YouTube Music feed instead of leaving Home blank.
+        fell_back_from_spotify = true;
     }
 
     let mut sections: Vec<BrowseSection> = Vec::new();
@@ -316,7 +326,7 @@ async fn build_spotmel_home_feed(
             }
         }
 
-        if provider == MetadataProviderId::Ytmusic {
+        if provider == MetadataProviderId::Ytmusic || fell_back_from_spotify {
             if let Ok(base) = ytmusic.browse_home().await {
                 for sec in base {
                     if !sections
